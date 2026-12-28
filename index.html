@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GENÈSE — De trois âmes à une planète</title>
+<meta name="description" content="Simulation de civilisation par agents : fonde une colonie de 3 habitants et guide-la jusqu'à l'échelle planétaire. Taxes, lois, religion, métiers, technologies.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌱</text></svg>">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand"><span class="brand-mark">🌱</span><div><strong>GENÈSE</strong><small id="tierLabel">Colonie</small></div></div>
+  <div id="resources" aria-label="Ressources"></div>
+  <div class="clockbox">
+    <div id="dateLabel">An 1 · Printemps</div>
+    <div class="speed" role="group" aria-label="Vitesse">
+      <button data-speed="0" title="Pause">⏸</button>
+      <button data-speed="1" class="on" title="Vitesse normale">▶</button>
+      <button data-speed="4" title="Rapide">⏩</button>
+      <button data-speed="16" title="Très rapide">⏭</button>
+      <button id="soundBtn" title="Son">🔊</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="mapwrap">
+    <canvas id="map"></canvas>
+    <div id="tierProgress"><div id="tierBar"></div><span id="tierText"></span></div>
+    <div id="toast" hidden></div>
+    <div id="placing" hidden>Choisis un emplacement sur la carte <button id="cancelPlace">Annuler</button></div>
+  </section>
+
+  <aside id="panel">
+    <nav id="tabs" role="tablist">
+      <button data-tab="vue" class="on">Vue</button>
+      <button data-tab="construire">Construire</button>
+      <button data-tab="lois">Lois</button>
+      <button data-tab="foi">Foi</button>
+      <button data-tab="techno">Techno</button>
+      <button data-tab="peuple">Peuple</button>
+      <button data-tab="chronique">Chronique</button>
+    </nav>
+    <div id="tabContent"></div>
+  </aside>
+</main>
+
+<div id="dilemma" hidden role="dialog" aria-modal="true" aria-labelledby="dilemmaTitle">
+  <div class="dilemma-card">
+    <div class="dilemma-kicker">⚖️ Décision à prendre</div>
+    <h2 id="dilemmaTitle"></h2>
+    <p id="dilemmaText"></p>
+    <div id="dilemmaChoices"></div>
+    <p class="muted">Le temps est suspendu pendant que tu décides. Tes choix laissent des traces : rancunes, réputations, conséquences des années plus tard.</p>
+  </div>
+</div>
+
+<div id="intro" hidden>
+  <div class="intro-card">
+    <div class="intro-emoji">🌱</div>
+    <h1>GENÈSE</h1>
+    <p class="tagline">Trois voyageurs. Un feu. Une rivière.<br>De cette colonie naîtra peut-être un village, une ville, une nation… une planète.</p>
+    <p class="how">Chaque habitant est un agent vivant : il a faim, il aime, il croit, il travaille, il vieillit. Toi, tu fixes les <b>taxes</b>, les <b>lois</b>, la <b>foi</b> et les <b>technologies</b>. Le reste émerge.</p>
+    <label>Nom de ta colonie <input id="colonyName" value="Aube-Nouvelle" maxlength="28"></label>
+    <button id="startBtn">Fonder la colonie</button>
+    <button id="continueBtn" hidden>Continuer la partie sauvegardée</button>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

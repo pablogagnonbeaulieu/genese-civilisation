@@ -1,0 +1,12 @@
+{
+  "name": "genese-civilisation",
+  "version": "1.0.0",
+  "description": "GENÈSE — simulation de civilisation par agents, de 3 habitants à une planète.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node tests/sim.test.mjs && node tests/playtest.mjs"
+  },
+  "license": "MIT"
+}
