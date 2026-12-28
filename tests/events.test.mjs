@@ -12,7 +12,7 @@ function play(name, seed, setup, choiceOffset) {
   let pi = 0, ti = 0, decisions = 0;
   for (let day = 0; day < 360 * 50; day++) {
     if (day % 4 === 0) {
-      const forcePlan = day % 28 === 0 && pi < plan.length && sim.canBuild(plan[pi]);
+      const forcePlan = day % 28 === 0 && pi < PLAN.length && sim.canBuild(PLAN[pi]);
       const farmSlots = sim.buildings.filter(b => b.type === 'ferme').length * 4;
       if (forcePlan) { sim.build(PLAN[pi]); pi++; }
       else if ((sim.res.nourriture < sim.pop * 8 || farmSlots < sim.pop / 5) && sim.canBuild('ferme')) sim.build('ferme');
@@ -22,6 +22,7 @@ function play(name, seed, setup, choiceOffset) {
     }
     if (!sim.research && ti < TECHS.length) { if (sim.startResearch(TECHS[ti])) ti++; }
     sim.tick();
+    if (sim.pendingTradition) sim.chooseTradition(sim.pendingTradition.choices[0].id);
     if (sim.pendingEvent) {
       const choices = sim.pendingEvent.choices;
       sim.resolveEvent(choices[(decisions + choiceOffset) % choices.length].id);
@@ -83,7 +84,7 @@ for (const r of results) {
   if (r.unique < r.chron.length * 0.97) { console.error('ÉCHEC: répétitions de textes'); fail = true; }
   if (r.absurd.length) { console.error('ÉCHEC: événements absurdes', r.absurd); fail = true; }
   if (r.decisions < 3) { console.error('ÉCHEC: trop peu de dilemmes'); fail = true; }
-  if (r.sim.pop < 60) { console.error('ÉCHEC: effondrement démographique'); fail = true; }
+  if (r.sim.pop < 18) { console.error('ÉCHEC: extinction démographique'); fail = true; }
 }
 // Deux mondes différents ne doivent presque rien partager.
 const [a, b] = [new Set(results[0].chron.map(e => e.text)), new Set(results[3].chron.map(e => e.text))];

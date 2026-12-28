@@ -23,8 +23,10 @@ Compatible GitHub Pages tel quel (fichiers statiques, modules ES natifs).
   caractère, foi, conjoint, enfants, richesse, éducation. Ils naissent, aiment,
   travaillent, tombent malades, vieillissent et meurent.
 - **Économie émergente** : nourriture, bois, pierre, pièces, savoir, foi. Production
-  par métier, saisons, sécheresses, stockage et pertes, commerce, taxes réglables,
-  aide sociale, entretien des services, pollution industrielle.
+  par métier, saisons, sécheresses, stockage borné et pertes, revenu privé dont
+  seul l'impôt nourrit le trésor, dépenses publiques réelles (entretien, aide
+  sociale financée ou non, coût des services gratuits), évasion fiscale aux
+  taux élevés, prix du marché selon la rareté, pollution industrielle.
 - **Lois et droits configurables**, à effets réels et immédiats : taux de taxes,
   heures de travail, rationnement, liberté de culte, religion d'État, propriété
   privée, école obligatoire, santé gratuite, ouverture à l'immigration, protection
@@ -53,11 +55,32 @@ Compatible GitHub Pages tel quel (fichiers statiques, modules ES natifs).
   année avec filtres. Mesuré sur 4 gouvernements × 50 ans : ~150-180
   événements par partie, 100 % de textes uniques, aucune absurdité
   contextuelle, histoires quasi disjointes d'une partie à l'autre.
+- **Groupes d'intérêt** : paysans, artisans et marchands, clergé, savants, garde,
+  libres-penseurs — membres réels, demandes explicites, satisfaction selon tes
+  lois ; le camp le plus mécontent nourrit l'agitation et envoie des délégations.
+- **Quartiers et voisins** : quartiers spatiaux nommés avec caractère dominant
+  dès 250 habitants ; trois peuples voisins vivants (tempérament, spécialité,
+  relations qui dérivent selon tes lois, dons, accords commerciaux, disputes
+  de frontière en dilemmes).
+- **Grands projets** : six merveilles (Phare, Grande Bibliothèque, Cathédrale,
+  Palais du Conseil, Observatoire, Arche des Étoiles), chantiers de plusieurs
+  années, effets permanents, monuments sur la carte.
+- **Traditions fondatrices** : à chaque échelle, choisir 1 tradition parmi 3 (grenier commun, forêt sacrée, écoles ouvertes…) aux effets permanents. Pensées lisibles sur chaque habitant inspecté. Le directeur dramatique a pitié après deux crises rapprochées.
+- **Constitution** à l'échelle Ville : République, Monarchie, Théocratie ou
+  Commune libre — choix définitif aux effets systémiques. Ères affichées du
+  feu au spatial, bilan annuel et fête des récoltes dans la Chronique,
+  écran de victoire à l'unification planétaire.
+- **Guidage** : chaîne d'objectifs un par un, conseiller contextuel avec
+  alertes actionnables (cause, chiffres, correctif), prévisions dans le HUD
+  (tendances, jours de réserve, flux du trésor), intensité du destin réglable.
 - **Carte vivante** : terrain procédural, rivière animée, saisons (neige hivernale),
-  cycle jour/nuit, bâtiments pixel-art procéduraux aux fenêtres éclairées, habitants
-  qui se déplacent entre maison et travail, fumée d'usine.
-- **Sauvegarde locale** automatique, export JSON, chronique de la civilisation,
-  graphique population/moral, fiches d'habitants.
+  cycle jour/nuit, routes, bâtiments pixel-art aux fenêtres éclairées, habitants
+  qui se déplacent, fumée d'usine, zoom et panoramique, inspection au clic des
+  habitants et bâtiments, figures de la cité et grandes familles.
+- **Audio procédural** WebAudio sans fichiers : construction, jalons, dilemmes,
+  ambiance pentatonique clairsemée, bouton muet persistant.
+- **Sauvegarde locale** automatique, export et import JSON, pause automatique
+  quand l'onglet est caché, graphique population/moral.
 
 ## Architecture
 
@@ -81,10 +104,12 @@ node tests/playtest.mjs    # 4 styles de gouvernement comparés sur 15 ans
 node tests/events.test.mjs # événements : 4 gouvernements × 50 ans, variété et pertinence
 ```
 
-Résultats du playtest (15 ans) : taxes de 45 % + régime strict → stagnation et
-2 révoltes ; régime libéral → ville de 524 habitants, moral 93 %, trésor vide ;
-théocratie → foi à 92 %, trésor plein ; équilibré → ville prospère. Les choix de
-gouvernement ont des conséquences mesurables et différenciées.
+Les choix de gouvernement ont des conséquences mesurables et différenciées :
+un régime de taxes à 45 % stagne en petite colonie mécontente, un régime
+libéral grandit vite avec un trésor tendu, une théocratie soude la population
+autour de la foi, un régime équilibré prospère sans excès. Le test
+d'événements (4 gouvernements × 50 ans) mesure la variété des histoires
+racontées et l'absence d'événements impossibles dans leur monde.
 
 ## Ressources et licences
 
@@ -98,9 +123,8 @@ Code sous licence MIT (voir `LICENSE`).
 
 ## Pistes d'évolution
 
-- Quartiers nommés avec caractères propres à partir de l'échelle Ville
-- Diplomatie et commerce avec des colonies voisines, puis des nations
-- Personnages historiques émergents (inventeurs, tyrans, saints)
-- Mode « lois constitutionnelles » verrouillées par référendum
-- Sons d'ambiance générés (WebAudio) et musique procédurale
+- Diplomatie approfondie : alliances formelles, mariages entre peuples, guerres
+- Personnages historiques émergents (inventeurs, tyrans, saints) avec arcs de vie
+- Lois constitutionnelles verrouillées par référendum
 - Vue planète : carte du monde, provinces, climat global
+- Commerce de ressources entre voisins à prix dynamiques

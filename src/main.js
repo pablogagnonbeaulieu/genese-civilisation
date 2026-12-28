@@ -5,10 +5,12 @@ const fmt = n => Math.floor(n).toLocaleString('fr-CA');
 let sim = new Sim((Math.random() * 1e9) | 0);
 let colonyName = 'Aube-Nouvelle';
 let speed = 1, tab = 'vue', placing = null, started = false;
-let chronFilter = 'tout', shownDilemmaId = null;
+let chronFilter = 'tout', shownDilemmaId = null, victoryShown = false, shownTraditionDay = null;
 let objectivesDone = [];
 let history = []; // {day, pop, mood}
 let pointerPos = null;
+let cam = { x: 0.5, y: 0.52, zoom: 1 }; // caméra carte : centre monde + zoom
+const screenToWorld = (sx, sy) => ({ x: cam.x + (sx - 0.5) / cam.zoom, y: cam.y + (sy - 0.5) / cam.zoom });
 let lastLogDay = -1;
 
 
@@ -136,7 +138,7 @@ function noise(x, y) {
 const trees = Array.from({ length: 150 }, (_, i) => ({ x: hash(i, 7), y: hash(i, 13), s: 0.6 + hash(i, 21) * 0.9 }));
 
 // ---------- carte ----------
-const canvas = $('#map'), ctx = canvas.getContext('2d');
+const canvas = $('#map'), ctx = canvas.getContext('2d', { alpha: false });
 let W = 0, H = 0, dpr = Math.min(2, devicePixelRatio || 1);
 function resize() {
   const r = canvas.parentElement.getBoundingClientRect();
@@ -150,9 +152,19 @@ const SEASON_TINT = { Printemps: '#2e4a2a', Été: '#35552c', Automne: '#4a4426'
 function drawMap(t) {
   if (!W) resize();
   const season = sim.season();
+  ctx.fillStyle = SEASON_TINT[season];
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.scale(cam.zoom, cam.zoom);
+  ctx.translate(-cam.x * W, -cam.y * H);
   // sol : tuiles pixel-art procédurales
   const tile = 26;
-  for (let x = 0; x < W; x += tile) for (let y = 0; y < H; y += tile) {
+  const x0 = Math.floor((cam.x - 0.6 / cam.zoom) * W / tile) * tile;
+  const x1 = (cam.x + 0.6 / cam.zoom) * W;
+  const y0 = Math.floor((cam.y - 0.6 / cam.zoom) * H / tile) * tile;
+  const y1 = (cam.y + 0.6 / cam.zoom) * H;
+  for (let x = x0; x < x1; x += tile) for (let y = y0; y < y1; y += tile) {
     const n = noise(x / 140, y / 140);
     ctx.fillStyle = season === 'Hiver'
       ? `rgb(${205 + n * 30},${215 + n * 25},${220 + n * 25})`
@@ -280,6 +292,7 @@ function drawMap(t) {
       ctx.fillText(ok ? '✓' : '✕ ressources insuffisantes', gx, gy - 34);
     }
   }
+  ctx.restore();
 }
 
 const ROOFS = { hutte: '#8a5a33', maison: '#a33f2e', immeuble: '#5a6b7a', ferme: '#c9a227', temple: '#e8ddff', ecole: '#4a7fb5', clinique: '#e8f2f2', marche: '#d97b29', atelier: '#7a5a3a', garde: '#4a4a55', grenier: '#9a7b3a', universite: '#3a5a8a', usine: '#6b4a3a', spatioport: '#cfd8e3', bucheron: '#5a4632', carriere: '#8a8a92', aqueduc: '#6fc3df' };
@@ -326,10 +339,27 @@ function drawBuilding(b, t) {
 }
 
 
+
+function thoughtsOf(a) {
+  const t = [];
+  if (a.hunger < 35) t.push('a faim');
+  else if (a.hunger > 80) t.push('bien nourri' + (a.sex === 'f' ? 'e' : ''));
+  if (a.energy < 35) t.push('épuisé' + (a.sex === 'f' ? 'e' : '') + ' par les journées');
+  if (sim.famine) t.push('inquiet' + (a.sex === 'f' ? 'ète' : '') + ' pour les réserves');
+  if (a.faith) t.push('trouve du sens dans ' + a.faith);
+  else if (a.meaning < 35) t.push('cherche un sens à tout ça');
+  if (a.partner) t.push('heureux' + (a.sex === 'f' ? 'se' : '') + ' en ménage');
+  if (a.children >= 3) t.push('fier' + (a.sex === 'f' ? 'ère' : '') + ' de ses enfants');
+  if (a.job === 'cueilleur' && a.age >= 16) t.push('rêve d’un vrai métier');
+  if (sim.laws.taxes >= 32) t.push('trouve les taxes étouffantes');
+  if (a.trait === 'rebelle' && sim.unrest > 35) t.push('parle de révolte à voix basse');
+  if (!t.length) t.push(a.mood > 70 ? 'la vie est douce ici' : 'une journée comme les autres');
+  return t.slice(0, 3);
+}
 canvas.addEventListener('click', e => {
-  if (placing) return;
+  if (placing || dragged) { dragged = false; return; }
   const r = canvas.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const { x, y } = screenToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
   const box = $('#inspector');
   // habitant le plus proche d'abord, sinon bâtiment
   let bestA = null, bestD = 0.035;
@@ -347,7 +377,8 @@ canvas.addEventListener('click', e => {
       <p class="muted">Moral ${Math.round(a.mood)}% · santé ${Math.round(a.health)}% · éducation ${a.education.toFixed(1)}/10 · richesse ${Math.round(a.wealth)}</p>
       ${partner ? `<p class="muted">Conjoint${a.sex === 'f' ? 'e' : ''} de ${esc(partner.name)}${a.children ? ` · ${a.children} enfant${a.children > 1 ? 's' : ''}` : ''}</p>` : ''}
       ${rep && rep.label ? `<p>⭐ Réputation : ${esc(rep.label)}</p>` : ''}
-      ${a.sick > 0 ? '<p>🤒 Malade en ce moment</p>' : ''}`;
+      ${a.sick > 0 ? '<p>🤒 Malade en ce moment</p>' : ''}
+      <p class="muted">💭 ${thoughtsOf(a).join(' · ')}</p>`;
     box.hidden = false;
     burst(a.x, a.y, '#6fc3df', 8);
     return;
@@ -367,14 +398,49 @@ canvas.addEventListener('click', e => {
     box.hidden = false;
   } else box.hidden = true;
 });
+const activePointers = new Map();
+let dragStart = null, pinchStart = null, dragged = false;
+canvas.addEventListener('pointerdown', e => {
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 2) {
+    const [p1, p2] = [...activePointers.values()];
+    pinchStart = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y), zoom: cam.zoom };
+  } else if (!placing) {
+    dragStart = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y };
+    dragged = false;
+  }
+});
 canvas.addEventListener('pointermove', e => {
   const r = canvas.getBoundingClientRect();
-  pointerPos = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+  pointerPos = screenToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinchStart && activePointers.size === 2) {
+    const [p1, p2] = [...activePointers.values()];
+    const d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+    cam.zoom = Math.max(0.7, Math.min(3.2, pinchStart.zoom * d / Math.max(1, pinchStart.d)));
+  } else if (dragStart && !placing) {
+    const dx = (e.clientX - dragStart.x) / r.width, dy = (e.clientY - dragStart.y) / r.height;
+    if (Math.hypot(dx, dy) > 0.012) dragged = true;
+    cam.x = Math.max(0.05, Math.min(0.95, dragStart.camX - dx / cam.zoom));
+    cam.y = Math.max(0.05, Math.min(0.95, dragStart.camY - dy / cam.zoom));
+  }
 });
+const endPointer = e => {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) pinchStart = null;
+  if (activePointers.size === 0) dragStart = null;
+};
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  cam.zoom = Math.max(0.7, Math.min(3.2, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+}, { passive: false });
+canvas.addEventListener('dblclick', () => { cam = { x: 0.5, y: 0.52, zoom: 1 }; });
 canvas.addEventListener('pointerdown', e => {
   if (!placing) return;
   const r = canvas.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const { x, y } = screenToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
   if (sim.build(placing, x, y)) {
     toast(`${BUILDINGS[placing].name} construit !`);
     sfx.build();
@@ -455,6 +521,26 @@ const OBJECTIVES = [
     progress: s => [Math.min(s.pop, 25000), 25000], done: s => s.pop >= 25000 },
 ];
 function currentObjective() { return OBJECTIVES.find(o => !objectivesDone.includes(o.id)) || null; }
+
+const HINTS = [
+  { id: 'construire', when: s => s.pop >= 7, msg: '🏠 Astuce : onglet Construire, puis touche la carte pour placer un bâtiment. Sans logement, pas de croissance.' },
+  { id: 'lois', when: s => s.day > 200, msg: '⚖️ Astuce : l’onglet Lois change vraiment les comportements. Essaie de baisser les taxes et regarde le moral.' },
+  { id: 'vitesse', when: s => s.day > 400, msg: '⏩ Astuce : les boutons de vitesse en haut à droite accélèrent le temps. Les dilemmes le suspendent.' },
+  { id: 'chronique', when: s => (s.chronicle || []).length >= 4, msg: '📜 Astuce : ton histoire s’écrit dans l’onglet Chronique, année par année.' },
+  { id: 'carte', when: s => s.pop >= 40, msg: '🗺️ Astuce : glisse la carte pour te déplacer, molette ou pincement pour zoomer, touche un habitant pour le rencontrer.' },
+];
+let hintsSeen = [];
+try { hintsSeen = JSON.parse(localStorage.getItem('genese_hints') || '[]'); } catch {}
+function checkHints() {
+  for (const h of HINTS) {
+    if (!hintsSeen.includes(h.id) && h.when(sim)) {
+      hintsSeen.push(h.id);
+      localStorage.setItem('genese_hints', JSON.stringify(hintsSeen));
+      toast(h.msg);
+      return;
+    }
+  }
+}
 function checkObjectives() {
   let o;
   while ((o = currentObjective()) && o.done(sim)) {
@@ -486,7 +572,7 @@ function advisorAlerts() {
   if (sim._deficit && sim.pop >= 100) alerts.push(['🪙', 'Trésor vide, services dégradés', `Recettes ${(sim._taxDay || 0).toFixed(1)}/jour contre dépenses ${(sim._expenseDay || 0).toFixed(1)}/jour. Monte les taxes, coupe l’aide ou développe le commerce.`, 'lois']);
   if (sim.unrest >= 45) alerts.push(['🔥', `Agitation à ${Math.round(sim.unrest)} %`, 'Taxes, heures de travail, faim ou oppression : la révolte approche. Allège avant qu’elle ne tranche.', 'lois']);
   const sick = sim.agents.filter(a => a.sick > 0).length;
-  if (sim.epidemic > 0) alerts.push(['🦠', `Épidémie : ${sick} malades`, sim.countB('clinique') ? 'Les cliniques tiennent. L’aqueduc réduirait les contagions.' : 'Aucune clinique : la médecine devient urgente (Techno).', sim.countB('clinique') ? 'vue' : 'techno']);
+  if (sim.epidemic > 0) alerts.push(['🦠', `${sim.epidemicName ? sim.epidemicName[0].toUpperCase() + sim.epidemicName.slice(1) : 'Épidémie'} : ${sick} malades`, sim.countB('clinique') ? 'Les cliniques tiennent. L’aqueduc réduirait les contagions.' : 'Aucune clinique : la médecine devient urgente (Techno).', sim.countB('clinique') ? 'vue' : 'techno']);
   if (sim.drought > 0) alerts.push(['☀️', 'Sécheresse en cours', 'Récoltes réduites pour environ deux mois. Surveille les réserves.', 'vue']);
   if (!sim.research && sim.pop >= 20) alerts.push(['🔬', 'Aucune recherche en cours', 'Le savoir s’accumule sans but : choisis une technologie.', 'techno']);
   if (!sim.faith && sim.pop >= 40) alerts.push(['✦', 'Aucune foi commune', 'Le sens partagé soude la communauté. Fonde une foi ou attends un prophète.', 'foi']);
@@ -545,6 +631,8 @@ function neighborsCard() {
       <span class="meta">
         <button data-gift="${i}" ${giftReady ? '' : 'disabled'} title="Don de ${giftCost} pièces">🎁 ${giftCost}</button>
         ${n.tradeDeal ? '' : `<button data-trade="${i}" ${tradeReady ? '' : 'disabled'} title="${sim.has('monnaie') ? 'Relations ≥ 5 requises' : 'Technologie Monnaie requise'}">🤝 Accord</button>`}
+        <button data-buyfood="${i}" title="Acheter 200 nourriture aux prix du moment">🍞 Acheter</button>
+        <button data-sellwood="${i}" title="Vendre du bois excédentaire">🪵 Vendre</button>
       </span></div>`;
   }).join('');
   return `<h3>Peuples voisins</h3><div class="card">${rows}
@@ -557,6 +645,14 @@ function bindGoto() {
   });
   document.querySelectorAll('[data-trade]').forEach(b => b.onclick = () => {
     if (sim.proposeTrade(+b.dataset.trade)) { sfx.objective(); toast('🤝 Accord commercial signé'); renderPanel(); save(); }
+  });
+  document.querySelectorAll('[data-buyfood]').forEach(b => b.onclick = () => {
+    if (sim.tradeResource(+b.dataset.buyfood, 'nourriture', 200)) { sfx.build(); toast('🍞 200 nourriture achetée'); renderHUD(); renderPanel(); save(); }
+    else { toast('Trésor insuffisant pour ce commerce'); sfx.error(); }
+  });
+  document.querySelectorAll('[data-sellwood]').forEach(b => b.onclick = () => {
+    if (sim.tradeResource(+b.dataset.sellwood, 'bois', -300)) { sfx.build(); toast('🪵 Bois vendu'); renderHUD(); renderPanel(); save(); }
+    else { toast('Pas assez de bois à vendre'); sfx.error(); }
   });
 }
 function viewVue() {
@@ -697,11 +793,25 @@ function regimeCard() {
     <p>Ta ville de ${fmt(sim.pop)} habitants peut se donner une constitution. <b>Choix définitif.</b></p>
     ${REGIMES.map(([id, name, desc]) => `<button class="choice" data-regime="${id}"><b>${name}</b><span>${desc}</span></button>`).join('')}</div>`;
 }
+
+function civicCard() {
+  if (sim.pop < 40) return '';
+  const cost = Math.round(25 + sim.pop * 0.12);
+  const ready = id => sim.day - (sim._civic?.[id] ?? -9999) >= 180 && sim.res.pieces >= cost;
+  const btn = (id, label, desc) =>
+    `<button class="choice" data-civic="${id}" ${ready(id) ? '' : 'disabled'}><b>${label} · ${cost} pièces</b><span>${desc}</span></button>`;
+  return `<div class="card"><div class="obj-kicker">🏛️ Actions civiques</div>
+    ${btn('fete', '🎉 Grande fête civique', 'Moral +5 pour tous. Recharge : 6 mois.')}
+    ${btn('travaux', '🧱 Travaux publics', 'Bois et pierre stockés, moral +2. Recharge : 6 mois.')}
+    ${btn('aide', '🤲 Aide exceptionnelle', 'Nourriture et soulagement des plus pauvres. Recharge : 6 mois.')}
+  </div>`;
+}
 function viewLaws() {
   const L = sim.laws;
   return `<h2>Lois et droits</h2>
   <p class="muted">Chaque loi a des effets réels et immédiats sur le comportement des habitants. Trouve l'équilibre entre prospérité et liberté.</p>
   ${regimeCard()}
+  ${civicCard()}
   ${factionsCard()}
   ${slider('taxes', '💰 Taux de taxes', 0, 60, L.taxes, ' %', 'Remplit le trésor, mais pèse sur le moral. Au-delà de 35 %, la révolte guette.')}
   ${slider('heuresTravail', '⏰ Heures de travail / jour', 4, 14, L.heuresTravail, ' h', 'Plus d’heures = plus de production, moins d’énergie et de moral.')}
@@ -714,11 +824,15 @@ function viewLaws() {
   ${toggle('proprietePrivee', '🏠 Propriété privée', L.proprietePrivee, 'Les habitants accumulent de la richesse personnelle.')}
   ${toggle('ecoleObligatoire', '✎ École obligatoire', L.ecoleObligatoire, 'Les enfants apprennent même sans école, plus lentement.')}
   ${toggle('santeGratuite', '✚ Santé gratuite', L.santeGratuite, 'Guérison plus rapide pour tous.')}
+  <div class="card"><b>Prix du marché :</b> indice ${sim.priceIndex.toFixed(2)} ${sim.priceIndex > 1.35 ? '— la rareté fait flamber les prix, les marchands prospèrent, les pauvres souffrent.' : sim.priceIndex < 0.85 ? '— abondance, les prix sont doux.' : '— ni pénurie ni abondance.'}</div>
   <div class="card"><b>Trésor :</b> ${fmt(sim.res.pieces)} pièces · recettes/jour : +${(sim._taxDay || 0).toFixed(1)} · dépenses/jour : −${(sim._expenseDay || 0).toFixed(1)} (entretien, aide, services) · agitation : ${Math.round(sim.unrest)}%
   ${sim._deficit && sim.pop >= 100 ? '<br>⚠️ <b>Trésor vide</b> : les services publics se dégradent, le moral en souffre. Monte les taxes ou coupe des dépenses.' : ''}
   ${!sim.has('monnaie') ? '<br><span class="muted">Sans la technologie Monnaie, la collecte des taxes est très inefficace.</span>' : ''}</div>`;
 }
 function bindLaws() {
+  document.querySelectorAll('[data-civic]').forEach(b => b.onclick = () => {
+    if (sim.civicAction(b.dataset.civic)) { sfx.objective(); burst(0.5, 0.45, '#bfea3c', 22); renderHUD(); renderPanel(); save(); }
+  });
   document.querySelectorAll('[data-regime]').forEach(b => b.onclick = () => {
     if (confirm('Ce choix constitutionnel est définitif. Continuer ?') && sim.enactRegime(b.dataset.regime)) {
       sfx.tier(); burst(0.5, 0.4, '#f2c14e', 40); renderHUD(); renderPanel(); save();
@@ -827,6 +941,22 @@ function notablesCard() {
   return `<h3>Figures de la cité</h3><div class="card">${rows}${elderRows}
     <p class="muted">Leurs noms reviennent dans la Chronique. Touche un habitant sur la carte pour le rencontrer.</p></div>`;
 }
+
+function dynastiesCard() {
+  if (sim.pop < 60) return '';
+  const fams = {};
+  for (const a of sim.agents) {
+    const name = a.name.split(' ').slice(1).join(' ') || a.name;
+    const f = fams[name] ||= { name, n: 0, wealth: 0, oldest: 0, children: 0 };
+    f.n++; f.wealth += a.wealth; f.oldest = Math.max(f.oldest, a.age); f.children += a.children;
+  }
+  const top = Object.values(fams).sort((a, b) => b.n - a.n).slice(0, 5);
+  if (!top.length) return '';
+  return `<h3>Grandes familles</h3><div class="card">${top.map(f =>
+    `<div class="person"><span><b>Famille ${esc(f.name)}</b><br><span class="muted">${f.n} membres · aîné de ${Math.floor(f.oldest)} ans</span></span>
+     <span class="meta">fortune ${Math.round(f.wealth)}<br>${f.children} enfants nés</span></div>`).join('')}
+    <p class="muted">Les dynasties naissent des mariages et des naissances ; leurs querelles et leurs alliances font la Chronique.</p></div>`;
+}
 function viewPeople() {
   const sorted = [...sim.agents].sort((a, b) => b.mood - a.mood);
   const show = [...sorted.slice(0, 8), ...sorted.slice(-4)];
@@ -842,7 +972,7 @@ function viewPeople() {
     <div class="card stat"><div class="v">${ages.aines}</div><div class="l">aînés</div></div>
     <div class="card stat"><div class="v">${sim.stats.naissances}</div><div class="l">naissances totales</div></div>
   </div>
-${notablesCard()}
+${notablesCard()}${dynastiesCard()}
   <h3>Visages de la colonie</h3>
   <div class="card">${rows || '<p class="muted">Personne… la colonie s’est éteinte.</p>'}</div>
   <p class="muted">Morts : ${sim.stats.morts} · migrants accueillis : ${sim.stats.migrants} · révoltes : ${sim.stats.revoltes} · crimes : ${sim.stats.crimes}</p>`;
@@ -852,7 +982,7 @@ ${notablesCard()}
 // ---------- chronique ----------
 function viewChronicle() {
   const all = sim.chronicle || [];
-  const filters = [['tout', 'Tout'], ['major', '★ Marquant'], ['decision', '⚖️ Décisions'], ['foi', '✦ Foi'], ['climat', '🌦️ Climat'], ['peuple', '👥 Peuple']];
+  const filters = [['tout', 'Tout'], ['major', '★ Marquant'], ['decision', '⚖️ Décisions'], ['foi', '✦ Foi'], ['climat', '🌦️ Climat'], ['peuple', '👥 Peuple'], ['bilan', '📊 Bilans']];
   const items = all.filter(e =>
     chronFilter === 'tout' ? true
     : chronFilter === 'major' ? e.major
@@ -892,6 +1022,26 @@ function checkDilemma() {
     box.hidden = true; shownDilemmaId = null;
     const last = sim.chronicle[0];
     if (last) toast(`⚖️ ${last.title}`);
+    renderHUD(); renderPanel(); save();
+  });
+}
+
+
+function checkTradition() {
+  const pending = sim.pendingTradition;
+  const box = $('#tradition');
+  if (!pending) { box.hidden = true; shownTraditionDay = null; return; }
+  if (shownTraditionDay === pending.day && !box.hidden) return;
+  shownTraditionDay = pending.day;
+  $('#traditionTitle').textContent = `Devenir ${pending.tier.toLowerCase()} : que transmettre ?`;
+  $('#traditionChoices').innerHTML = pending.choices.map(c =>
+    `<button class="choice" data-tradition="${c.id}"><b>${c.icon} ${esc(c.name)}</b><span>${esc(c.desc)}</span></button>`).join('');
+  box.hidden = false;
+  sfx.faith();
+  document.querySelectorAll('[data-tradition]').forEach(b => b.onclick = () => {
+    sim.chooseTradition(b.dataset.tradition);
+    box.hidden = true; shownTraditionDay = null;
+    toast('🌿 Tradition adoptée');
     renderHUD(); renderPanel(); save();
   });
 }
@@ -951,7 +1101,15 @@ function loop(t) {
   requestAnimationFrame(loop);
   const dt = Math.min(100, t - last); last = t;
   checkDilemma();
-  if (started && speed > 0 && !sim.pendingEvent) {
+  checkTradition();
+  if (sim.victory && !victoryShown && started) {
+    victoryShown = true;
+    $('#victoryText').textContent = `${colonyName} compte ${fmt(sim.pop)} habitants en l’an ${sim.year()}. ${sim.chronicle.length} événements racontés, ${sim.stats.naissances} naissances, ${sim.stats.revoltes} révoltes, une civilisation.`;
+    $('#victory').hidden = false;
+    sfx.tier();
+    burst(0.5, 0.35, '#f2c14e', 60);
+  }
+  if (started && speed > 0 && !sim.pendingEvent && !sim.pendingTradition) {
     acc += dt * speed;
     const dayMs = 500; // 1 jour de jeu = 0,5 s à vitesse 1
     let guard = 0;
@@ -972,7 +1130,7 @@ function loop(t) {
       }
     }
     panelTimer += dt;
-    if (panelTimer > 900) { panelTimer = 0; checkObjectives(); renderHUD(); if (tab === 'vue' || tab === 'peuple' || tab === 'chronique') renderPanel(); }
+    if (panelTimer > 900) { panelTimer = 0; checkObjectives(); checkHints(); renderHUD(); if (tab === 'vue' || tab === 'peuple' || tab === 'chronique') renderPanel(); }
   }
   drawMap(t);
 }
@@ -995,6 +1153,7 @@ function begin() {
   resize(); renderHUD(); renderPanel();
   toast(`🌱 ${colonyName} est fondée. Bonne chance, bâtisseur.`);
 }
+$('#victoryContinue').onclick = () => { $('#victory').hidden = true; };
 bindSound();
 let speedBeforeHidden = null;
 document.addEventListener('visibilitychange', () => {

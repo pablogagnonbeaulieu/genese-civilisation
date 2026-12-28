@@ -23,6 +23,7 @@ for (let day = 0; day < 360 * 25; day++) {
   else if (canAct && pi < plan.length && sim.canBuild(plan[pi])) { sim.build(plan[pi]); pi++; }
   if (!sim.research && ti < techOrder.length) { if (sim.startResearch(techOrder[ti])) ti++; }
   sim.tick();
+    if (sim.pendingTradition) sim.chooseTradition(sim.pendingTradition.choices[0].id);
     if (sim.pendingEvent) sim.resolveEvent(sim.pendingEvent.choices[day % sim.pendingEvent.choices.length].id);
   if (day % (360 * 5) === 0) {
     console.log(`An ${sim.year()} pop=${sim.pop} tier=${sim.tier.name} mood=${sim.avgMood?.toFixed(0)} food=${sim.res.nourriture.toFixed(0)} pieces=${sim.res.pieces.toFixed(0)} savoir=${sim.res.savoir.toFixed(0)} techs=${sim.techs.size} bat=${sim.buildings.length}`);

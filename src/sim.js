@@ -127,12 +127,16 @@ export class Sim {
     this.aggregatePop = 0; // population au-delà des agents individuels
     this.unrest = 0;
     this.pollution = 0;
-    this.drought = 0; this.epidemic = 0;
+    this.drought = 0; this.epidemic = 0; this.epidemicName = null;
+    this.priceIndex = 1; // prix du marché : rareté alimentaire et taxes
     this.tierIdx = 0;
     this.neighbors = this.makeNeighbors();
     this.wonders = {}; // id -> {progress 0..1, built, day}
     this.regime = null; // constitution choisie à l'échelle Ville
+    this.traditions = []; this.pendingTradition = null;
     this.storyteller = 1; // intensité des événements : 0.55 calme, 1 équilibré, 1.7 dramatique
+    this.victory = false;
+    this._yearStart = null;
     this.districts = null; // noms générés quand la ville émerge
     // Fondateurs : 3 habitants
     this.spawn(26, 'f'); this.spawn(28, 'm'); this.spawn(19, 'f');
@@ -439,6 +443,134 @@ export class Sim {
     return true;
   }
 
+
+  // Calendrier : bilan annuel et fête des récoltes, le rythme des ans.
+  calendarTick() {
+    const dayOfYear = this.day % 360;
+    if (!this._yearStart) {
+      this._yearStart = { pop: this.pop, pieces: this.res.pieces,
+        naissances: this.stats.naissances, morts: this.stats.morts, migrants: this.stats.migrants };
+    }
+    // Fête des récoltes, chaque automne, si la communauté peut se le permettre.
+    if (dayOfYear === 205 && this.pop >= 25 && !this.famine && this.res.nourriture > this.pop * 1.2) {
+      const name = this.faith ? `la fête de ${this.faith.name}` : 'la fête des récoltes';
+      this.res.nourriture -= this.pop * 0.45;
+      for (const a of this.agents) a.mood = Math.min(98, a.mood + 3.5);
+      recordEvent(this, {
+        family: 'fete-recoltes', category: 'peuple', kind: 'joie',
+        title: `An ${this.year()} : ${name}`,
+        text: `Tables dressées, pain nouveau, danses jusqu’à la nuit : ${name} rassemble ${this.pop} habitants. On y remercie la terre, on y pardonne les querelles de l’année, on y promet de faire mieux.`,
+        actors: [], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+      });
+    }
+    // Bilan de fin d'année, archivé dans la Chronique.
+    if (dayOfYear === 359 && this.day > 0) {
+      const y = this._yearStart;
+      const dPop = this.pop - y.pop;
+      const trend = dPop > 0 ? `gagné ${dPop} habitants` : dPop < 0 ? `perdu ${-dPop} habitants` : 'gardé sa population';
+      recordEvent(this, {
+        family: 'bilan-annuel', category: 'bilan', kind: 'info',
+        title: `Bilan de l’an ${this.year()}`,
+        text: `La ${this.tier.name.toLowerCase()} a ${trend} (population ${this.pop}), avec ${this.stats.naissances - y.naissances} naissances, ${this.stats.morts - y.morts} morts et ${this.stats.migrants - y.migrants} migrants accueillis. Trésor : ${Math.floor(this.res.pieces)} pièces. Moral moyen : ${Math.round(this.avgMood ?? 50)} %.`,
+        actors: [], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+      });
+      this._yearStart = { pop: this.pop, pieces: this.res.pieces,
+        naissances: this.stats.naissances, morts: this.stats.morts, migrants: this.stats.migrants };
+    }
+  }
+
+
+  // Actions civiques : des façons concrètes de dépenser le trésor.
+  civicAction(id) {
+    const now = this.day;
+    this._civic = this._civic || {};
+    if (now - (this._civic[id] ?? -9999) < 180) return false;
+    const cost = Math.round(25 + this.pop * 0.12);
+    if (this.res.pieces < cost) return false;
+    if (id === 'fete') {
+      this.res.pieces -= cost;
+      this.res.nourriture = Math.max(0, this.res.nourriture - this.pop * 0.3);
+      for (const a of this.agents) a.mood = Math.min(98, a.mood + 5);
+      this.pushLog('Grande fête civique : la cité danse, le trésor trinque.', 'joie');
+    } else if (id === 'travaux') {
+      this.res.pieces -= cost;
+      this.res.bois += 40 + this.pop * 0.1;
+      this.res.pierre += 25 + this.pop * 0.06;
+      for (const a of this.agents) a.mood = Math.min(98, a.mood + 2);
+      this.pushLog('Travaux publics : rues réparées, matériaux stockés, bras occupés.', 'joie');
+    } else if (id === 'aide') {
+      this.res.pieces -= cost;
+      this.res.nourriture += this.pop * 0.9;
+      for (const a of this.agents) if (a.wealth < 8) a.mood = Math.min(98, a.mood + 7);
+      this.pushLog('Aide exceptionnelle : les plus pauvres mangent à leur faim ce mois-ci.', 'joie');
+    } else return false;
+    this._civic[id] = now;
+    return true;
+  }
+  // Commerce de ressources avec un voisin, aux prix du moment.
+  tradeResource(idx, res, amount) {
+    const n = this.neighbors[idx];
+    if (!n || !['nourriture', 'bois', 'pierre'].includes(res)) return false;
+    const unit = { nourriture: 0.55, bois: 0.4, pierre: 0.65 }[res]
+      * this.priceIndex * (1 - Math.max(-40, Math.min(60, n.relation)) / 300);
+    if (amount > 0) { // acheter
+      const cost = Math.round(amount * unit);
+      if (this.res.pieces < cost) return false;
+      this.res.pieces -= cost;
+      this.res[res] += amount;
+    } else { // vendre
+      const qty = Math.min(-amount, Math.floor(this.res[res] * 0.5));
+      if (qty <= 0) return false;
+      this.res[res] -= qty;
+      this.res.pieces += Math.round(qty * unit * 0.8);
+    }
+    n.relation = Math.min(100, n.relation + 1.5);
+    return true;
+  }
+
+
+  traditionPool() {
+    const ALL = [
+      { id: 'grenier-commun', name: 'Grenier commun', icon: '🌾', desc: 'Personne ne mange seul quand d’autres ont faim : famines adoucies, moral +2.' },
+      { id: 'fetes-saison', name: 'Fêtes de saison', icon: '🎉', desc: 'Le calendrier est sacré : moral +3 en permanence.' },
+      { id: 'artisans-libres', name: 'Artisans libres', icon: '⚒️', desc: 'Les métiers s’organisent en guildes : revenu des artisans et marchands +25 %.' },
+      { id: 'accueil', name: 'Terre d’accueil', icon: '🧳', desc: 'Les étrangers sont des voisins qui s’ignorent : migration renforcée.' },
+      { id: 'foret-sacree', name: 'Forêt sacrée', icon: '🌳', desc: 'On ne coupe jamais le cœur de la forêt : pollution réduite, moral +2.' },
+      { id: 'ecoles-ouvertes', name: 'Écoles ouvertes', icon: '📚', desc: 'Le savoir pour tous : savoir +30 %.' },
+      { id: 'garde-civique', name: 'Garde civique', icon: '♜', desc: 'Chaque citoyen veille : agitation réduite.' },
+      { id: 'marchands-lointains', name: 'Marchands lointains', icon: '⚖️', desc: 'Les caravanes connaissent la route : commerce +30 %.' },
+      { id: 'anciens-conseil', name: 'Conseil des anciens', icon: '🌳', desc: 'Les aînés arbitrent les querelles : rancunes plus rares, moral +2.' },
+      { id: 'foi-vecue', name: 'Foi vécue', icon: '✦', desc: 'La foi se vit en actes : fidèles plus heureux, conversion douce.', needsFaith: true },
+    ];
+    return ALL.filter(t => !this.traditions.includes(t.id) && (!t.needsFaith || this.faith));
+  }
+  offerTradition() {
+    const pool = this.traditionPool();
+    if (pool.length < 1) return;
+    const choices = [];
+    const copy = [...pool];
+    while (choices.length < Math.min(3, copy.length)) {
+      choices.push(copy.splice(Math.floor(this.rng() * copy.length), 1)[0]);
+    }
+    this.pendingTradition = { day: this.day, tier: this.tier.name, choices };
+  }
+  chooseTradition(id) {
+    if (!this.pendingTradition) return false;
+    const t = this.pendingTradition.choices.find(c => c.id === id);
+    if (!t) return false;
+    this.traditions.push(id);
+    this.pendingTradition = null;
+    this.pushLog(`Tradition adoptée : ${t.name}. Elle marquera des générations.`, 'joie');
+    recordEvent(this, {
+      family: 'tradition-' + id, category: 'gouvernance', kind: 'joie', major: true,
+      title: `Tradition : ${t.name.toLowerCase()}`,
+      text: `En devenant ${this.tier.name.toLowerCase()}, la communauté choisit ce qu’elle veut transmettre : ${t.name.toLowerCase()}. ${t.desc}`,
+      actors: [], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+    });
+    return true;
+  }
+  hasTradition(id) { return this.traditions?.includes(id); }
+
   foundFaith(name, doctrine) {
     this.faith = { name, doctrine, founded: this.day };
     this.pushLog(`Une foi nouvelle naît : ${name}.`, 'foi');
@@ -468,6 +600,7 @@ export class Sim {
     this.neighborTick();
     this.wonderTick();
     tickEvents(this);
+    this.calendarTick();
     this.checkTier();
     this.moveAgents();
     // population agrégée : croissance logistique douce
@@ -547,8 +680,8 @@ export class Sim {
         case 'cueilleur': food += 1.5 * base * seasonFactor * droughtFactor; wood += 0.38 * base; break;
         case 'bucheron': wood += 1.5 * base * (1 - L.environnement / 250); break;
         case 'tailleur': stone += 1.1 * base; break;
-        case 'artisan': pieces += 0.85 * base; break;
-        case 'marchand': pieces += 1.25 * base * (1 + this.pop / 800) * (this.hasWonder('phare') ? 1.45 : 1); break;
+        case 'artisan': pieces += 0.85 * base * (this.hasTradition('artisans-libres') ? 1.25 : 1); break;
+        case 'marchand': pieces += 1.25 * base * (1 + this.pop / 800) * (this.hasWonder('phare') ? 1.45 : 1) * (this.hasTradition('marchands-lointains') ? 1.3 : 1) * this.priceIndex; break;
         case 'ouvrier': pieces += 1.1 * base; this.pollution += 0.00035; break;
         case 'pretre': foi += 0.5 * base; break;
         case 'enseignant': savoir += 0.95 * base; break;
@@ -564,10 +697,11 @@ export class Sim {
     savoir += this.pop * 0.0012 * (this.has('ecriture') ? 1 : 0.2);
     if (this.hasWonder('bibliotheque')) savoir *= 1.6;
     if (this.hasWonder('observatoire')) savoir *= 1.8;
+    if (this.hasTradition('ecoles-ouvertes')) savoir *= 1.3;
     this.res.nourriture += food; this.res.bois += wood; this.res.pierre += stone;
     this.res.savoir += savoir; this.res.foi += foi;
     this._privateIncome = pieces; // revenu privé : seul l'impôt nourrit le trésor
-    this.pollution = Math.max(0, this.pollution * 0.995 - L.environnement * 0.00004);
+    this.pollution = Math.max(0, this.pollution * (this.hasTradition('foret-sacree') ? 0.985 : 0.995) - L.environnement * 0.00004);
     this._prod = { food, wood, stone, savoir, pieces };
   }
 
@@ -643,6 +777,11 @@ export class Sim {
         + (this.regime === 'republique' ? 3 : this.regime === 'commune' ? 4 : 0)
         + (this.regime === 'theocratie' ? (a.faith ? 6 : -7) : 0)
         + (this.regime === 'monarchie' && a.trait === 'rebelle' ? -6 : 0)
+        + (this.hasTradition('fetes-saison') ? 3 : 0)
+        + (this.hasTradition('grenier-commun') ? 2 : 0)
+        + (this.hasTradition('foret-sacree') ? 2 : 0)
+        + (this.hasTradition('anciens-conseil') ? 2 : 0)
+        + (this.hasTradition('foi-vecue') && a.faith ? 4 : 0)
         + (a.trait === 'rebelle' ? -L.taxes * 0.25 : 0)
         - Math.min(18, this.pollution * 3)
         - (this.famine ? 18 : 0)
@@ -661,7 +800,7 @@ export class Sim {
     this.unrest = Math.max(0, Math.min(100,
       (55 - this.avgMood) * 1.7 + Math.max(0, L.taxes - 22) * 1.15
       + (L.heuresTravail - 9) * 4 - security * 16 - (this.faith ? 4 : 0)
-      + (this.famine ? 16 : 0) + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) + eventModifier(this, 'unrest')));
+      + (this.famine ? 16 : 0) + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + eventModifier(this, 'unrest')));
     // crime
     if (this.rng() < this.unrest / 9000 && this.pop > 40) {
       this.stats.crimes++;
@@ -757,6 +896,10 @@ export class Sim {
   }
 
   economy(workers) {
+    // Prix du marché : la rareté fait grimper les prix, l'abondance les calme.
+    const foodDays = this.pop ? this.res.nourriture / (this.pop * 0.62) : 60;
+    const scarcity = Math.max(0, Math.min(1.2, (24 - foodDays) / 24));
+    this.priceIndex = Math.max(0.65, Math.min(2.4, 1 + scarcity * 0.9 + (this.drought > 0 ? 0.25 : 0)));
     const L = this.laws;
     // Impôt : prélevé sur le revenu privé (artisans, marchands, ouvriers)
     // et, faiblement, sur le travail en nature. Sans monnaie, la collecte
@@ -794,7 +937,7 @@ export class Sim {
     if (room <= 0) return;
     if (this.res.nourriture < this.pop * 3) return;
     const attract = (this.avgMood - 48) / 50 + (this.laws.immigration - 50) / 90 + (this.famine ? -1.2 : 0.25)
-      + (this.pop < 20 ? 0.55 : 0) + (this.hasWonder('phare') ? 0.35 : 0); // phare : on voit la cité de loin
+      + (this.pop < 20 ? 0.55 : 0) + (this.hasWonder('phare') ? 0.35 : 0) + (this.hasTradition('accueil') ? 0.4 : 0);
     if (attract > 0 && this.rng() < attract * 0.022 * Math.min(3, this.pop / 60 + 0.4)) {
       const n = Math.min(room, 1 + Math.floor(this.rng() * Math.min(5, this.pop / 60 + 1)));
       for (let i = 0; i < n; i++) this.spawn(Math.floor(this.rand(16, 45)));
@@ -825,6 +968,8 @@ export class Sim {
         actors: [], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
       });
       this.res.pieces += 50 * this.tierIdx;
+      if (this.tier.id === 'planete') this.victory = true;
+      else this.offerTradition();
     }
   }
 
@@ -863,9 +1008,10 @@ export class Sim {
       techs: [...this.techs], research: this.research, laws: this.laws, faith: this.faith,
       log: this.log.slice(0, 40), stats: this.stats, aggregatePop: this.aggregatePop,
       unrest: this.unrest, pollution: this.pollution, tierIdx: this.tierIdx, nextId,
-      eventState: this.eventState, drought: this.drought, epidemic: this.epidemic,
+      eventState: this.eventState, drought: this.drought, epidemic: this.epidemic, epidemicName: this.epidemicName,
       neighbors: this.neighbors, districts: this.districts, wonders: this.wonders,
-      regime: this.regime, storyteller: this.storyteller,
+      regime: this.regime, storyteller: this.storyteller, victory: this.victory, yearStart: this._yearStart, civic: this._civic || {},
+      traditions: this.traditions, pendingTradition: this.pendingTradition,
     });
   }
   static deserialize(json) {
@@ -875,12 +1021,14 @@ export class Sim {
     s.techs = new Set(d.techs);
     // Sauvegardes antérieures au moteur d'événements : état frais, rien ne casse.
     if (!s.eventState || !s.eventState.memory) s.eventState = createEventState();
-    s.drought = d.drought || 0; s.epidemic = d.epidemic || 0;
+    s.drought = d.drought || 0; s.epidemic = d.epidemic || 0; s.epidemicName = d.epidemicName || null;
     if (!s.neighbors) s.neighbors = s.makeNeighbors();
     if (s.districts === undefined) s.districts = null;
     if (!s.wonders) s.wonders = {};
     if (s.regime === undefined) s.regime = null;
     if (!s.storyteller) s.storyteller = 1;
+    s.victory = !!d.victory; s._yearStart = d.yearStart || null; s._civic = d.civic || {};
+    s.traditions = d.traditions || []; s.pendingTradition = d.pendingTradition || null;
     nextId = d.nextId || 100000;
     return s;
   }

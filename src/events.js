@@ -51,6 +51,7 @@ export function createEventState() {
     modifiers: [],        // effets temporaires {kind:'mood'|'unrest', amount, until}
     nextEventId: 1,
     lastEventDay: -999,
+    recentCrises: [], // jours des crises récentes (directeur dramatique)
     lastDilemmaDay: -999,
     memory: {
       reputations: {},    // agentId -> {score, label, day}
@@ -249,6 +250,8 @@ export function recordEvent(sim, spec) {
   mem.familyCounts[entry.family] = (mem.familyCounts[entry.family] || 0) + 1;
   for (const a of spec.actors || []) if (typeof a === 'object') mem.lastActor[a.id] = sim.day;
   if (!mem.signatures.includes(entry.text)) mem.signatures.push(entry.text);
+  if (entry.kind === 'alerte' && entry.major) st.recentCrises.push(sim.day);
+  st.recentCrises = st.recentCrises.filter(d => sim.day - d < 240);
   if (mem.signatures.length > 900) mem.signatures.splice(0, mem.signatures.length - 900);
   st.lastEventDay = sim.day;
   // Les événements marquants reviennent en anniversaires, des années plus tard.
@@ -311,7 +314,7 @@ function candidates(sim) {
     const loss = Math.round(sim.rand(15, 45) * scale(sim) * 0.4);
     return {
       title: 'La rivière déborde', category: 'climat', kind: 'alerte', major: pop >= 150,
-      text: `La fonte des neiges a gonflé la rivière au-delà de ses berges. ${a ? `${describe(sim, a)} a organisé la chaîne de seaux toute la nuit` : 'On a fait la chaîne de seaux toute la nuit'}, mais l’eau a emporté une partie des réserves et inondé les terres basses.`,
+      text: `La fonte des neiges a gonflé la rivière au-delà de ses berges. ${a ? `${describe(sim, a)}, a organisé la chaîne de seaux toute la nuit` : 'On a fait la chaîne de seaux toute la nuit'}, mais l’eau a emporté une partie des réserves et inondé les terres basses.`,
       actors: a ? [a] : [], place: 'la rivière',
       effects: [
         { type: 'res', res: 'nourriture', amount: -loss },
@@ -359,7 +362,7 @@ function candidates(sim) {
     const what = sim.pick(['un troupeau de cerfs', 'une volée d’oies sauvages', 'un banc de poissons argentés dans la rivière', 'une meute de loups au loin, heureusement loin']);
     return {
       title: 'La nature passe', category: 'climat', kind: 'joie',
-      text: `${a ? `${describe(sim, a)} a donné l’alerte au petit matin` : 'Au petit matin'}, ${what} traverse le territoire. Les enfants courent regarder, les chasseurs prennent des notes, et la journée entière semble plus légère.`,
+      text: `${a ? `${describe(sim, a)}, a donné l’alerte au petit matin` : 'Au petit matin'}, ${what} traverse le territoire. Les enfants courent regarder, les chasseurs prennent des notes, et la journée entière semble plus légère.`,
       actors: a ? [a] : [], place: 'la rivière',
       effects: [{ type: 'res', res: 'nourriture', amount: Math.round(pop * 0.25) }, { type: 'mood', amount: 1.5 }],
     };
@@ -371,9 +374,11 @@ function candidates(sim) {
       const a = pickActor(sim, x => x.job === 'soignant') || pickActor(sim, adults);
       const dense = housingShort ? ' Le surpeuplement des logements n’aide en rien.' : '';
       const care = hasB(sim, 'clinique') ? ' La clinique ne désemplit pas, mais elle tient.' : ' Sans clinique, on soigne comme on peut, à la maison.';
+      const disease = sim.pick(['la fièvre des marais', 'la toux grise', 'le mal des greniers', 'la fièvre des quais', 'le frisson d’hiver', 'la peste des rats']);
+      sim.epidemicName = disease;
       return {
-        title: 'La fièvre se répand', category: 'sante', kind: 'alerte', major: true,
-        text: `Une fièvre inconnue passe de maison en maison.${dense}${care} ${a ? `${describe(sim, a)}${familyNote(sim, a)}, ne dort presque plus` : 'On ne dort presque plus'}, entre les malades et les bien-portants qu’il faut rassurer.`,
+        title: `${disease[0].toUpperCase() + disease.slice(1)} se répand`, category: 'sante', kind: 'alerte', major: true,
+        text: `On l’appelle ${disease}, et elle passe de maison en maison.${dense}${care} ${a ? `${describe(sim, a)}${familyNote(sim, a)}, ne dort presque plus` : 'On ne dort presque plus'}, entre les malades et les bien-portants qu’il faut rassurer.`,
         actors: a ? [a] : [], place: hasB(sim, 'clinique') ? 'la clinique' : 'les maisons',
         effects: [{ type: 'epidemic', days: 45 }, { type: 'moodTemp', amount: -3, days: 45 },
           ...(a ? [{ type: 'reputation', id: a.id, delta: 1, label: 'pilier pendant l’épidémie' }] : [])],
@@ -423,7 +428,7 @@ function candidates(sim) {
     const goods = sim.pick(['des étoffes teintes', 'du sel et des épices', 'des outils en métal fin', 'des graines inconnues', 'des livres reliés de cuir']);
     return {
       title: 'Une caravane au marché', category: 'economie', kind: 'joie',
-      text: `Des marchands venus de loin ont dressé leurs étals au marché avec ${goods}. ${a ? `${describe(sim, a)} a négocié ferme` : 'On a négocié ferme'}, la place a bourdonné trois jours, et le trésor s’en ressent.`,
+      text: `Des marchands venus de loin ont dressé leurs étals au marché avec ${goods}. ${a ? `${describe(sim, a)}, a négocié ferme` : 'On a négocié ferme'}, la place a bourdonné trois jours, et le trésor s’en ressent.`,
       actors: a ? [a] : [], place: 'le marché',
       effects: [{ type: 'res', res: 'pieces', amount: gain }, { type: 'mood', amount: 1.5 }],
     };
@@ -451,7 +456,7 @@ function candidates(sim) {
     const good = sim.pick(['le grain', 'le bois de chauffage', 'la viande salée', 'les poteries', 'le poisson séché']);
     return {
       title: 'Querelle de prix au marché', category: 'economie', kind: 'alerte',
-      text: `${describe(sim, a)} accuse ${b.name} de faire grimper le prix de ${good} en gardant ses stocks. ${b.name} répond que les taxes de ${L.taxes} % ne se paient pas toutes seules. La foule prend parti, et les deux familles ne se parlent plus.`,
+      text: `${describe(sim, a)}, accuse ${b.name} de faire grimper le prix de ${good} en gardant ses stocks. ${b.name} répond que les taxes de ${L.taxes} % ne se paient pas toutes seules. La foule prend parti, et les deux familles ne se parlent plus.`,
       actors: [a, b], place: 'le marché',
       effects: [
         { type: 'grudge', a: a.id, b: b.id, reason: `la querelle du prix de ${good}`, intensity: 1 },
@@ -464,7 +469,7 @@ function candidates(sim) {
     const loss = Math.round(sim.res.nourriture * sim.rand(0.04, 0.1));
     return {
       title: 'Les rats dans le grenier', category: 'economie', kind: 'alerte',
-      text: `${a ? `${describe(sim, a)} a découvert le désastre en ouvrant le grenier` : 'On a découvert le désastre en ouvrant le grenier'} : les rats ont festoyé des semaines dans les réserves. On colmate, on piège, on adopte des chats — et on jure de vérifier plus souvent.`,
+      text: `${a ? `${describe(sim, a)}, a découvert le désastre en ouvrant le grenier` : 'On a découvert le désastre en ouvrant le grenier'} : les rats ont festoyé des semaines dans les réserves. On colmate, on piège, on adopte des chats — et on jure de vérifier plus souvent.`,
       actors: a ? [a] : [], place: 'le grenier',
       effects: [{ type: 'res', res: 'nourriture', amount: -loss }],
     };
@@ -497,14 +502,26 @@ function candidates(sim) {
       title: 'Une pétition contre les taxes', category: 'gouvernance', kind: 'alerte', major: L.taxes >= 42,
       text: `${describe(sim, a, true)}${familyNote(sim, a)}, a fait circuler une pétition signée par des centaines de mains : à ${L.taxes} %, disent-ils, on travaille pour le trésor, plus pour sa famille. Le ton reste poli. Pour l’instant.`,
       actors: [a], place: null,
-      effects: [
-        { type: 'unrestTemp', amount: 6, days: 120 },
-        { type: 'reputation', id: a.id, delta: 1, label: 'voix des mécontents' },
-        { type: 'schedule', inDays: 150, kind: 'alerte',
-          title: 'La pétition n’a pas été oubliée',
-          text: `Les signataires de la pétition portée par ${a.name} reviennent à la charge, plus nombreux. Ignorer une demande polie finit rarement bien.`,
-          actors: [a.name], effects: [{ type: 'unrestTemp', amount: 5, days: 90 }] },
+      dilemma: true,
+      choices: [
+        { id: 'baisser', label: 'Baisser les taxes de 7 points', hint: 'Le trésor maigrit, le peuple respire.',
+          outcome: `L’annonce est acclamée. ${a.name} devient, pour un temps, la voix qui a fait plier le pouvoir sans violence.`,
+          effects: [{ type: 'law', key: 'taxes', delta: -7 }, { type: 'mood', amount: 3 },
+            { type: 'reputation', id: a.id, delta: 1, label: 'voix des mécontents' },
+            { type: 'unrestTemp', amount: -5, days: 200 }] },
+        { id: 'promettre', label: 'Promettre une révision l’an prochain', hint: 'On gagne du temps ; la promesse, elle, a une date.',
+          outcome: `La délégation repart avec une promesse datée. Si elle n’est pas tenue, la prochaine pétition ne sera pas polie.`,
+          effects: [{ type: 'unrestTemp', amount: 2, days: 120 },
+            { type: 'schedule', inDays: 360, kind: 'alerte',
+              title: 'La promesse arrive à échéance',
+              text: `Un an après la pétition portée par ${a.name}, les signataires reviennent demander des comptes. Les promesses en politique ont une mémoire d’éléphant.`,
+              actors: [a.name], effects: [{ type: 'unrestTemp', amount: 5, days: 120 }] }] },
+        { id: 'refuser', label: 'Refuser : le trésor d’abord', hint: 'L’autorité tient ; la colère monte.',
+          outcome: `Refus net. La pétition est rangée, mais ses signataires, eux, ne rangent rien. On murmure des mots plus durs que « pétition ».`,
+          effects: [{ type: 'mood', amount: -3 }, { type: 'unrestTemp', amount: 8, days: 240 },
+            { type: 'reputation', id: a.id, delta: 1, label: 'voix des mécontents' }] },
       ],
+      effects: [],
     };
   });
   add('journees-longues', 700, () => 1.4, () => L.heuresTravail >= 11 && pop >= 30, () => {
@@ -521,7 +538,7 @@ function candidates(sim) {
     const a = pickActor(sim, x => x.education >= 3 || x.job === 'enseignant' || x.job === 'savant');
     return {
       title: 'Le grand recensement', category: 'gouvernance', kind: 'info',
-      text: `${a ? `${describe(sim, a)} a dirigé le premier recensement complet` : 'On a mené le premier recensement complet'} : ${pop} âmes comptées une à une, métiers, âges, foyers. Pour la première fois, la cité se voit elle-même en chiffres — et découvre ses vieillards, ses orphelins, ses bras manquants.`,
+      text: `${a ? `${describe(sim, a)}, a dirigé le premier recensement complet` : 'On a mené le premier recensement complet'} : ${pop} âmes comptées une à une, métiers, âges, foyers. Pour la première fois, la cité se voit elle-même en chiffres — et découvre ses vieillards, ses orphelins, ses bras manquants.`,
       actors: a ? [a] : [], place: null,
       effects: [{ type: 'res', res: 'savoir', amount: Math.round(8 * scale(sim) * 0.3) }],
     };
@@ -532,7 +549,7 @@ function candidates(sim) {
     const loss = Math.round(Math.min(sim.res.pieces * 0.08, sim.rand(30, 90) * scale(sim) * 0.3));
     return {
       title: 'L’argent qui s’évapore', category: 'gouvernance', kind: 'alerte',
-      text: `Les comptes ne balancent plus : ${loss} pièces ont disparu des coffres, par petites sommes, sur des mois. ${describe(sim, a)} a sonné l’alerte. Sans garde suffisante ni registres serrés, le trésor attire les mains longues.`,
+      text: `Les comptes ne balancent plus : ${loss} pièces ont disparu des coffres, par petites sommes, sur des mois. ${describe(sim, a)}, a sonné l’alerte. Sans garde suffisante ni registres serrés, le trésor attire les mains longues.`,
       actors: [a], place: null,
       effects: [
         { type: 'res', res: 'pieces', amount: -loss },
@@ -630,7 +647,7 @@ function candidates(sim) {
       : sim.faith.doctrine.rigueur >= 0.6 ? 'la discipline et le devoir' : 'la gratitude envers la terre';
     return {
       title: 'Un sermon dont on reparle', category: 'foi', kind: 'foi',
-      text: `${describe(sim, a)} a prêché sur ${theme} devant un temple comble. Même des non-croyants sont restés écouter au fond. Pendant des jours, les conversations commencent par « comme disait ${firstName(a)}… ».`,
+      text: `${describe(sim, a)}, a prêché sur ${theme} devant un temple comble. Même des non-croyants sont restés écouter au fond. Pendant des jours, les conversations commencent par « comme disait ${firstName(a)}… ».`,
       actors: [a], place: 'le temple',
       effects: [{ type: 'mood', filter: 'faithful', amount: 2.5 }, { type: 'res', res: 'foi', amount: Math.round(8 * scale(sim) * 0.3) }],
     };
@@ -639,7 +656,7 @@ function candidates(sim) {
     const a = pickActor(sim, x => !!x.faith && adults(x));
     return {
       title: `La grande fête de ${sim.faith.name}`, category: 'foi', kind: 'joie',
-      text: `Lanternes, chants et tables dressées dans les rues : la fête de ${sim.faith.name} a rassemblé ${Math.round((sim.faithShare || 0) * 100)} % de la population — et bien des curieux. ${a ? `${describe(sim, a)} a dansé jusqu’à l’aube` : 'On a dansé jusqu’à l’aube'}.`,
+      text: `Lanternes, chants et tables dressées dans les rues : la fête de ${sim.faith.name} a rassemblé ${Math.round((sim.faithShare || 0) * 100)} % de la population — et bien des curieux. ${a ? `${describe(sim, a)}, a dansé jusqu’à l’aube` : 'On a dansé jusqu’à l’aube'}.`,
       actors: a ? [a] : [], place: hasB(sim, 'temple') ? 'le temple' : 'les rues',
       effects: [{ type: 'mood', amount: 4 }, { type: 'res', res: 'nourriture', amount: -Math.round(pop * 0.3) }],
     };
@@ -805,7 +822,7 @@ function candidates(sim) {
     const a = pickActor(sim, x => x.job === 'agriculteur' || x.job === 'magasinier') || pickActor(sim, adults);
     return {
       title: 'Les réserves fondent', category: 'gouvernance', kind: 'alerte', major: true,
-      text: `Il reste à peine ${Math.max(1, Math.round(foodDays))} jours de nourriture pour ${pop} habitants. ${a ? `${describe(sim, a)} a fait les comptes devant le conseil` : 'Les comptes sont sans appel'} : il faut décider maintenant, avant que la faim ne décide à votre place.`,
+      text: `Il reste à peine ${Math.max(1, Math.round(foodDays))} jours de nourriture pour ${pop} habitants. ${a ? `${describe(sim, a)}, a fait les comptes devant le conseil` : 'Les comptes sont sans appel'} : il faut décider maintenant, avant que la faim ne décide à votre place.`,
       actors: a ? [a] : [], place: hasB(sim, 'grenier') ? 'le grenier' : null,
       dilemma: true,
       choices: [
@@ -856,7 +873,7 @@ function candidates(sim) {
     if (!a) return null;
     return {
       title: 'Le bois manque, la forêt regarde', category: 'gouvernance', kind: 'alerte',
-      text: `Les chantiers réclament du bois, les réserves sont basses, et la vieille forêt — protégée à ${L.environnement} % — est là, tentante. ${describe(sim, a)} attend les ordres, hache à l’épaule.`,
+      text: `Les chantiers réclament du bois, les réserves sont basses, et la vieille forêt — protégée à ${L.environnement} % — est là, tentante. ${describe(sim, a)}, attend les ordres, hache à l’épaule.`,
       actors: [a], place: 'la forêt',
       dilemma: true,
       choices: [
@@ -918,7 +935,7 @@ function candidates(sim) {
     const gain = Math.round(sim.rand(18, 55) * scale(sim) * 0.35 * (n.tradeDeal ? 1.6 : 1));
     return {
       title: `Les marchands de ${n.name}`, category: 'diplomatie', kind: 'joie',
-      text: `Une caravane de ${n.name}, ${n.distance} jour${n.distance > 1 ? 's' : ''} de route, a déballé son ${n.specialty} au marché. ${a ? `${describe(sim, a)} a mené les négociations` : 'Les négociations ont duré deux jours'}, entre compliments et marchandage serré. ${n.tradeDeal ? 'L’accord commercial porte ses fruits.' : 'On parle déjà d’un accord plus durable.'}`,
+      text: `Une caravane de ${n.name}, ${n.distance} jour${n.distance > 1 ? 's' : ''} de route, a déballé son ${n.specialty} au marché. ${a ? `${describe(sim, a)}, a mené les négociations` : 'Les négociations ont duré deux jours'}, entre compliments et marchandage serré. ${n.tradeDeal ? 'L’accord commercial porte ses fruits.' : 'On parle déjà d’un accord plus durable.'}`,
       actors: a ? [a] : [], place: 'le marché',
       effects: [{ type: 'res', res: 'pieces', amount: gain }, { type: 'mood', amount: 1 }],
     };
@@ -928,7 +945,7 @@ function candidates(sim) {
     const a = pickActor(sim, x => x.job === 'garde' || adults(x));
     return {
       title: `Tension avec ${n.name}`, category: 'diplomatie', kind: 'alerte', major: true,
-      text: `Des bûcherons de ${n.name} ont coupé dans la forêt que vos habitants considèrent comme leur. ${a ? `${describe(sim, a)} a été envoyé parlementer` : 'Un émissaire a été envoyé'} ; le ton de ${n.name}, peuple ${n.temperament}, est resté froid. La frontière n’est qu’une ligne dans les têtes — jusqu’au jour où elle saigne.`,
+      text: `Des bûcherons de ${n.name} ont coupé dans la forêt que vos habitants considèrent comme leur. ${a ? `${describe(sim, a)}, a été envoyé parlementer` : 'Un émissaire a été envoyé'} ; le ton de ${n.name}, peuple ${n.temperament}, est resté froid. La frontière n’est qu’une ligne dans les têtes — jusqu’au jour où elle saigne.`,
       actors: a ? [a] : [], place: 'la forêt',
       dilemma: true,
       choices: [
@@ -950,7 +967,7 @@ function candidates(sim) {
     const a = pickActor(sim, adults);
     return {
       title: `${n.name} vient à la fête`, category: 'diplomatie', kind: 'joie',
-      text: `Une délégation de ${n.name} est venue partager la fête de saison, apportant son ${n.specialty} et ses chansons. ${a ? `${describe(sim, a)} a dansé avec leurs anciens` : 'On a dansé jusqu’à tard'}. Deux peuples qui fêtent ensemble se font rarement la guerre.`,
+      text: `Une délégation de ${n.name} est venue partager la fête de saison, apportant son ${n.specialty} et ses chansons. ${a ? `${describe(sim, a)}, a dansé avec leurs anciens` : 'On a dansé jusqu’à tard'}. Deux peuples qui fêtent ensemble se font rarement la guerre.`,
       actors: a ? [a] : [], place: null,
       effects: [{ type: 'mood', amount: 3 }, { type: 'res', res: 'nourriture', amount: Math.round(pop * 0.2) }],
     };
@@ -1017,6 +1034,54 @@ function candidates(sim) {
           : `${describe(sim, a)} traîne sa réputation — ${rep.label} — comme un boulet. Même ses bonnes actions sont regardées de travers. Reconquérir un nom prend plus de temps que le perdre.`,
         actors: [a], place: null,
         effects: [{ type: 'actor', id: a.id, mood: good ? 6 : -6, wealth: good ? 5 : -3 }],
+      };
+    });
+
+
+  add('arc-figure', 1400, () => 1.3, () => Object.entries(mem.reputations)
+    .some(([id, r]) => Math.abs(r.score) >= 2.5 && sim.day - r.day > 500
+      && sim.agents.some(a => a.id === +id && a.age >= 18 && a.age < 68)), () => {
+      const entries = Object.entries(mem.reputations)
+        .filter(([id, r]) => Math.abs(r.score) >= 2.5 && sim.day - r.day > 500
+          && sim.agents.some(a => a.id === +id && a.age >= 18 && a.age < 68));
+      const [id, rep] = sim.pick(entries);
+      const a = sim.agents.find(x => x.id === +id);
+      if (!a) return null;
+      if (rep.score > 0) {
+        return {
+          title: `${firstName(a)} devient une figure de la cité`, category: 'peuple', kind: 'joie', major: true,
+          text: `${describe(sim, a)}${familyNote(sim, a)}, ${rep.label}, est devenu${a.sex === 'f' ? 'e' : ''} bien plus qu’un habitant : on vient le${a.sex === 'f' ? 'a' : ''} consulter avant les grandes décisions, les jeunes veulent lui ressembler. Certaines vies portent une communauté entière.`,
+          actors: [a], place: null,
+          effects: [
+            { type: 'mood', amount: 2.5 },
+            { type: 'actor', id: a.id, mood: 8, wealth: 10 },
+            { type: 'schedule', inDays: 360 * 8, kind: 'joie', major: true,
+              title: `L’héritage de ${firstName(a)}`,
+              text: `Huit ans après son ascension, ${a.name} forme encore des disciples. Quoi qu’il arrive, son nom restera attaché à cette époque de la cité.`,
+              actors: [a.name], effects: [{ type: 'mood', amount: 1.5 }] },
+          ],
+        };
+      }
+      return {
+        title: `Le sort de ${firstName(a)}`, category: 'peuple', kind: 'alerte', major: true,
+        text: `${describe(sim, a)}, ${rep.label}, cristallise les mécontentements. Les uns réclament son exil, les autres rappellent qu’une cité qui chasse ses enfants difficiles se mutile elle-même. Il faut trancher.`,
+        actors: [a], place: null,
+        dilemma: true,
+        choices: [
+          { id: 'pardonner', label: 'Pardonner publiquement', hint: 'La clémence peut transformer un homme.',
+            outcome: `Le pardon public désarme la colère. ${firstName(a)} se tient tranquille des mois, puis se met à aider là où on ne l’attendait plus.`,
+            effects: [{ type: 'reputation', id: a.id, delta: 2, label: 'pardonné, en rédemption' },
+              { type: 'actor', id: a.id, mood: 10 }, { type: 'mood', amount: 1.5 }] },
+          { id: 'exiler', label: 'Exiler', hint: 'La rue se calme ; une famille pleure.',
+            outcome: `${a.name} part un matin, sans se retourner. La cité respire, mais certains soirs, on se demande ce qu’il${a.sex === 'f' ? 'le' : ''} est devenu${a.sex === 'f' ? 'e' : ''}.`,
+            effects: [{ type: 'actor', id: a.id, mood: -20 }, { type: 'unrestTemp', amount: -4, days: 200 },
+              { type: 'mood', amount: -1 }] },
+          { id: 'surveiller', label: 'Surveiller sans punir', hint: 'Prudent, coûteux en attention.',
+            outcome: `La garde garde un œil discret. Rien ne se passe, ce qui est exactement le but.`,
+            effects: [{ type: 'res', res: 'pieces', amount: -Math.round(15 * scale(sim) * 0.4) },
+              { type: 'unrestTemp', amount: -2, days: 160 }] },
+        ],
+        effects: [],
       };
     });
 
@@ -1099,10 +1164,16 @@ export function tickEvents(sim) {
 
   // 5. Candidats dont les conditions existent dans ce monde, hors cooldown.
   const dilemmaAllowed = sim.day - st.lastDilemmaDay > 240;
+  // Pitié du directeur : après deux crises rapprochées, le destin souffle.
+  const pity = (st.recentCrises || []).length >= 2;
   const pool = candidates(sim).filter(c => {
     if (sim.day - (mem.lastFamily[c.family] ?? -99999) < c.cooldown) return false;
     try { return c.when(); } catch { return false; }
   }).map(c => ({ ...c, weight: Math.max(0.01, c.weight()) }));
+  if (pity) {
+    const gentle = ['recolte-record', 'migration-animale', 'generosite', 'heros-quotidien', 'mariage-remarque', 'sagesse-ancien', 'fete-foi', 'caravane', 'caravane-voisin', 'remede', 'invention-atelier'];
+    for (const c of pool) c.weight *= gentle.includes(c.family) ? 6 : 0.12;
+  }
   if (!pool.length) return;
 
   // Essais successifs : un candidat peut renoncer (acteur introuvable) ou

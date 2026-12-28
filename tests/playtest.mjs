@@ -20,6 +20,7 @@ function play(name, setup) {
     }
     if (!sim.research && ti < techs.length) { if (sim.startResearch(techs[ti])) ti++; }
     sim.tick();
+    if (sim.pendingTradition) sim.chooseTradition(sim.pendingTradition.choices[0].id);
     if (sim.pendingEvent) sim.resolveEvent(sim.pendingEvent.choices[day % sim.pendingEvent.choices.length].id);
   }
   console.log(`${name}: pop=${sim.pop} tier=${sim.tier.name} moral=${sim.avgMood?.toFixed(0)}% tresor=${Math.floor(sim.res.pieces)} techs=${sim.techs.size} revoltes=${sim.stats.revoltes} crimes=${sim.stats.crimes} morts=${sim.stats.morts} foi=${Math.round((sim.faithShare || 0) * 100)}%`);
