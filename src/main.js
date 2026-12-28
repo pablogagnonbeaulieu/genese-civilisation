@@ -1,4 +1,4 @@
-import { Sim, BUILDINGS, TECHS, TIERS, JOB_NAMES } from './sim.js';
+import { Sim, BUILDINGS, TECHS, TIERS, JOB_NAMES, WONDERS } from './sim.js';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Math.floor(n).toLocaleString('fr-CA');
@@ -187,8 +187,40 @@ function drawMap(t) {
     ctx.fillStyle = 'rgba(255,255,255,.14)';
     ctx.beginPath(); ctx.arc(x - 3 * s, y - 9 * s, 4 * s, 0, 7); ctx.fill();
   }
+  // routes de terre battue vers le cœur de la colonie
+  if (sim.buildings.length > 3 && sim.buildings.length < 500) {
+    ctx.strokeStyle = season === 'Hiver' ? 'rgba(150,140,120,.35)' : 'rgba(122,96,58,.4)';
+    ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (const b of sim.buildings) {
+      if (BUILDINGS[b.type].housing && sim.buildings.length > 120) continue;
+      ctx.beginPath(); ctx.moveTo(0.5 * W, 0.52 * H);
+      ctx.quadraticCurveTo((b.x + 0.5) / 2 * W, b.y * H, b.x * W, b.y * H);
+      ctx.stroke();
+    }
+  }
   // bâtiments : sprites pixel-art procéduraux
   for (const b of sim.buildings) drawBuilding(b, t);
+
+  // merveilles : monuments uniques, visibles de loin
+  for (const w of WONDERS) {
+    const st = sim.wonders[w.id];
+    if (!st) continue;
+    const x = w.x * W, y = w.y * H;
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.beginPath(); ctx.ellipse(x, y + 22, 30, 7, 0, 0, 7); ctx.fill();
+    if (!st.built) {
+      ctx.strokeStyle = 'rgba(242,193,78,.8)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+      ctx.strokeRect(x - 24, y - 30, 48, 52); ctx.setLineDash([]);
+      ctx.fillStyle = '#f2c14e'; ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`🏗️ ${Math.round(st.progress * 100)}%`, x, y + 4);
+    } else {
+      const glow = 0.5 + Math.sin(t / 700) * 0.2;
+      ctx.fillStyle = `rgba(242,193,78,${glow * 0.25})`;
+      ctx.beginPath(); ctx.arc(x, y - 8, 34, 0, 7); ctx.fill();
+      ctx.font = '40px serif'; ctx.textAlign = 'center';
+      ctx.fillText(w.icon, x, y + 12);
+    }
+  }
   // habitants
   const maxDots = 700;
   const agents = sim.agents.slice(0, maxDots);
@@ -293,6 +325,48 @@ function drawBuilding(b, t) {
   }
 }
 
+
+canvas.addEventListener('click', e => {
+  if (placing) return;
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const box = $('#inspector');
+  // habitant le plus proche d'abord, sinon bâtiment
+  let bestA = null, bestD = 0.035;
+  for (const a of sim.agents.slice(0, 700)) {
+    const d = Math.hypot(a.x - x, a.y - y);
+    if (d < bestD) { bestD = d; bestA = a; }
+  }
+  if (bestA) {
+    const a = bestA;
+    const rep = sim.eventState.memory.reputations[a.id];
+    const partner = sim.agents.find(p => p.id === a.partner);
+    box.innerHTML = `<button class="close" onclick="document.querySelector('#inspector').hidden=true">✕</button>
+      <h4>${a.sex === 'f' ? '♀' : '♂'} ${esc(a.name)}</h4>
+      <p>${JOB_NAMES[a.job]} · ${Math.floor(a.age)} ans · trait ${a.trait}${a.faith ? ' · ✦ ' + esc(a.faith) : ''}</p>
+      <p class="muted">Moral ${Math.round(a.mood)}% · santé ${Math.round(a.health)}% · éducation ${a.education.toFixed(1)}/10 · richesse ${Math.round(a.wealth)}</p>
+      ${partner ? `<p class="muted">Conjoint${a.sex === 'f' ? 'e' : ''} de ${esc(partner.name)}${a.children ? ` · ${a.children} enfant${a.children > 1 ? 's' : ''}` : ''}</p>` : ''}
+      ${rep && rep.label ? `<p>⭐ Réputation : ${esc(rep.label)}</p>` : ''}
+      ${a.sick > 0 ? '<p>🤒 Malade en ce moment</p>' : ''}`;
+    box.hidden = false;
+    burst(a.x, a.y, '#6fc3df', 8);
+    return;
+  }
+  let bestB = null; bestD = 0.05;
+  for (const b of sim.buildings) {
+    const d = Math.hypot(b.x - x, b.y - y);
+    if (d < bestD) { bestD = d; bestB = b; }
+  }
+  if (bestB) {
+    const def = BUILDINGS[bestB.type];
+    const workers = def.job ? sim.agents.filter(a => a.job === def.job).length : 0;
+    box.innerHTML = `<button class="close" onclick="document.querySelector('#inspector').hidden=true">✕</button>
+      <h4>${def.icon} ${def.name}</h4>
+      <p>${esc(def.desc)}</p>
+      <p class="muted">${def.housing ? def.housing + ' places de logement · ' : ''}${def.jobs ? workers + ' ' + (JOB_NAMES[def.job] || '').toLowerCase() + 's au travail dans la cité' : ''}</p>`;
+    box.hidden = false;
+  } else box.hidden = true;
+});
 canvas.addEventListener('pointermove', e => {
   const r = canvas.getBoundingClientRect();
   pointerPos = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
@@ -336,7 +410,7 @@ function renderHUD() {
   $('#resources').innerHTML = items.map(([ic, v, l]) =>
     `<span class="res ${l === 'Nourriture' && sim.famine ? 'warn' : ''}" title="${l}">${ic} <b>${v}</b></span>`).join('');
   $('#dateLabel').textContent = `An ${sim.year()} · ${sim.season()} · jour ${(sim.day % 90) + 1}`;
-  $('#tierLabel').textContent = `${colonyName} · ${sim.tier.name}`;
+  $('#tierLabel').textContent = `${colonyName} · ${sim.tier.name} · ${sim.era()}${sim.regime ? ' · ' + ({republique:'République',monarchie:'Monarchie',theocratie:'Théocratie',commune:'Commune libre'})[sim.regime] : ''}`;
   const next = TIERS[sim.tierIdx + 1];
   if (next) {
     const prev = sim.tier.pop;
@@ -513,7 +587,11 @@ function viewVue() {
   <div class="card">
     <button id="saveBtn">💾 Sauvegarder</button>
     <button id="exportBtn">Exporter</button>
+    <label class="import-label">Importer<input type="file" id="importFile" accept="application/json" hidden></label>
     <button id="resetBtn">Nouvelle partie</button>
+    <p class="muted">Intensité du destin (événements) :
+      ${[[0.55, '🌿 Calme'], [1, '⚖️ Équilibré'], [1.7, '🔥 Dramatique']].map(([v, l]) =>
+        `<button data-story="${v}" class="${sim.storyteller === v ? 'on' : ''}">${l}</button>`).join(' ')}</p>
     <p class="muted">Sauvegarde automatique locale chaque jour de jeu.</p>
   </div>`;
 }
@@ -548,11 +626,31 @@ function viewBuild() {
       <span class="ds">${locked ? '🔒 Requiert : ' + TECHS.find(t => t.id === b.tech).name : b.desc}</span>
       <span class="cost">${cost}</span></button>`;
   }).join('');
+  const wonders = WONDERS.map(w => {
+    const st = sim.wonders[w.id];
+    const locked = !st && !sim.canStartWonder(w.id);
+    const why = sim.pop < w.pop ? `Population ${w.pop} requise`
+      : w.tech && !sim.has(w.tech) ? 'Requiert : ' + TECHS.find(t => t.id === w.tech).name
+      : w.needsFaith && !sim.faith ? 'Requiert une foi fondée' : '';
+    const cost = Object.entries(w.cost).map(([r, c]) => `${c} ${r}`).join(' · ');
+    return `<div class="card tech ${st?.built ? 'done' : ''}">
+      <div class="st">${w.icon}</div>
+      <div style="flex:1"><b>${w.name}</b> ${st?.built ? '✅' : ''}
+      <div class="muted">${w.desc}</div>
+      ${st && !st.built ? bar(st.progress * 100) + `<span class="muted">Chantier : ${Math.round(st.progress * 100)} % — consomme pierre et bois au fil des jours</span>` : ''}
+      ${!st ? `<div class="cost">${cost} · chantier d’environ 2 à 3 ans</div>
+        <button data-wonder="${w.id}" ${locked ? 'disabled' : ''} style="margin-top:6px">${locked ? '🔒 ' + why : 'Ouvrir le chantier'}</button>` : ''}
+      </div></div>`;
+  }).join('');
   return `<h2>Construire</h2>
   <p class="muted">Choisis un bâtiment, puis touche la carte pour le placer. Logement : <b>${sim.housing()}</b> places pour ${fmt(sim.pop)} habitants. Sans logement, pas de croissance.</p>
-  <div class="build-grid">${cards}</div>`;
+  <div class="build-grid">${cards}</div>
+  <h3>Grands projets — merveilles</h3>${wonders}`;
 }
 function bindBuild() {
+  document.querySelectorAll('[data-wonder]').forEach(b => b.onclick = () => {
+    if (sim.startWonder(b.dataset.wonder)) { sfx.tier(); toast('🏗️ Chantier ouvert !'); renderPanel(); save(); }
+  });
   document.querySelectorAll('[data-build]').forEach(b => b.onclick = () => {
     placing = b.dataset.build;
     $('#placing').hidden = false;
@@ -582,10 +680,28 @@ function factionsCard() {
   return `<h3>Groupes d’intérêt</h3><div class="card">${rows}
     <p class="muted">Chaque camp juge tes lois selon ses intérêts. Un groupe furieux finit par pétitionner, puis par descendre dans la rue.</p></div>`;
 }
+
+function regimeCard() {
+  const REGIMES = [
+    ['republique', '🏛️ République', 'Citoyens égaux : moral durable, institutions stables.'],
+    ['monarchie', '👑 Monarchie', 'Autorité centrale : taxes efficaces, rebelles mécontents.'],
+    ['theocratie', '✦ Théocratie', 'La foi au pouvoir : fidèles comblés, sceptiques opprimés.'],
+    ['commune', '🌻 Commune libre', 'Autogestion : bonheur partagé, trésor plus léger.'],
+  ];
+  if (sim.regime) {
+    const r = REGIMES.find(x => x[0] === sim.regime);
+    return `<div class="card"><div class="obj-kicker">📜 Constitution</div><b>${r[1]}</b><br><span class="muted">${r[2]} Choix définitif, gravé dans la Chronique.</span></div>`;
+  }
+  if (sim.pop < 400) return `<div class="card"><div class="obj-kicker">📜 Constitution</div><span class="muted">À 400 habitants (échelle Ville), ta cité se donnera une constitution : République, Monarchie, Théocratie ou Commune libre. Un choix définitif.</span></div>`;
+  return `<div class="card" style="border-color:var(--accent2)"><div class="obj-kicker">📜 Le moment constitutionnel</div>
+    <p>Ta ville de ${fmt(sim.pop)} habitants peut se donner une constitution. <b>Choix définitif.</b></p>
+    ${REGIMES.map(([id, name, desc]) => `<button class="choice" data-regime="${id}"><b>${name}</b><span>${desc}</span></button>`).join('')}</div>`;
+}
 function viewLaws() {
   const L = sim.laws;
   return `<h2>Lois et droits</h2>
   <p class="muted">Chaque loi a des effets réels et immédiats sur le comportement des habitants. Trouve l'équilibre entre prospérité et liberté.</p>
+  ${regimeCard()}
   ${factionsCard()}
   ${slider('taxes', '💰 Taux de taxes', 0, 60, L.taxes, ' %', 'Remplit le trésor, mais pèse sur le moral. Au-delà de 35 %, la révolte guette.')}
   ${slider('heuresTravail', '⏰ Heures de travail / jour', 4, 14, L.heuresTravail, ' h', 'Plus d’heures = plus de production, moins d’énergie et de moral.')}
@@ -603,6 +719,11 @@ function viewLaws() {
   ${!sim.has('monnaie') ? '<br><span class="muted">Sans la technologie Monnaie, la collecte des taxes est très inefficace.</span>' : ''}</div>`;
 }
 function bindLaws() {
+  document.querySelectorAll('[data-regime]').forEach(b => b.onclick = () => {
+    if (confirm('Ce choix constitutionnel est définitif. Continuer ?') && sim.enactRegime(b.dataset.regime)) {
+      sfx.tier(); burst(0.5, 0.4, '#f2c14e', 40); renderHUD(); renderPanel(); save();
+    }
+  });
   for (const id of ['taxes', 'heuresTravail', 'aideSociale', 'immigration', 'environnement']) {
     const el = $('#law-' + id);
     el.oninput = () => { sim.laws[id] = +el.value; $('#v-' + id).textContent = el.value + (id === 'heuresTravail' ? ' h' : ' %'); };
@@ -687,6 +808,25 @@ function bindTech() {
   });
 }
 
+
+function notablesCard() {
+  const reps = sim.eventState.memory.reputations;
+  const notables = sim.agents
+    .map(a => ({ a, rep: reps[a.id] }))
+    .filter(x => x.rep && Math.abs(x.rep.score) >= 1 && x.rep.label)
+    .sort((x, y) => Math.abs(y.rep.score) - Math.abs(x.rep.score))
+    .slice(0, 6);
+  const elders = [...sim.agents].sort((a, b) => b.age - a.age).slice(0, 2);
+  if (!notables.length && sim.pop < 40) return '';
+  const rows = notables.map(({ a, rep }) =>
+    `<div class="person"><span>⭐ <b>${esc(a.name)}</b><br><span class="muted">${esc(rep.label)}</span></span>
+     <span class="meta">${JOB_NAMES[a.job]}<br>${Math.floor(a.age)} ans</span></div>`).join('');
+  const elderRows = elders.map(a =>
+    `<div class="person"><span>🌳 <b>${esc(a.name)}</b><br><span class="muted">mémoire vivante de la communauté</span></span>
+     <span class="meta">${Math.floor(a.age)} ans<br>${a.children} enfants</span></div>`).join('');
+  return `<h3>Figures de la cité</h3><div class="card">${rows}${elderRows}
+    <p class="muted">Leurs noms reviennent dans la Chronique. Touche un habitant sur la carte pour le rencontrer.</p></div>`;
+}
 function viewPeople() {
   const sorted = [...sim.agents].sort((a, b) => b.mood - a.mood);
   const show = [...sorted.slice(0, 8), ...sorted.slice(-4)];
@@ -702,6 +842,7 @@ function viewPeople() {
     <div class="card stat"><div class="v">${ages.aines}</div><div class="l">aînés</div></div>
     <div class="card stat"><div class="v">${sim.stats.naissances}</div><div class="l">naissances totales</div></div>
   </div>
+${notablesCard()}
   <h3>Visages de la colonie</h3>
   <div class="card">${rows || '<p class="muted">Personne… la colonie s’est éteinte.</p>'}</div>
   <p class="muted">Morts : ${sim.stats.morts} · migrants accueillis : ${sim.stats.migrants} · révoltes : ${sim.stats.revoltes} · crimes : ${sim.stats.crimes}</p>`;
@@ -772,7 +913,27 @@ function load() {
     return true;
   } catch { return false; }
 }
+document.addEventListener('change', e => {
+  if (e.target.id === 'importFile' && e.target.files[0]) {
+    e.target.files[0].text().then(raw => {
+      try {
+        const d = JSON.parse(raw);
+        colonyName = d.colonyName || colonyName;
+        sim = Sim.deserialize(d.sim);
+        history = d.history || [];
+        objectivesDone = d.objectivesDone || [];
+        save(); renderHUD(); renderPanel();
+        toast('📂 Partie importée');
+      } catch { toast('Fichier de sauvegarde illisible'); sfx.error(); }
+    });
+  }
+});
 document.addEventListener('click', e => {
+  if (e.target.dataset?.story) {
+    sim.storyteller = +e.target.dataset.story;
+    toast('Intensité du destin ajustée');
+    renderPanel(); save();
+  }
   if (e.target.id === 'saveBtn') { save(); toast('💾 Partie sauvegardée'); }
   if (e.target.id === 'exportBtn') {
     const blob = new Blob([localStorage.getItem(SAVE_KEY) || ''], { type: 'application/json' });
@@ -835,5 +996,10 @@ function begin() {
   toast(`🌱 ${colonyName} est fondée. Bonne chance, bâtisseur.`);
 }
 bindSound();
+let speedBeforeHidden = null;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && started && speed > 0) { speedBeforeHidden = speed; speed = 0; save(); }
+  else if (!document.hidden && speedBeforeHidden !== null) { speed = speedBeforeHidden; speedBeforeHidden = null; }
+});
 resize(); renderHUD(); renderPanel();
 requestAnimationFrame(loop);

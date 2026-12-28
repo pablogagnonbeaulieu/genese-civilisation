@@ -1094,7 +1094,7 @@ export function tickEvents(sim) {
 
   // 4. Rythme : environ 2 à 3 événements racontés par an, jamais en rafale.
   if (sim.day - st.lastEventDay < 14) return;
-  const p = 0.0075 * (sim.pop < 25 ? 0.4 : sim.pop < 100 ? 0.75 : 1);
+  const p = 0.0075 * (sim.pop < 25 ? 0.4 : sim.pop < 100 ? 0.75 : 1) * (sim.storyteller || 1);
   if (sim.rng() > p) return;
 
   // 5. Candidats dont les conditions existent dans ce monde, hors cooldown.

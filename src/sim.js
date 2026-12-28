@@ -57,6 +57,22 @@ export const BUILDINGS = {
   spatioport: { name: 'Spatioport', icon: '🚀', cost: { pierre: 300 }, jobs: 6, job: 'ingenieur', tech: 'espace', desc: 'La porte des étoiles.' },
 };
 
+
+export const WONDERS = [
+  { id: 'phare', name: 'Le Phare de la Rivière', icon: '🗼', pop: 100, cost: { pierre: 260, bois: 90 },
+    desc: 'Guide les voyageurs : migration et commerce renforcés.', x: 0.72, y: 0.7 },
+  { id: 'bibliotheque', name: 'La Grande Bibliothèque', icon: '🏛️', pop: 150, tech: 'ecriture', cost: { pierre: 320, bois: 160 },
+    desc: 'Le savoir de la cité, conservé pour les siècles : savoir +60 %.', x: 0.34, y: 0.36 },
+  { id: 'cathedrale', name: 'La Cathédrale', icon: '⛪', pop: 300, needsFaith: true, cost: { pierre: 520, bois: 180 },
+    desc: 'Un siècle de foi en pierre : moral des fidèles et cohésion.', x: 0.58, y: 0.34 },
+  { id: 'palais', name: 'Le Palais du Conseil', icon: '🏰', pop: 400, cost: { pierre: 650, bois: 240 },
+    desc: 'Le siège du pouvoir : agitation réduite, prestige immense.', x: 0.5, y: 0.44 },
+  { id: 'observatoire', name: 'L’Observatoire', icon: '🔭', pop: 600, tech: 'imprimerie', cost: { pierre: 700, bois: 200 },
+    desc: 'Les étoiles cartographiées : savoir +80 %, rêves d’espace.', x: 0.26, y: 0.28 },
+  { id: 'arche', name: 'L’Arche des Étoiles', icon: '🌌', pop: 6000, tech: 'espace', cost: { pierre: 2400, bois: 600 },
+    desc: 'Le monument d’une civilisation qui regarde au-delà de sa planète.', x: 0.5, y: 0.24 },
+];
+
 export const JOB_NAMES = {
   sans: 'Sans métier', cueilleur: 'Cueilleur', agriculteur: 'Agriculteur',
   bucheron: 'Bûcheron', tailleur: 'Tailleur de pierre', pretre: 'Prêtre',
@@ -114,6 +130,9 @@ export class Sim {
     this.drought = 0; this.epidemic = 0;
     this.tierIdx = 0;
     this.neighbors = this.makeNeighbors();
+    this.wonders = {}; // id -> {progress 0..1, built, day}
+    this.regime = null; // constitution choisie à l'échelle Ville
+    this.storyteller = 1; // intensité des événements : 0.55 calme, 1 équilibré, 1.7 dramatique
     this.districts = null; // noms générés quand la ville émerge
     // Fondateurs : 3 habitants
     this.spawn(26, 'f'); this.spawn(28, 'm'); this.spawn(19, 'f');
@@ -345,6 +364,81 @@ export class Sim {
       .sort((a, b) => b.members - a.members);
   }
 
+
+  canStartWonder(id) {
+    const w = WONDERS.find(x => x.id === id);
+    if (!w || this.wonders[id]) return false;
+    if (this.pop < w.pop) return false;
+    if (w.tech && !this.has(w.tech)) return false;
+    if (w.needsFaith && !this.faith) return false;
+    return true;
+  }
+  startWonder(id) {
+    if (!this.canStartWonder(id)) return false;
+    this.wonders[id] = { progress: 0, built: false, day: this.day };
+    const w = WONDERS.find(x => x.id === id);
+    this.pushLog(`Chantier ouvert : ${w.name}. Des années de travail commencent.`, 'tier');
+    return true;
+  }
+  wonderTick() {
+    for (const [id, st] of Object.entries(this.wonders)) {
+      if (st.built) continue;
+      const w = WONDERS.find(x => x.id === id);
+      const total = Object.values(w.cost).reduce((a, b) => a + b, 0);
+      // le chantier consomme pierre et bois au fil de l'eau, selon les stocks
+      let advanced = 0;
+      for (const [res, cost] of Object.entries(w.cost)) {
+        const daily = Math.min(this.res[res], cost / 900); // ~2,5 ans de chantier
+        this.res[res] -= daily;
+        advanced += daily;
+      }
+      st.progress = Math.min(1, st.progress + advanced / total);
+      if (st.progress >= 1) {
+        st.built = true; st.day = this.day;
+        this.pushLog(`MERVEILLE ACHEVÉE : ${w.name} se dresse sur la cité !`, 'tier');
+        recordEvent(this, {
+          family: 'merveille-' + id, category: 'construction', kind: 'tier', major: true,
+          title: `${w.name} est achevée`,
+          text: `Après des années de chantier, ${w.name.toLowerCase()} domine la cité de ${this.pop} habitants. ${w.desc} Les générations futures demanderont comment on a pu bâtir cela ; la réponse tiendra en un mot : ensemble.`,
+          actors: [], place: w.name.toLowerCase(),
+          context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+        });
+        for (const a of this.agents) a.mood = Math.min(98, a.mood + 6);
+      }
+    }
+  }
+  hasWonder(id) { return !!this.wonders?.[id]?.built; }
+
+
+  era() {
+    if (this.has('espace')) return 'Ère spatiale';
+    if (this.has('informatique')) return 'Ère de l’information';
+    if (this.has('electricite')) return 'Ère électrique';
+    if (this.has('vapeur')) return 'Ère industrielle';
+    if (this.has('imprimerie')) return 'Ère de l’imprimerie';
+    if (this.has('monnaie')) return 'Âge des cités';
+    if (this.has('ecriture')) return 'Âge de l’écriture';
+    if (this.has('agriculture')) return 'Âge agricole';
+    return 'Âge du feu';
+  }
+  enactRegime(id) {
+    if (this.regime || this.pop < 400) return false;
+    const REGIMES = {
+      republique: 'République', monarchie: 'Monarchie', theocratie: 'Théocratie', commune: 'Commune libre',
+    };
+    if (!REGIMES[id]) return false;
+    this.regime = id;
+    this.pushLog(`CONSTITUTION : la cité devient une ${REGIMES[id].toLowerCase()} !`, 'tier');
+    recordEvent(this, {
+      family: 'constitution', category: 'gouvernance', kind: 'tier', major: true,
+      title: `La constitution : ${REGIMES[id]}`,
+      text: `Avec ${this.pop} habitants, la cité se donne une constitution et devient une ${REGIMES[id].toLowerCase()}. Ce choix, gravé dans la pierre et dans les esprits, orientera des générations. On ne change pas de régime comme on change de loi.`,
+      actors: [], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+    });
+    for (const a of this.agents) a.mood = Math.min(98, a.mood + 4);
+    return true;
+  }
+
   foundFaith(name, doctrine) {
     this.faith = { name, doctrine, founded: this.day };
     this.pushLog(`Une foi nouvelle naît : ${name}.`, 'foi');
@@ -372,6 +466,7 @@ export class Sim {
     this.economy(workers);
     this.migration();
     this.neighborTick();
+    this.wonderTick();
     tickEvents(this);
     this.checkTier();
     this.moveAgents();
@@ -453,7 +548,7 @@ export class Sim {
         case 'bucheron': wood += 1.5 * base * (1 - L.environnement / 250); break;
         case 'tailleur': stone += 1.1 * base; break;
         case 'artisan': pieces += 0.85 * base; break;
-        case 'marchand': pieces += 1.25 * base * (1 + this.pop / 800); break;
+        case 'marchand': pieces += 1.25 * base * (1 + this.pop / 800) * (this.hasWonder('phare') ? 1.45 : 1); break;
         case 'ouvrier': pieces += 1.1 * base; this.pollution += 0.00035; break;
         case 'pretre': foi += 0.5 * base; break;
         case 'enseignant': savoir += 0.95 * base; break;
@@ -467,6 +562,8 @@ export class Sim {
     if (this.has('imprimerie')) savoir *= 2;
     if (this.has('informatique')) savoir *= 2;
     savoir += this.pop * 0.0012 * (this.has('ecriture') ? 1 : 0.2);
+    if (this.hasWonder('bibliotheque')) savoir *= 1.6;
+    if (this.hasWonder('observatoire')) savoir *= 1.8;
     this.res.nourriture += food; this.res.bois += wood; this.res.pierre += stone;
     this.res.savoir += savoir; this.res.foi += foi;
     this._privateIncome = pieces; // revenu privé : seul l'impôt nourrit le trésor
@@ -542,6 +639,10 @@ export class Sim {
         - (L.heuresTravail - 8) * 2.2
         + L.aideSociale * 0.12 * (this._aidFunded ?? 1)
         + (L.liberteCulte ? 3 : (a.faith === this.faith?.name ? 4 : -12))
+        + (this.hasWonder('cathedrale') && a.faith ? 5 : 0)
+        + (this.regime === 'republique' ? 3 : this.regime === 'commune' ? 4 : 0)
+        + (this.regime === 'theocratie' ? (a.faith ? 6 : -7) : 0)
+        + (this.regime === 'monarchie' && a.trait === 'rebelle' ? -6 : 0)
         + (a.trait === 'rebelle' ? -L.taxes * 0.25 : 0)
         - Math.min(18, this.pollution * 3)
         - (this.famine ? 18 : 0)
@@ -560,7 +661,7 @@ export class Sim {
     this.unrest = Math.max(0, Math.min(100,
       (55 - this.avgMood) * 1.7 + Math.max(0, L.taxes - 22) * 1.15
       + (L.heuresTravail - 9) * 4 - security * 16 - (this.faith ? 4 : 0)
-      + (this.famine ? 16 : 0) + Math.max(0, 32 - angriest) * 0.3 + eventModifier(this, 'unrest')));
+      + (this.famine ? 16 : 0) + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) + eventModifier(this, 'unrest')));
     // crime
     if (this.rng() < this.unrest / 9000 && this.pop > 40) {
       this.stats.crimes++;
@@ -620,6 +721,7 @@ export class Sim {
     let p = 0.00035 + temples * 0.0006 + d.proselytisme * 0.0008;
     if (this.has('imprimerie')) p *= 1.8;
     if (this.laws.religionEtat) p *= 2.2;
+    if (this.regime === 'theocratie') p *= 1.8;
     if (!this.laws.liberteCulte) p *= 1.6;
     for (const a of this.agents) {
       if (!a.faith && this.rng() < p * (a.trait === 'pieux' ? 2.2 : a.trait === 'sceptique' ? 0.25 : 1)) {
@@ -661,7 +763,7 @@ export class Sim {
     // est inefficace : on paie en grain, en corvées, en promesses.
     const taxBase = (this._privateIncome || 0) + workers.length * 0.055;
     const efficiency = (this.has('monnaie') ? 1 : 0.4) / (1 + Math.max(0, L.taxes - 25) * 0.035); // évasion fiscale
-    const collected = taxBase * (L.taxes / 100) * efficiency * 2.3;
+    const collected = taxBase * (L.taxes / 100) * efficiency * 2.3 * (this.regime === 'monarchie' ? 1.3 : this.regime === 'commune' ? 0.75 : 1);
     this.res.pieces += collected;
     // Dépenses publiques : entretien des bâtiments et services.
     const UPKEEP = { hutte: 0, maison: 0.004, immeuble: 0.03, ferme: 0.006, bucheron: 0.004,
@@ -692,7 +794,7 @@ export class Sim {
     if (room <= 0) return;
     if (this.res.nourriture < this.pop * 3) return;
     const attract = (this.avgMood - 48) / 50 + (this.laws.immigration - 50) / 90 + (this.famine ? -1.2 : 0.25)
-      + (this.pop < 20 ? 0.55 : 0); // une colonie naissante attire toujours quelques errants
+      + (this.pop < 20 ? 0.55 : 0) + (this.hasWonder('phare') ? 0.35 : 0); // phare : on voit la cité de loin
     if (attract > 0 && this.rng() < attract * 0.022 * Math.min(3, this.pop / 60 + 0.4)) {
       const n = Math.min(room, 1 + Math.floor(this.rng() * Math.min(5, this.pop / 60 + 1)));
       for (let i = 0; i < n; i++) this.spawn(Math.floor(this.rand(16, 45)));
@@ -762,7 +864,8 @@ export class Sim {
       log: this.log.slice(0, 40), stats: this.stats, aggregatePop: this.aggregatePop,
       unrest: this.unrest, pollution: this.pollution, tierIdx: this.tierIdx, nextId,
       eventState: this.eventState, drought: this.drought, epidemic: this.epidemic,
-      neighbors: this.neighbors, districts: this.districts,
+      neighbors: this.neighbors, districts: this.districts, wonders: this.wonders,
+      regime: this.regime, storyteller: this.storyteller,
     });
   }
   static deserialize(json) {
@@ -775,6 +878,9 @@ export class Sim {
     s.drought = d.drought || 0; s.epidemic = d.epidemic || 0;
     if (!s.neighbors) s.neighbors = s.makeNeighbors();
     if (s.districts === undefined) s.districts = null;
+    if (!s.wonders) s.wonders = {};
+    if (s.regime === undefined) s.regime = null;
+    if (!s.storyteller) s.storyteller = 1;
     nextId = d.nextId || 100000;
     return s;
   }
