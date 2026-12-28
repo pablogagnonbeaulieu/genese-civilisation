@@ -291,6 +291,60 @@ export class Sim {
     }).sort((a, b) => b.buildings - a.buildings);
   }
 
+
+  // Groupes d'intérêt : la société n'est pas une masse, ce sont des camps
+  // avec des intérêts divergents. Leur satisfaction dépend de tes lois.
+  factions() {
+    const L = this.laws;
+    const jobCounts = {};
+    let faithful = 0, sceptics = 0;
+    for (const a of this.agents) {
+      jobCounts[a.job] = (jobCounts[a.job] || 0) + 1;
+      if (a.faith) faithful++;
+      else if (a.age >= 16 && (a.trait === 'sceptique' || a.education >= 4)) sceptics++;
+    }
+    const countJob = jobs => jobs.reduce((sum, j) => sum + (jobCounts[j] || 0), 0);
+    const clamp = v => Math.max(0, Math.min(100, Math.round(v)));
+    const defs = [
+      { id: 'paysans', name: 'Paysans et cueilleurs', icon: '🌾',
+        members: countJob(['agriculteur', 'cueilleur', 'bucheron']),
+        wants: 'Pain abordable, aide sociale, journées humaines',
+        sat: 62 - Math.max(0, L.taxes - 18) * 0.9 - Math.max(0, L.heuresTravail - 9) * 4
+          + L.aideSociale * 0.22 - (this.famine ? 26 : 0) + (L.rationnement ? -6 : 0) },
+      { id: 'marchands', name: 'Artisans et marchands', icon: '⚖️',
+        members: countJob(['artisan', 'marchand', 'ouvrier']),
+        wants: 'Taxes basses, propriété privée, commerce ouvert',
+        sat: 58 - Math.max(0, L.taxes - 15) * 1.15 + (L.proprietePrivee ? 12 : -16)
+          + (L.immigration - 50) * 0.12 + (this.has('monnaie') ? 6 : -4) },
+      { id: 'clerge', name: 'Clergé et fidèles', icon: '✦',
+        members: Math.max(countJob(['pretre']), Math.round(faithful * 0.6)),
+        wants: this.faith ? `Honneur de ${this.faith.name}, temples, fêtes` : 'Une foi commune',
+        sat: this.faith
+          ? 52 + (L.religionEtat ? 20 : 0) + (L.liberteCulte ? 4 : 8)
+            + Math.min(14, this.countB('temple') * 4) + this.faith.doctrine.compassion * 8
+          : 34 },
+      { id: 'savants', name: 'Savants et enseignants', icon: '📚',
+        members: countJob(['savant', 'enseignant', 'ingenieur']),
+        wants: 'Écoles, liberté de pensée, recherche',
+        sat: 50 + (L.ecoleObligatoire ? 14 : 0) + (L.liberteCulte ? 10 : -14)
+          + Math.min(16, (this.countB('ecole') + this.countB('universite') * 2) * 4)
+          + (this.research ? 6 : -4) },
+      { id: 'garde', name: 'Garde et ordre', icon: '♜',
+        members: countJob(['garde']),
+        wants: 'Budget, autorité, rues sûres',
+        sat: 56 + Math.min(18, this.countB('garde') * 5) - this.unrest * 0.28
+          + (this._deficit ? -12 : 4) + Math.max(0, L.taxes - 20) * 0.25 },
+      { id: 'libres', name: 'Libres-penseurs', icon: '🕊️',
+        members: sceptics,
+        wants: 'Liberté de culte, immigration ouverte, droits',
+        sat: 54 + (L.liberteCulte ? 18 : -24) - (L.religionEtat ? 16 : 0)
+          + (L.immigration - 50) * 0.16 - Math.max(0, L.heuresTravail - 9) * 3 },
+    ];
+    return defs.filter(f => f.members >= 2 || (f.id === 'clerge' && this.faith))
+      .map(f => ({ ...f, sat: clamp(f.sat) }))
+      .sort((a, b) => b.members - a.members);
+  }
+
   foundFaith(name, doctrine) {
     this.faith = { name, doctrine, founded: this.day };
     this.pushLog(`Une foi nouvelle naît : ${name}.`, 'foi');
@@ -498,10 +552,15 @@ export class Sim {
       moodSum += a.mood;
     }
     this.avgMood = this.agents.length ? moodSum / this.agents.length : 50;
+    if (this.day % 10 === 0 || this._angriest === undefined) {
+      const big = this.pop >= 80 ? this.factions().filter(f => f.members >= this.pop * 0.05) : [];
+      this._angriest = big.length ? Math.min(...big.map(f => f.sat)) : 60;
+    }
+    const angriest = this._angriest;
     this.unrest = Math.max(0, Math.min(100,
       (55 - this.avgMood) * 1.7 + Math.max(0, L.taxes - 22) * 1.15
       + (L.heuresTravail - 9) * 4 - security * 16 - (this.faith ? 4 : 0)
-      + (this.famine ? 16 : 0) + eventModifier(this, 'unrest')));
+      + (this.famine ? 16 : 0) + Math.max(0, 32 - angriest) * 0.3 + eventModifier(this, 'unrest')));
     // crime
     if (this.rng() < this.unrest / 9000 && this.pop > 40) {
       this.stats.crimes++;

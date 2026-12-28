@@ -877,6 +877,39 @@ function candidates(sim) {
   });
 
 
+
+  add('demande-groupe', 900, () => 1.5, () => pop >= 80 && sim.factions().some(f => f.sat < 34), () => {
+    const f = sim.factions().filter(x => x.sat < 34).sort((a, b) => a.sat - b.sat)[0];
+    const a = pickActor(sim, adults);
+    const demands = {
+      paysans: { ask: 'une baisse des taxes et des journées plus courtes', fix: [{ type: 'law', key: 'taxes', delta: -6 }, { type: 'law', key: 'heuresTravail', delta: -1 }] },
+      marchands: { ask: 'une baisse des taxes et la garantie de la propriété privée', fix: [{ type: 'law', key: 'taxes', delta: -7 }, { type: 'law', key: 'proprietePrivee', set: true }] },
+      clerge: { ask: 'plus d’honneur et de moyens pour la foi', fix: [{ type: 'res', res: 'pieces', amount: -Math.round(30 * scale(sim) * 0.5) }, { type: 'mood', filter: 'faithful', amount: 4 }] },
+      savants: { ask: 'des écoles et la liberté de pensée', fix: [{ type: 'law', key: 'ecoleObligatoire', set: true }, { type: 'law', key: 'liberteCulte', set: true }] },
+      garde: { ask: 'un budget et une autorité renforcés', fix: [{ type: 'res', res: 'pieces', amount: -Math.round(35 * scale(sim) * 0.5) }, { type: 'unrestTemp', amount: -6, days: 200 }] },
+      libres: { ask: 'la liberté de culte et la fin des privilèges', fix: [{ type: 'law', key: 'liberteCulte', set: true }, { type: 'law', key: 'religionEtat', set: false }] },
+    };
+    const d = demands[f.id] || demands.paysans;
+    return {
+      title: `${f.name} : la délégation`, category: 'gouvernance', kind: 'alerte', major: true,
+      text: `Les ${f.name.toLowerCase()} (${f.members} membres, satisfaction ${f.sat} %) ont envoyé une délégation${a ? ` menée par ${describe(sim, a)}` : ''} : ils demandent ${d.ask}. Le ton est ferme, les arguments chiffrés. Derrière eux, tout un camp attend ta réponse.`,
+      actors: a ? [a] : [], place: null,
+      dilemma: true,
+      choices: [
+        { id: 'ceder', label: 'Accéder à leur demande', hint: 'Le camp s’apaise ; d’autres peuvent s’enhardir.',
+          outcome: `La délégation repart satisfaite. Les ${f.name.toLowerCase()} racontent partout que le pouvoir écoute — ce qui, en politique, est une monnaie précieuse.`,
+          effects: [...d.fix, { type: 'mood', amount: 2 }, { type: 'unrestTemp', amount: -5, days: 200 }] },
+        { id: 'compromis', label: 'Compromis et promesses datées', hint: 'Moitié des concessions, moitié de la colère.',
+          outcome: `On négocie jusqu’à la nuit. Personne n’obtient tout, tout le monde repart avec quelque chose. La colère retombe d’un cran.`,
+          effects: [{ type: 'mood', amount: 0.5 }, { type: 'unrestTemp', amount: -2, days: 140 }] },
+        { id: 'refuser', label: 'Refuser net', hint: 'L’autorité tient ; la rancœur grandit.',
+          outcome: `La délégation repart les mains vides et le cœur dur. Dans les ateliers et les champs, on répète la scène en serrant les dents.`,
+          effects: [{ type: 'mood', amount: -2.5 }, { type: 'unrestTemp', amount: 7, days: 240 }] },
+      ],
+      effects: [],
+    };
+  });
+
   // ----- voisins et diplomatie -----
   const neighbors = sim.neighbors || [];
   add('caravane-voisin', 800, () => 1.5, () => neighbors.length && hasB(sim, 'marche') && sim.has('monnaie'), () => {

@@ -569,10 +569,24 @@ function toggle(id, label, val, hint) {
   return `<label class="switch"><span><b>${label}</b><br><span class="muted">${hint}</span></span>
     <input type="checkbox" id="law-${id}" ${val ? 'checked' : ''}></label>`;
 }
+
+function factionsCard() {
+  if (sim.pop < 40) return '';
+  const rows = sim.factions().map(f => {
+    const mood = f.sat >= 65 ? '😊' : f.sat >= 45 ? '😐' : f.sat >= 30 ? '😠' : '🔥';
+    return `<div class="person"><span>${f.icon} <b>${esc(f.name)}</b> <span class="muted">· ${f.members} membres</span><br>
+      <span class="muted">Veut : ${esc(f.wants)}</span></span>
+      <span class="meta">${mood} ${f.sat}%</span></div>
+      ${bar(f.sat, f.sat < 35)}`;
+  }).join('');
+  return `<h3>Groupes d’intérêt</h3><div class="card">${rows}
+    <p class="muted">Chaque camp juge tes lois selon ses intérêts. Un groupe furieux finit par pétitionner, puis par descendre dans la rue.</p></div>`;
+}
 function viewLaws() {
   const L = sim.laws;
   return `<h2>Lois et droits</h2>
   <p class="muted">Chaque loi a des effets réels et immédiats sur le comportement des habitants. Trouve l'équilibre entre prospérité et liberté.</p>
+  ${factionsCard()}
   ${slider('taxes', '💰 Taux de taxes', 0, 60, L.taxes, ' %', 'Remplit le trésor, mais pèse sur le moral. Au-delà de 35 %, la révolte guette.')}
   ${slider('heuresTravail', '⏰ Heures de travail / jour', 4, 14, L.heuresTravail, ' h', 'Plus d’heures = plus de production, moins d’énergie et de moral.')}
   ${slider('aideSociale', '🤲 Aide sociale', 0, 100, L.aideSociale, ' %', 'Redistribue le trésor en nourriture et en apaisement.')}
