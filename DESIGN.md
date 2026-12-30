@@ -136,7 +136,8 @@ pas danser quand ils changent.
 - **Onglets** : rangée de pilules segmentées ; l'onglet actif est vert
   pousse plein. Sur mobile ils passent sur deux rangées, cibles ≥ 40 px.
 - **Cartes** : fond `card` en léger dégradé vers `panel`, filet `line-soft`,
-  rayon 16 px, ombre douce. Entrée en fondu + montée de 8 px, une fois.
+  rayon 16 px, ombre douce. Aucune animation d'entrée : le panneau se
+  re-rend toutes les ~900 ms, elle clignoterait.
 - **Chips de ressources** : pilules `card` avec icône, valeur en gras
   tabulaire, étiquette en infobulle. État `warn` : filet et texte braise.
 - **Barres de progression** : piste très sombre, remplissage dégradé
@@ -152,6 +153,18 @@ pas danser quand ils changent.
   translucide sombre, filet vert pousse, fermeture toujours visible.
 - **Toast** : pilule centrée en haut de la carte, filet vert pousse, entrée
   en pop. Un seul à la fois.
+- **Mini-carte** : coin bas-droit de la carte, filet `line`, rayon 16 px,
+  terrain simplifié, bâtiments en points parchemin, merveilles en or,
+  voisins en bleu rivière, viseur vert pousse. Toucher/glisser déplace la
+  caméra. 132 px bureau, 96 px mobile.
+- **Outils carte** (zoom +, −, recentrer) : boutons carrés 42 px, fond
+  sombre translucide, filet `line`, coin haut-droit. Cibles ≥ 40 px.
+- **Fantôme de placement** : emprise au sol exacte du bâtiment, vert pousse
+  si l'emplacement est libre, braise pointillé si refusé, avec la raison du
+  refus en pilule sombre au-dessus (et dans la barre de placement). Le
+  sprite suit en semi-transparence.
+- **Sites de merveilles réservés** : emprise pointillée or discrète sur la
+  carte, étiquette seulement en zoom rapproché — une promesse, pas du bruit.
 - **Modales** (intro, dilemme, tradition, victoire) : voile sombre flouté,
   carte rayon 22–26 px, kicker coloré selon le sens (or = décision,
   vert = fondation), action principale pleine largeur en vert pousse.

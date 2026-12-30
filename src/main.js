@@ -1,4 +1,5 @@
-import { Sim, BUILDINGS, TECHS, TIERS, JOB_NAMES, WONDERS } from './sim.js';
+import { Sim, BUILDINGS, TECHS, TIERS, JOB_NAMES, WONDERS, WORLD_W, WORLD_H, WORLD_CENTER, WONDER_FOOTPRINT, footprintOf, riverY } from './sim.js';
+import { SPRITE_W, SPRITE_H, SPRITE_GROUND, drawBuildingSprite, drawWonderSprite, drawTreeShape, drawRockShape, drawBushShape, drawAgent } from './sprites.js';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Math.floor(n).toLocaleString('fr-CA');
@@ -9,8 +10,7 @@ let chronFilter = 'tout', shownDilemmaId = null, victoryShown = false, shownTrad
 let objectivesDone = [];
 let history = []; // {day, pop, mood}
 let pointerPos = null;
-let cam = { x: 0.5, y: 0.52, zoom: 1 }; // caméra carte : centre monde + zoom
-const screenToWorld = (sx, sy) => ({ x: cam.x + (sx - 0.5) / cam.zoom, y: cam.y + (sy - 0.5) / cam.zoom });
+let cam = { x: 1, y: 1.04, zoom: 1 }; // caméra carte : centre monde (0..2) + zoom
 let lastLogDay = -1;
 
 
@@ -110,34 +110,30 @@ function drawJuice() {
     if (p.life <= 0) { particles.splice(i, 1); continue; }
     ctx.globalAlpha = Math.max(0, p.life);
     ctx.fillStyle = p.color;
-    ctx.fillRect(p.x * W - p.s / 2, p.y * H - p.s / 2, p.s, p.s);
+    const sp = worldToScreen(p.x, p.y);
+    ctx.fillRect(sp.x - p.s / 2, sp.y - p.s / 2, p.s, p.s);
   }
   ctx.globalAlpha = 1;
   ctx.textAlign = 'center'; ctx.font = '700 14px sans-serif';
   for (let i = floaters.length - 1; i >= 0; i--) {
     const f = floaters[i];
-    f.y -= 0.00045; f.life -= 0.011;
+    f.y -= 0.0009; f.life -= 0.011;
     if (f.life <= 0) { floaters.splice(i, 1); continue; }
     ctx.globalAlpha = Math.max(0, f.life);
     ctx.fillStyle = 'rgba(0,0,0,.55)';
-    ctx.fillText(f.text, f.x * W + 1, f.y * H + 1);
+    const sp = worldToScreen(f.x, f.y);
+    ctx.fillText(f.text, sp.x + 1, sp.y + 1);
     ctx.fillStyle = f.color;
-    ctx.fillText(f.text, f.x * W, f.y * H);
+    ctx.fillText(f.text, sp.x, sp.y);
   }
   ctx.globalAlpha = 1;
 }
 
-// ---------- terrain procédural (bruit de valeur, maison) ----------
-function hash(x, y) { let h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); }
-function noise(x, y) {
-  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  return hash(xi, yi) * (1 - u) * (1 - v) + hash(xi + 1, yi) * u * (1 - v)
-       + hash(xi, yi + 1) * (1 - u) * v + hash(xi + 1, yi + 1) * u * v;
-}
-const trees = Array.from({ length: 150 }, (_, i) => ({ x: hash(i, 7), y: hash(i, 13), s: 0.6 + hash(i, 21) * 0.9 }));
+function hash(x, y) { const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); }
 
-// ---------- carte ----------
+// ---------- carte : monde élargi, terrain en cache, sprites ----------
+// Coordonnées monde 0..2 × 0..2 (voir sim.js). La caméra vise un point du
+// monde ; `unit()` convertit 1 unité monde en pixels écran.
 const canvas = $('#map'), ctx = canvas.getContext('2d', { alpha: false });
 let W = 0, H = 0, dpr = Math.min(2, devicePixelRatio || 1);
 function resize() {
@@ -147,110 +143,322 @@ function resize() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 addEventListener('resize', resize);
+const unit = () => Math.max(W, H) / 1.12 * cam.zoom;
+const worldToScreen = (x, y) => ({
+  x: W / 2 + (x - cam.x) * unit(),
+  y: H / 2 + (y - cam.y) * unit(),
+});
+function screenToWorld(px, py) {
+  return { x: cam.x + (px - W / 2) / unit(), y: cam.y + (py - H / 2) / unit() };
+}
+function viewBounds(margin = 0.12) {
+  const hw = W / 2 / unit(), hh = H / 2 / unit();
+  return { x0: cam.x - hw - margin, x1: cam.x + hw + margin, y0: cam.y - hh - margin, y1: cam.y + hh + margin };
+}
+function clampCam() {
+  cam.zoom = Math.max(0.42, Math.min(3.4, cam.zoom));
+  cam.x = Math.max(0.05, Math.min(WORLD_W - 0.05, cam.x));
+  cam.y = Math.max(0.05, Math.min(WORLD_H - 0.05, cam.y));
+}
+function homeCam() {
+  cam = { x: WORLD_CENTER.x, y: WORLD_CENTER.y, zoom: W && W < 560 ? 1.3 : 1 };
+  clampCam();
+}
 
-const SEASON_TINT = { Printemps: '#2e4a2a', Été: '#35552c', Automne: '#4a4426', Hiver: '#3d4a4a' };
+// --- terrain : rendu une fois par saison dans un canvas hors écran ---
+const TERRAIN_COLORS = {
+  Printemps: { eau: [62, 124, 168], plage: [203, 183, 138], plaine: [74, 112, 58], foret: [52, 92, 50], colline: [104, 118, 72], roche: [128, 128, 134], montagne: [150, 152, 160] },
+  Été: { eau: [52, 116, 166], plage: [214, 192, 142], plaine: [82, 122, 54], foret: [46, 98, 48], colline: [112, 124, 68], roche: [134, 132, 136], montagne: [156, 156, 162] },
+  Automne: { eau: [58, 110, 150], plage: [196, 170, 126], plaine: [116, 112, 58], foret: [110, 84, 44], colline: [124, 106, 62], roche: [130, 126, 128], montagne: [152, 150, 156] },
+  Hiver: { eau: [96, 140, 176], plage: [216, 220, 218], plaine: [206, 216, 220], foret: [150, 168, 160], colline: [196, 206, 210], roche: [168, 172, 180], montagne: [228, 234, 240] },
+};
+const terrainCache = new Map();
+function terrainCanvas(season) {
+  const key = season + ':' + (sim.worldSeed ?? sim.seed ?? 0);
+  if (terrainCache.has(key)) return terrainCache.get(key);
+  const S = 640;
+  const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+  const g = cv.getContext('2d');
+  const img = g.createImageData(S, S);
+  const palette = TERRAIN_COLORS[season];
+  for (let py = 0; py < S; py++) {
+    for (let px = 0; px < S; px++) {
+      const x = px / S * WORLD_W, y = py / S * WORLD_H;
+      const t = sim.terrainAt(x, y);
+      const base = palette[t.type] || palette.plaine;
+      const shade = 0.86 + t.elevation * 0.34 + (hash(px, py) - 0.5) * 0.07;
+      const i = (py * S + px) * 4;
+      img.data[i] = Math.min(255, base[0] * shade);
+      img.data[i + 1] = Math.min(255, base[1] * shade);
+      img.data[i + 2] = Math.min(255, base[2] * shade);
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  // grain et détails : herbes, cailloux, écume des rives
+  for (let i = 0; i < 2600; i++) {
+    const x = hash(i, 3) * WORLD_W, y = hash(i, 11) * WORLD_H;
+    const t = sim.terrainAt(x, y).type;
+    const px = x / WORLD_W * S, py = y / WORLD_H * S;
+    if (t === 'plaine' || t === 'foret') {
+      g.strokeStyle = season === 'Hiver' ? 'rgba(255,255,255,.5)' : 'rgba(30,60,28,.45)';
+      g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(px, py); g.lineTo(px + 2, py - 4); g.stroke();
+    } else if (t === 'plage') {
+      g.fillStyle = 'rgba(255,255,255,.55)';
+      g.fillRect(px, py, 2.4, 1.6);
+    } else if (t === 'roche' || t === 'montagne' || t === 'colline') {
+      g.fillStyle = 'rgba(0,0,0,.18)';
+      g.fillRect(px, py, 3, 2);
+    }
+  }
+  terrainCache.set(key, cv);
+  if (terrainCache.size > 5) terrainCache.delete(terrainCache.keys().next().value);
+  return cv;
+}
+
+// --- décor : forêts, rochers, buissons, dégagés quand on construit ---
+let decor = null, decorSeed = null, decorClearedVersion = -1;
+function buildDecor() {
+  const seed = sim.worldSeed ?? sim.seed ?? 0;
+  if (decor && decorSeed === seed) return decor;
+  decorSeed = seed;
+  decor = [];
+  let guard = 0;
+  const place = (kind, count, accept) => {
+    let placed = 0;
+    while (placed < count && guard++ < count * 40) {
+      const x = hash(guard, kind.length * 7 + placed) * WORLD_W;
+      const y = hash(guard, kind.length * 13 + placed) * WORLD_H;
+      const t = sim.terrainAt(x, y).type;
+      if (!accept(t, x, y)) continue;
+      if (Math.hypot(x - WORLD_CENTER.x, y - WORLD_CENTER.y) < 0.17) continue; // clairière fondatrice
+      decor.push({ kind, x, y, s: 0.7 + hash(guard, 5) * 0.75, cleared: false });
+      placed++;
+    }
+  };
+  place('arbre', 760, (t, x, y) => t === 'foret' || (t === 'plaine' && hash(x * 91, y * 57) > 0.72));
+  place('pin', 320, t => t === 'foret' || t === 'colline');
+  place('saule', 130, (t, x, y) => t === 'plage' || (t === 'plaine' && Math.abs(y - riverY(x, seed)) < 0.16));
+  place('rocher', 300, t => t === 'colline' || t === 'roche' || t === 'montagne' || t === 'plaine');
+  place('buisson', 380, t => t === 'plaine' || t === 'foret' || t === 'colline');
+  decorClearedVersion = -1;
+  return decor;
+}
+function refreshDecorCleared() {
+  const version = sim._buildingVersion || 0;
+  if (decorClearedVersion === version) return;
+  decorClearedVersion = version;
+  for (const d of buildDecor()) {
+    d.cleared = sim.buildingsNear(d.x, d.y, 0.1).some(b => {
+      const f = footprintOf(b.type);
+      return Math.abs(d.x - b.x) < f.w / 2 + 0.025 && Math.abs(d.y - b.y) < f.h / 2 + 0.025;
+    }) || WONDERS.some(w => Math.abs(d.x - w.x) < 0.11 && Math.abs(d.y - w.y) < 0.1);
+  }
+}
+
+// --- routes : cache régénéré quand la ville change (throttlé) ---
+let roadsCanvas = null, roadsVersion = -1, roadsAt = 0;
+function roadsLayer(t) {
+  const version = sim._buildingVersion || 0;
+  if (roadsCanvas && roadsVersion === version) return roadsCanvas;
+  if (roadsCanvas && t - roadsAt < 900) return roadsCanvas;
+  roadsAt = t; roadsVersion = version;
+  const S = 900;
+  if (!roadsCanvas) { roadsCanvas = document.createElement('canvas'); roadsCanvas.width = S; roadsCanvas.height = S; }
+  const g = roadsCanvas.getContext('2d');
+  g.clearRect(0, 0, S, S);
+  const px = x => x / WORLD_W * S, py = y => y / WORLD_H * S;
+  g.lineCap = 'round';
+  // chemins de terre du cœur vers chaque bâtiment, plus un anneau central
+  for (const b of sim.buildings) {
+    g.strokeStyle = 'rgba(150,118,78,.20)';
+    g.lineWidth = BUILDINGS[b.type].housing ? 2.4 : 3.4;
+    g.beginPath();
+    g.moveTo(px(WORLD_CENTER.x), py(WORLD_CENTER.y));
+    g.quadraticCurveTo(px((b.x + WORLD_CENTER.x) / 2), py(b.y), px(b.x), py(b.y));
+    g.stroke();
+  }
+  if (sim.buildings.length > 14) {
+    g.strokeStyle = 'rgba(150,118,78,.4)'; g.lineWidth = 6;
+    g.beginPath(); g.ellipse(px(WORLD_CENTER.x), py(WORLD_CENTER.y), S * 0.11, S * 0.1, 0, 0, 7); g.stroke();
+  }
+  // pistes vers les peuples voisins
+  g.strokeStyle = 'rgba(150,118,78,.26)'; g.lineWidth = 4; g.setLineDash([9, 8]);
+  for (const n of sim.neighbors) {
+    if (n.x === undefined) continue;
+    g.beginPath();
+    g.moveTo(px(WORLD_CENTER.x), py(WORLD_CENTER.y));
+    g.quadraticCurveTo(px((n.x + WORLD_CENTER.x) / 2), py(n.y), px(n.x), py(n.y));
+    g.stroke();
+  }
+  g.setLineDash([]);
+  return roadsCanvas;
+}
+
+// --- cache de sprites hors écran ---
+const spriteCache = new Map();
+function spriteFor(kind, id, variant, season) {
+  const key = `${kind}:${id}:${variant}:${season}`;
+  if (!spriteCache.has(key)) {
+    const cv = document.createElement('canvas');
+    cv.width = SPRITE_W; cv.height = SPRITE_H;
+    const g = cv.getContext('2d');
+    if (kind === 'batiment') drawBuildingSprite(g, id, variant, season);
+    else drawWonderSprite(g, id, season);
+    spriteCache.set(key, cv);
+    if (spriteCache.size > 220) spriteCache.delete(spriteCache.keys().next().value);
+  }
+  return spriteCache.get(key);
+}
+function blitSprite(img, x, y, worldW) {
+  const u = unit();
+  const w = worldW * u, h = w * SPRITE_H / SPRITE_W;
+  const p = worldToScreen(x, y);
+  ctx.drawImage(img, p.x - w / 2, p.y - h * SPRITE_GROUND / SPRITE_H, w, h);
+  return p;
+}
+const SPRITE_SCALE = { hutte: 2.35, ferme: 1.85, aqueduc: 1.75, marche: 1.95, spatioport: 1.95, carriere: 1.9, universite: 2.0, usine: 2.0 };
+const SMOKE_TYPES = new Set(['hutte', 'maison', 'bucheron', 'atelier', 'usine']);
+function drawSmoke(b, t) {
+  const p = worldToScreen(b.x, b.y);
+  const u = unit();
+  const topY = p.y - footprintOf(b.type).h * u * 2.1;
+  for (let i = 0; i < 3; i++) {
+    const phase = ((t / 2400) + i / 3 + (b.x * 7 + b.y * 3) % 1) % 1;
+    const r = (3 + phase * 9) * Math.max(0.6, u / 700);
+    ctx.fillStyle = `rgba(226,230,226,${0.34 * (1 - phase)})`;
+    ctx.beginPath();
+    ctx.arc(p.x + footprintOf(b.type).w * u * 0.55 + Math.sin(phase * 5 + b.x * 20) * 5, topY - phase * 34, r, 0, 7);
+    ctx.fill();
+  }
+}
+
+const perf = { frames: 0, ms: 0, fps: 0, frameMs: 0, last: 0 };
+window.__genesePerf = perf;
+window.__geneseSim = () => sim;
+
 function drawMap(t) {
   if (!W) resize();
+  const frameStart = performance.now();
   const season = sim.season();
-  ctx.fillStyle = SEASON_TINT[season];
+  const u = unit();
+  const bounds = viewBounds();
+  const inView = (x, y, m = 0.1) => x > bounds.x0 - m && x < bounds.x1 + m && y > bounds.y0 - m && y < bounds.y1 + m;
+  ctx.fillStyle = '#16241a';
   ctx.fillRect(0, 0, W, H);
-  ctx.save();
-  ctx.translate(W / 2, H / 2);
-  ctx.scale(cam.zoom, cam.zoom);
-  ctx.translate(-cam.x * W, -cam.y * H);
-  // sol : tuiles pixel-art procédurales
-  const tile = 26;
-  const x0 = Math.floor((cam.x - 0.6 / cam.zoom) * W / tile) * tile;
-  const x1 = (cam.x + 0.6 / cam.zoom) * W;
-  const y0 = Math.floor((cam.y - 0.6 / cam.zoom) * H / tile) * tile;
-  const y1 = (cam.y + 0.6 / cam.zoom) * H;
-  for (let x = x0; x < x1; x += tile) for (let y = y0; y < y1; y += tile) {
-    const n = noise(x / 140, y / 140);
-    ctx.fillStyle = season === 'Hiver'
-      ? `rgb(${205 + n * 30},${215 + n * 25},${220 + n * 25})`
-      : `rgb(${38 + n * 26},${66 + n * 34},${34 + n * 20})`;
-    if (season === 'Automne') ctx.fillStyle = `rgb(${74 + n * 40},${62 + n * 26},${30 + n * 14})`;
-    ctx.fillRect(x, y, tile + 1, tile + 1);
+  // terrain (cache saisonnier) + routes (cache ville)
+  const tl = worldToScreen(0, 0), br = worldToScreen(WORLD_W, WORLD_H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(terrainCanvas(season), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+  ctx.drawImage(roadsLayer(t), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+  // reflets animés sur l'eau
+  ctx.fillStyle = 'rgba(220,242,255,.5)';
+  for (let i = 0; i < 42; i++) {
+    const x = hash(i, 41) * WORLD_W;
+    const y = riverY(x, sim.worldSeed ?? 0) + Math.sin(t / 700 + i) * 0.012;
+    if (!inView(x, y)) continue;
+    const p = worldToScreen(x, y);
+    ctx.fillRect(p.x, p.y, 7 + hash(i, 3) * 9, 1.8);
   }
-  // rivière sinueuse
-  ctx.strokeStyle = 'rgba(90,160,210,.85)'; ctx.lineWidth = Math.max(10, W * 0.022); ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (let i = 0; i <= 40; i++) {
-    const px = (i / 40) * W, py = H * (0.78 + Math.sin(i * 0.55) * 0.05);
-    i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+  refreshDecorCleared();
+  // entités triées par profondeur (y croissant), culling hors viewport
+  const entities = [];
+  for (const d of buildDecor()) {
+    if (!d.cleared && inView(d.x, d.y)) entities.push({ y: d.y, kind: 'decor', d });
   }
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(180,225,255,.5)'; ctx.lineWidth = 2;
-  ctx.beginPath();
-  for (let i = 0; i <= 40; i++) {
-    const px = (i / 40) * W, py = H * (0.78 + Math.sin(i * 0.55 + t / 900) * 0.05) - 3;
-    i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+  for (const b of sim.buildings) if (inView(b.x, b.y, 0.16)) entities.push({ y: b.y, kind: 'batiment', b });
+  for (const w of WONDERS) if (inView(w.x, w.y, 0.2)) entities.push({ y: w.y, kind: 'merveille', w });
+  for (const n of sim.neighbors) {
+    if (n.x !== undefined && inView(n.x, n.y, 0.2)) entities.push({ y: n.y, kind: 'voisin', n });
   }
-  ctx.stroke();
-  // arbres (s'effacent quand la ville grandit)
-  const treeAlpha = Math.max(0.12, 1 - sim.buildings.length / 160);
-  for (const tr of trees) {
-    if (hash(tr.x * 99, tr.y * 99) > treeAlpha) continue;
-    const x = tr.x * W, y = tr.y * H, s = tr.s * Math.min(1.05, W / 900 + 0.42);
-    if (Math.hypot(tr.x - 0.5, tr.y - 0.52) < 0.16) continue; // clairière centrale
-    ctx.fillStyle = '#4a3620'; ctx.fillRect(x - 1.5 * s, y, 3 * s, 7 * s);
-    ctx.fillStyle = season === 'Hiver' ? '#5a7268' : season === 'Automne' ? '#a86a2c' : '#2f6b35';
-    ctx.beginPath(); ctx.arc(x, y - 6 * s, 8 * s, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,.14)';
-    ctx.beginPath(); ctx.arc(x - 3 * s, y - 9 * s, 4 * s, 0, 7); ctx.fill();
+  const maxAgents = cam.zoom < 0.7 ? 260 : 750;
+  let agentCount = 0;
+  for (const a of sim.agents) {
+    if (agentCount >= maxAgents) break;
+    if (inView(a.x, a.y, 0.04)) { entities.push({ y: a.y + 0.004, kind: 'habitant', a }); agentCount++; }
   }
-  // routes de terre battue vers le cœur de la colonie
-  if (sim.buildings.length > 3 && sim.buildings.length < 500) {
-    ctx.strokeStyle = season === 'Hiver' ? 'rgba(150,140,120,.35)' : 'rgba(122,96,58,.4)';
-    ctx.lineWidth = 3; ctx.lineCap = 'round';
-    for (const b of sim.buildings) {
-      if (BUILDINGS[b.type].housing && sim.buildings.length > 120) continue;
-      ctx.beginPath(); ctx.moveTo(0.5 * W, 0.52 * H);
-      ctx.quadraticCurveTo((b.x + 0.5) / 2 * W, b.y * H, b.x * W, b.y * H);
-      ctx.stroke();
-    }
-  }
-  // bâtiments : sprites pixel-art procéduraux
-  for (const b of sim.buildings) drawBuilding(b, t);
-
-  // merveilles : monuments uniques, visibles de loin
-  for (const w of WONDERS) {
-    const st = sim.wonders[w.id];
-    if (!st) continue;
-    const x = w.x * W, y = w.y * H;
-    ctx.fillStyle = 'rgba(0,0,0,.35)';
-    ctx.beginPath(); ctx.ellipse(x, y + 22, 30, 7, 0, 0, 7); ctx.fill();
-    if (!st.built) {
-      ctx.strokeStyle = 'rgba(233,185,73,.8)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
-      ctx.strokeRect(x - 24, y - 30, 48, 52); ctx.setLineDash([]);
-      ctx.fillStyle = '#e9b949'; ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(`🏗️ ${Math.round(st.progress * 100)}%`, x, y + 4);
-    } else {
-      const glow = 0.5 + Math.sin(t / 700) * 0.2;
-      ctx.fillStyle = `rgba(233,185,73,${glow * 0.25})`;
-      ctx.beginPath(); ctx.arc(x, y - 8, 34, 0, 7); ctx.fill();
-      ctx.font = '40px serif'; ctx.textAlign = 'center';
-      ctx.fillText(w.icon, x, y + 12);
-    }
-  }
-  // habitants
-  const maxDots = 700;
-  const agents = sim.agents.slice(0, maxDots);
-  for (const a of agents) {
-    const x = a.x * W, y = a.y * H;
-    const bob = Math.sin(t / 180 + a.id) * 1.2;
-    ctx.fillStyle = 'rgba(0,0,0,.3)';
-    ctx.beginPath(); ctx.ellipse(x, y + 5, 4, 1.8, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = a.sick > 0 ? '#9db38a' : a.age < 14 ? '#e9b949' : a.faith ? '#e8ddff' : '#f0e6d2';
-    ctx.beginPath(); ctx.arc(x, y + bob, a.age < 14 ? 3.6 : 4.8, 0, 7); ctx.fill();
-    ctx.fillStyle = a.sex === 'f' ? '#c95d7b' : '#4a7fb5';
-    ctx.fillRect(x - 3, y + 3 + bob, 6, 5);
-  }
-  // cycle jour/nuit (1 jour de jeu ≈ 2 s à vitesse 1)
+  entities.sort((p, q) => p.y - q.y);
   const phase = (sim.day + (t % 2000) / 2000) % 1;
   const night = Math.max(0, Math.sin((phase - 0.25) * Math.PI * 2)) * 0.34;
+  let smokeDrawn = 0;
+  for (const e of entities) {
+    if (e.kind === 'decor') {
+      const p = worldToScreen(e.d.x, e.d.y);
+      const s = e.d.s * u / 1400;
+      if (e.d.kind === 'rocher') drawRockShape(ctx, p.x, p.y, s, season);
+      else if (e.d.kind === 'buisson') drawBushShape(ctx, p.x, p.y, s, season);
+      else drawTreeShape(ctx, p.x, p.y, s, e.d.kind === 'arbre' ? 'feuillu' : e.d.kind, season);
+    } else if (e.kind === 'batiment') {
+      const b = e.b;
+      const img = spriteFor('batiment', b.type, b.variant || 0, season);
+      blitSprite(img, b.x, b.y, footprintOf(b.type).w * (SPRITE_SCALE[b.type] || 2.15));
+      if (SMOKE_TYPES.has(b.type) && smokeDrawn < 110 && cam.zoom > 0.55) { drawSmoke(b, t); smokeDrawn++; }
+      if (night > 0.12 && cam.zoom > 0.6) {
+        const p = worldToScreen(b.x, b.y);
+        ctx.fillStyle = `rgba(255,205,90,${night * 0.5})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y - footprintOf(b.type).h * u * 0.9, Math.max(3, u * 0.016), 0, 7); ctx.fill();
+      }
+    } else if (e.kind === 'merveille') {
+      const w = e.w, st = sim.wonders[w.id];
+      const p = worldToScreen(w.x, w.y);
+      if (!st) {
+        // site réservé : emprise pointillée dorée, discrète de loin
+        const fw = WONDER_FOOTPRINT.w * u, fh = WONDER_FOOTPRINT.h * u;
+        ctx.strokeStyle = 'rgba(233,185,73,.30)'; ctx.lineWidth = 1.8; ctx.setLineDash([7, 6]);
+        ctx.strokeRect(p.x - fw / 2, p.y - fh / 2, fw, fh);
+        ctx.setLineDash([]);
+        if (cam.zoom > 1.3) {
+          ctx.fillStyle = 'rgba(9,13,8,.72)';
+          const label = `✦ ${w.name}`;
+          ctx.font = '700 11.5px sans-serif'; ctx.textAlign = 'center';
+          const tw = ctx.measureText(label).width + 14;
+          ctx.beginPath(); ctx.roundRect(p.x - tw / 2, p.y - fh / 2 - 24, tw, 18, 9); ctx.fill();
+          ctx.fillStyle = '#e9b949'; ctx.fillText(label, p.x, p.y - fh / 2 - 11);
+        }
+      } else if (!st.built) {
+        blitSprite(spriteFor('merveille', w.id, 0, season), w.x, w.y, WONDER_FOOTPRINT.w * 2.4);
+        ctx.fillStyle = 'rgba(20,26,18,.45)';
+        const fw = WONDER_FOOTPRINT.w * u * 2.2;
+        ctx.fillRect(p.x - fw / 2, p.y - fw * 0.92, fw, fw * 0.92 * (1 - st.progress));
+        // échafaudages
+        ctx.strokeStyle = 'rgba(150,118,78,.9)'; ctx.lineWidth = 2.4;
+        for (const dx of [-0.62, 0.62]) {
+          ctx.beginPath(); ctx.moveTo(p.x + dx * fw * 0.5, p.y); ctx.lineTo(p.x + dx * fw * 0.5, p.y - fw * 0.85); ctx.stroke();
+        }
+        ctx.fillStyle = '#e9b949'; ctx.font = '800 13px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(`🏗️ ${Math.round(st.progress * 100)} %`, p.x, p.y + 20);
+      } else {
+        const glow = 0.5 + Math.sin(t / 700) * 0.2;
+        ctx.fillStyle = `rgba(233,185,73,${glow * 0.16})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y - WONDER_FOOTPRINT.h * u, WONDER_FOOTPRINT.w * u * 1.15, 0, 7); ctx.fill();
+        blitSprite(spriteFor('merveille', w.id, 0, season), w.x, w.y, WONDER_FOOTPRINT.w * 2.4);
+      }
+    } else if (e.kind === 'voisin') {
+      const n = e.n;
+      const houses = Math.max(3, Math.min(9, Math.round(Math.sqrt(n.pop) / 2)));
+      for (let i = 0; i < houses; i++) {
+        const hx = n.x + Math.cos(i * 2.4) * 0.055 * (1 + (i % 3) * 0.4);
+        const hy = n.y + Math.sin(i * 2.4) * 0.045 * (1 + (i % 3) * 0.4);
+        blitSprite(spriteFor('batiment', i % 3 === 0 ? 'maison' : 'hutte', i % 3, season), hx, hy, 0.085);
+      }
+      if (cam.zoom < 1.5) {
+        const p = worldToScreen(n.x, n.y);
+        ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center';
+        const label = `${n.name} · ${fmt(n.pop)}`;
+        const tw = ctx.measureText(label).width + 16;
+        ctx.fillStyle = 'rgba(9,13,8,.68)';
+        ctx.beginPath(); ctx.roundRect(p.x - tw / 2, p.y - 58, tw, 20, 10); ctx.fill();
+        ctx.fillStyle = 'rgba(242,239,227,.95)';
+        ctx.fillText(label, p.x, p.y - 44);
+      }
+    } else if (e.kind === 'habitant') {
+      const p = worldToScreen(e.a.x, e.a.y);
+      drawAgent(ctx, p.x, p.y, Math.max(0.55, u / 640), e.a, t, night);
+    }
+  }
+  // nuit, météo saisonnière
   if (night > 0.02) { ctx.fillStyle = `rgba(10,14,40,${night})`; ctx.fillRect(0, 0, W, H); }
-  // neige / pluie saisonnière
   if (season === 'Hiver' || sim.drought > 0) {
     ctx.fillStyle = season === 'Hiver' ? 'rgba(255,255,255,.8)' : 'rgba(233,185,73,.35)';
     for (let i = 0; i < 70; i++) {
@@ -259,85 +467,92 @@ function drawMap(t) {
       ctx.fillRect(x, y, 2, 2);
     }
   }
-
-  if (sim.pop >= 250) {
+  // noms de quartiers
+  if (sim.pop >= 250 && cam.zoom > 0.6) {
     ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center';
     for (const d of sim.districtStats()) {
-      if (d.buildings < 4) continue;
-      const x = d.cx * W, y = d.cy * H - 26;
+      if (d.buildings < 4 || !inView(d.cx, d.cy)) continue;
+      const p = worldToScreen(d.cx, d.cy);
       ctx.fillStyle = 'rgba(8,11,7,.55)';
       const w = ctx.measureText(d.name).width + 14;
-      ctx.beginPath(); ctx.roundRect(x - w / 2, y - 11, w, 19, 9); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(p.x - w / 2, p.y - 40, w, 19, 9); ctx.fill();
       ctx.fillStyle = 'rgba(242,239,227,.92)';
-      ctx.fillText(d.name, x, y + 3);
+      ctx.fillText(d.name, p.x, p.y - 26);
     }
   }
   drawJuice();
-  if (placing) {
-    ctx.fillStyle = 'rgba(191,234,60,.10)'; ctx.fillRect(0, 0, W, H);
-    if (pointerPos) {
-      const ok = sim.canBuild(placing);
-      const gx = pointerPos.x * W, gy = pointerPos.y * H;
-      ctx.save();
-      ctx.globalAlpha = 0.82;
-      drawBuilding({ type: placing, x: pointerPos.x, y: pointerPos.y }, t);
-      ctx.restore();
-      ctx.strokeStyle = ok ? '#bfea3c' : '#ff8a70';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash(ok ? [] : [6, 5]);
-      ctx.strokeRect(gx - 24, gy - 24, 48, 48);
-      ctx.setLineDash([]);
-      ctx.font = '700 15px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = ok ? '#bfea3c' : '#ff8a70';
-      ctx.fillText(ok ? '✓' : '✕ ressources insuffisantes', gx, gy - 34);
+  // fantôme de placement : emprise réelle, vert/rouge, raison du refus
+  if (placing && pointerPos) {
+    const check = sim.placementCheck(placing, pointerPos.x, pointerPos.y);
+    const afford = sim.canBuild(placing);
+    const ok = check.ok && afford;
+    const f = footprintOf(placing);
+    const p = worldToScreen(pointerPos.x, pointerPos.y);
+    const fw = f.w * u, fh = f.h * u;
+    ctx.fillStyle = ok ? 'rgba(191,234,60,.22)' : 'rgba(255,138,112,.24)';
+    ctx.fillRect(p.x - fw / 2, p.y - fh / 2, fw, fh);
+    ctx.save();
+    ctx.globalAlpha = 0.88;
+    blitSprite(spriteFor('batiment', placing, 0, season), pointerPos.x, pointerPos.y, f.w * (SPRITE_SCALE[placing] || 2.15));
+    ctx.restore();
+    ctx.strokeStyle = ok ? '#bfea3c' : '#ff8a70';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash(ok ? [] : [7, 5]);
+    ctx.strokeRect(p.x - fw / 2, p.y - fh / 2, fw, fh);
+    ctx.setLineDash([]);
+    const label = ok ? `✓ ${BUILDINGS[placing].name}` : `✕ ${afford ? check.reason : 'Ressources insuffisantes'}`;
+    ctx.font = '700 13px sans-serif'; ctx.textAlign = 'center';
+    const tw = Math.min(W - 24, ctx.measureText(label).width + 20);
+    const ly = Math.max(30, p.y - fh / 2 - 42);
+    const lx = Math.max(tw / 2 + 8, Math.min(W - tw / 2 - 8, p.x));
+    ctx.fillStyle = 'rgba(9,13,8,.88)';
+    ctx.beginPath(); ctx.roundRect(lx - tw / 2, ly - 15, tw, 24, 12); ctx.fill();
+    ctx.fillStyle = ok ? '#bfea3c' : '#ffb9a8';
+    ctx.fillText(label, lx, ly + 2, tw - 12);
+    const placingEl = $('#placingText');
+    if (placingEl) {
+      const txt = ok
+        ? `${BUILDINGS[placing].name} : touche la carte pour bâtir ici`
+        : `${BUILDINGS[placing].name} : ${afford ? check.reason : 'ressources insuffisantes'}`;
+      if (placingEl.textContent !== txt) placingEl.textContent = txt;
     }
   }
-  ctx.restore();
-}
-
-const ROOFS = { hutte: '#8a5a33', maison: '#a33f2e', immeuble: '#5a6b7a', ferme: '#c9a227', temple: '#e8ddff', ecole: '#4a7fb5', clinique: '#e8f2f2', marche: '#d97b29', atelier: '#7a5a3a', garde: '#4a4a55', grenier: '#9a7b3a', universite: '#3a5a8a', usine: '#6b4a3a', spatioport: '#cfd8e3', bucheron: '#5a4632', carriere: '#8a8a92', aqueduc: '#7fc8e8' };
-function drawBuilding(b, t) {
-  const x = b.x * W, y = b.y * H;
-  const big = ['immeuble', 'universite', 'usine', 'spatioport', 'temple'].includes(b.type);
-  const density = Math.max(0.42, Math.min(1, 26 / Math.sqrt(sim.buildings.length + 8)));
-  const w = (big ? 46 : 33) * density, h = (big ? 40 : 27) * density;
-  ctx.fillStyle = 'rgba(0,0,0,.32)';
-  ctx.beginPath(); ctx.ellipse(x, y + h / 2, w / 1.7, 5, 0, 0, 7); ctx.fill();
-  // murs
-  ctx.fillStyle = b.type === 'ferme' ? '#7a9a3a' : '#e6dcc4';
-  if (b.type === 'ferme') {
-    ctx.fillRect(x - w * 0.85, y - 5, w * 1.7, 12);
-    ctx.strokeStyle = 'rgba(90,120,40,.8)'; ctx.lineWidth = 2;
-    for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(x + i * 9, y - 6); ctx.lineTo(x + i * 9, y + 8); ctx.stroke(); }
-    return;
-  }
-  ctx.fillRect(x - w / 2, y - h / 2, w, h);
-  // toit
-  ctx.fillStyle = ROOFS[b.type] || '#8a5a33';
-  ctx.beginPath();
-  ctx.moveTo(x - w / 2 - 3, y - h / 2); ctx.lineTo(x, y - h / 2 - (big ? 14 : 10)); ctx.lineTo(x + w / 2 + 3, y - h / 2);
-  ctx.closePath(); ctx.fill();
-  // porte + fenêtre lumineuse
-  ctx.fillStyle = '#4a3620'; ctx.fillRect(x - 3, y + h / 2 - 9, 6, 9);
-  const flicker = 0.75 + Math.sin(t / 300 + b.x * 40) * 0.25;
-  ctx.fillStyle = `rgba(255,205,90,${flicker})`;
-  ctx.fillRect(x - w / 2 + 4, y - 4, 5, 5); ctx.fillRect(x + w / 2 - 9, y - 4, 5, 5);
-  if (b.type === 'temple') {
-    ctx.fillStyle = '#fff'; ctx.font = '13px serif'; ctx.textAlign = 'center';
-    ctx.fillText('✦', x, y - h / 2 - 16 + Math.sin(t / 600) * 2);
-  }
-  if (b.type === 'usine') {
-    ctx.fillStyle = 'rgba(220,220,220,.5)';
-    for (let i = 0; i < 3; i++) {
-      const yy = y - h - 6 - ((t / 40 + i * 14) % 30);
-      ctx.beginPath(); ctx.arc(x + 10 + Math.sin(yy / 9) * 3, yy, 4 + (y - yy) / 8, 0, 7); ctx.fill();
-    }
-  }
-  if (b.type === 'spatioport') {
-    ctx.font = '20px serif'; ctx.textAlign = 'center'; ctx.fillText('🚀', x, y - h / 2 - 8);
+  drawMinimap(t);
+  // mesure de performance réelle (moyenne glissante)
+  const dt = performance.now() - frameStart;
+  perf.frames++; perf.ms += dt;
+  if (t - perf.last > 500) {
+    perf.frameMs = perf.ms / Math.max(1, perf.frames);
+    perf.fps = Math.round(1000 / Math.max(1, perf.frameMs));
+    perf.frames = 0; perf.ms = 0; perf.last = t;
   }
 }
 
+// --- mini-carte : tout le monde, la ville, les voisins, le viseur ---
+let minimapAt = 0;
+function drawMinimap(t) {
+  const cv = $('#minimap');
+  if (!cv || t - minimapAt < 160) return;
+  minimapAt = t;
+  const g = cv.getContext('2d');
+  const S = cv.width;
+  g.drawImage(terrainCanvas(sim.season()), 0, 0, S, S);
+  const px = x => x / WORLD_W * S, py = y => y / WORLD_H * S;
+  g.fillStyle = 'rgba(242,239,227,.9)';
+  for (const b of sim.buildings) g.fillRect(px(b.x) - 1, py(b.y) - 1, 2.4, 2.4);
+  g.fillStyle = '#e9b949';
+  for (const w of WONDERS) { g.beginPath(); g.arc(px(w.x), py(w.y), 3, 0, 7); g.fill(); }
+  g.fillStyle = '#7fc8e8';
+  for (const n of sim.neighbors) {
+    if (n.x === undefined) continue;
+    g.beginPath(); g.arc(px(n.x), py(n.y), 3.4, 0, 7); g.fill();
+  }
+  const b = viewBounds(0);
+  g.strokeStyle = '#bfea3c'; g.lineWidth = 2;
+  g.strokeRect(px(Math.max(0, b.x0)), py(Math.max(0, b.y0)),
+    px(Math.min(WORLD_W, b.x1)) - px(Math.max(0, b.x0)),
+    py(Math.min(WORLD_H, b.y1)) - py(Math.max(0, b.y0)));
+}
 
 
 function thoughtsOf(a) {
@@ -359,10 +574,10 @@ function thoughtsOf(a) {
 canvas.addEventListener('click', e => {
   if (placing || dragged) { dragged = false; return; }
   const r = canvas.getBoundingClientRect();
-  const { x, y } = screenToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  const { x, y } = screenToWorld(e.clientX - r.left, e.clientY - r.top);
   const box = $('#inspector');
   // habitant le plus proche d'abord, sinon bâtiment
-  let bestA = null, bestD = 0.035;
+  let bestA = null, bestD = 30 / unit();
   for (const a of sim.agents.slice(0, 700)) {
     const d = Math.hypot(a.x - x, a.y - y);
     if (d < bestD) { bestD = d; bestA = a; }
@@ -383,11 +598,7 @@ canvas.addEventListener('click', e => {
     burst(a.x, a.y, '#7fc8e8', 8);
     return;
   }
-  let bestB = null; bestD = 0.05;
-  for (const b of sim.buildings) {
-    const d = Math.hypot(b.x - x, b.y - y);
-    if (d < bestD) { bestD = d; bestB = b; }
-  }
+  const bestB = sim.buildingAt(x, y);
   if (bestB) {
     const def = BUILDINGS[bestB.type];
     const workers = def.job ? sim.agents.filter(a => a.job === def.job).length : 0;
@@ -412,17 +623,18 @@ canvas.addEventListener('pointerdown', e => {
 });
 canvas.addEventListener('pointermove', e => {
   const r = canvas.getBoundingClientRect();
-  pointerPos = screenToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  pointerPos = screenToWorld(e.clientX - r.left, e.clientY - r.top);
   if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinchStart && activePointers.size === 2) {
     const [p1, p2] = [...activePointers.values()];
     const d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
-    cam.zoom = Math.max(0.7, Math.min(3.2, pinchStart.zoom * d / Math.max(1, pinchStart.d)));
+    cam.zoom = pinchStart.zoom * d / Math.max(1, pinchStart.d); clampCam();
   } else if (dragStart && !placing) {
-    const dx = (e.clientX - dragStart.x) / r.width, dy = (e.clientY - dragStart.y) / r.height;
-    if (Math.hypot(dx, dy) > 0.012) dragged = true;
-    cam.x = Math.max(0.05, Math.min(0.95, dragStart.camX - dx / cam.zoom));
-    cam.y = Math.max(0.05, Math.min(0.95, dragStart.camY - dy / cam.zoom));
+    const dx = e.clientX - dragStart.x, dy = e.clientY - dragStart.y;
+    if (Math.hypot(dx, dy) > 7) dragged = true;
+    cam.x = dragStart.camX - dx / unit();
+    cam.y = dragStart.camY - dy / unit();
+    clampCam();
   }
 });
 const endPointer = e => {
@@ -434,13 +646,23 @@ canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  cam.zoom = Math.max(0.7, Math.min(3.2, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+  const r = canvas.getBoundingClientRect();
+  const before = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+  cam.zoom *= e.deltaY < 0 ? 1.13 : 0.88;
+  clampCam();
+  const after = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+  cam.x += before.x - after.x; cam.y += before.y - after.y;
+  clampCam();
 }, { passive: false });
-canvas.addEventListener('dblclick', () => { cam = { x: 0.5, y: 0.52, zoom: 1 }; });
+canvas.addEventListener('dblclick', () => homeCam());
 canvas.addEventListener('pointerdown', e => {
   if (!placing) return;
   const r = canvas.getBoundingClientRect();
-  const { x, y } = screenToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  const { x, y } = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+  pointerPos = { x, y };
+  const check = sim.placementCheck(placing, x, y);
+  if (!check.ok) { toast('✕ ' + check.reason); sfx.error(); return; }
+  if (!sim.canBuild(placing)) { toast('Ressources insuffisantes.'); sfx.error(); return; }
   if (sim.build(placing, x, y)) {
     toast(`${BUILDINGS[placing].name} construit !`);
     sfx.build();
@@ -448,10 +670,22 @@ canvas.addEventListener('pointerdown', e => {
     floater(x, y - 0.03, `+ ${BUILDINGS[placing].name}`);
     if (!sim.canBuild(placing)) placing = null;
     renderPanel(); save();
-  } else { toast('Ressources insuffisantes.'); sfx.error(); }
+  }
   $('#placing').hidden = !placing;
 });
 $('#cancelPlace').onclick = () => { placing = null; $('#placing').hidden = true; };
+$('#zoomIn').onclick = () => { cam.zoom *= 1.3; clampCam(); };
+$('#zoomOut').onclick = () => { cam.zoom /= 1.3; clampCam(); };
+$('#zoomHome').onclick = () => homeCam();
+const minimapEl = $('#minimap');
+const minimapGo = e => {
+  const r = minimapEl.getBoundingClientRect();
+  cam.x = (e.clientX - r.left) / r.width * WORLD_W;
+  cam.y = (e.clientY - r.top) / r.height * WORLD_H;
+  clampCam();
+};
+minimapEl.addEventListener('pointerdown', e => { minimapEl.setPointerCapture(e.pointerId); minimapGo(e); });
+minimapEl.addEventListener('pointermove', e => { if (e.buttons) minimapGo(e); });
 
 // ---------- HUD ----------
 function toast(msg) {
@@ -546,7 +780,7 @@ function checkObjectives() {
   while ((o = currentObjective()) && o.done(sim)) {
     objectivesDone.push(o.id);
     for (const [r, v] of Object.entries(o.reward || {})) sim.res[r] = (sim.res[r] || 0) + v;
-    toast(`🎯 Objectif atteint : ${o.title}`); sfx.objective(); burst(0.5, 0.42, '#e9b949', 26);
+    toast(`🎯 Objectif atteint : ${o.title}`); sfx.objective(); burst(1, 0.92, '#e9b949', 26);
     if (tab === 'vue') renderPanel();
   }
 }
@@ -831,11 +1065,11 @@ function viewLaws() {
 }
 function bindLaws() {
   document.querySelectorAll('[data-civic]').forEach(b => b.onclick = () => {
-    if (sim.civicAction(b.dataset.civic)) { sfx.objective(); burst(0.5, 0.45, '#bfea3c', 22); renderHUD(); renderPanel(); save(); }
+    if (sim.civicAction(b.dataset.civic)) { sfx.objective(); burst(1, 0.95, '#bfea3c', 22); renderHUD(); renderPanel(); save(); }
   });
   document.querySelectorAll('[data-regime]').forEach(b => b.onclick = () => {
     if (confirm('Ce choix constitutionnel est définitif. Continuer ?') && sim.enactRegime(b.dataset.regime)) {
-      sfx.tier(); burst(0.5, 0.4, '#e9b949', 40); renderHUD(); renderPanel(); save();
+      sfx.tier(); burst(1, 0.9, '#e9b949', 40); renderHUD(); renderPanel(); save();
     }
   });
   for (const id of ['taxes', 'heuresTravail', 'aideSociale', 'immigration', 'environnement']) {
@@ -1107,7 +1341,7 @@ function loop(t) {
     $('#victoryText').textContent = `${colonyName} compte ${fmt(sim.pop)} habitants en l’an ${sim.year()}. ${sim.chronicle.length} événements racontés, ${sim.stats.naissances} naissances, ${sim.stats.revoltes} révoltes, une civilisation.`;
     $('#victory').hidden = false;
     sfx.tier();
-    burst(0.5, 0.35, '#e9b949', 60);
+    burst(1, 0.85, '#e9b949', 60);
   }
   if (started && speed > 0 && !sim.pendingEvent && !sim.pendingTradition) {
     acc += dt * speed;
@@ -1124,7 +1358,7 @@ function loop(t) {
       const newest = sim.log[0];
       if (newest && newest.day !== lastLogDay && ['tier', 'alerte', 'joie', 'foi', 'tech'].includes(newest.kind)) {
         lastLogDay = newest.day; toast(newest.msg.split(' — ')[0]);
-        if (newest.kind === 'tier') { sfx.tier(); burst(0.5, 0.4, '#e9b949', 42); }
+        if (newest.kind === 'tier') { sfx.tier(); burst(1, 0.9, '#e9b949', 42); }
         else if (newest.kind === 'alerte') sfx.alert();
         else if (newest.kind === 'foi') sfx.faith();
       }
@@ -1160,5 +1394,5 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && started && speed > 0) { speedBeforeHidden = speed; speed = 0; save(); }
   else if (!document.hidden && speedBeforeHidden !== null) { speed = speedBeforeHidden; speedBeforeHidden = null; }
 });
-resize(); renderHUD(); renderPanel();
+resize(); homeCam(); renderHUD(); renderPanel();
 requestAnimationFrame(loop);

@@ -31,7 +31,13 @@
     <div id="tierProgress"><div id="tierBar"></div><span id="tierText"></span></div>
     <div id="toast" hidden></div>
     <div id="inspector" hidden></div>
-    <div id="placing" hidden>Choisis un emplacement sur la carte <button id="cancelPlace">Annuler</button></div>
+    <div id="placing" hidden><span id="placingText">Choisis un emplacement sur la carte</span> <button id="cancelPlace">Annuler</button></div>
+    <div id="mapTools" role="group" aria-label="Carte">
+      <button id="zoomIn" title="Zoomer" aria-label="Zoomer">+</button>
+      <button id="zoomOut" title="Dézoomer" aria-label="Dézoomer">−</button>
+      <button id="zoomHome" title="Recentrer sur la colonie" aria-label="Recentrer sur la colonie">⌂</button>
+    </div>
+    <canvas id="minimap" width="264" height="264" title="Mini-carte : touche pour te déplacer" aria-label="Mini-carte"></canvas>
   </section>
 
   <aside id="panel">

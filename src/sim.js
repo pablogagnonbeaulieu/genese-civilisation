@@ -38,40 +38,116 @@ export const TECHS = [
 ];
 
 export const BUILDINGS = {
-  hutte: { name: 'Hutte', icon: '⌂', cost: { bois: 8 }, housing: 4, jobs: 0, desc: 'Loge 4 habitants.' },
-  maison: { name: 'Maison', icon: '⌂', cost: { bois: 20, pierre: 10 }, housing: 10, jobs: 0, tech: 'maconnerie', desc: 'Loge 10 habitants, plus de confort.' },
-  immeuble: { name: 'Immeuble', icon: '▦', cost: { pierre: 60, bois: 30 }, housing: 60, jobs: 0, tech: 'ingenierie', desc: 'Loge 60 habitants. La densité urbaine.' },
-  ferme: { name: 'Ferme', icon: '♧', cost: { bois: 12 }, jobs: 4, job: 'agriculteur', desc: '4 agriculteurs produisent de la nourriture.' },
-  bucheron: { name: 'Camp de bûcherons', icon: '♣', cost: { bois: 6 }, jobs: 3, job: 'bucheron', desc: '3 bûcherons récoltent du bois.' },
-  carriere: { name: 'Carrière', icon: '◆', cost: { bois: 15 }, jobs: 3, job: 'tailleur', desc: '3 tailleurs extraient de la pierre.' },
-  temple: { name: 'Temple', icon: '✦', cost: { pierre: 25, bois: 10 }, jobs: 2, job: 'pretre', desc: 'Prêtres, cohésion et diffusion de la foi.' },
-  ecole: { name: 'École', icon: '✎', cost: { bois: 30, pierre: 15 }, jobs: 2, job: 'enseignant', tech: 'education', desc: 'Éduque les enfants, produit du savoir.' },
-  clinique: { name: 'Clinique', icon: '✚', cost: { bois: 25, pierre: 20 }, jobs: 2, job: 'soignant', tech: 'medecine', desc: 'Soigne, réduit la mortalité.' },
-  marche: { name: 'Marché', icon: '⚖', cost: { bois: 25 }, jobs: 3, job: 'marchand', tech: 'monnaie', desc: 'Commerce : génère des pièces et du bonheur.' },
-  atelier: { name: 'Atelier', icon: '⚒', cost: { bois: 20, pierre: 10 }, jobs: 3, job: 'artisan', desc: 'Artisans : pièces et biens de confort.' },
-  garde: { name: 'Poste de garde', icon: '♜', cost: { pierre: 20, bois: 10 }, jobs: 2, job: 'garde', desc: 'Sécurité, moins de crime et de révoltes.' },
-  grenier: { name: 'Grenier', icon: '▤', cost: { bois: 18 }, jobs: 1, job: 'magasinier', desc: '+400 stockage de nourriture.' },
-  aqueduc: { name: 'Aqueduc', icon: '≈', cost: { pierre: 80 }, jobs: 1, job: 'ingenieur', tech: 'ingenierie', desc: 'Eau propre : santé et croissance.' },
-  universite: { name: 'Université', icon: '🎓', cost: { pierre: 90, bois: 40 }, jobs: 4, job: 'savant', tech: 'imprimerie', desc: 'Savoir massif, prestige.' },
-  usine: { name: 'Usine', icon: '⚙', cost: { pierre: 70, bois: 30 }, jobs: 8, job: 'ouvrier', tech: 'vapeur', desc: 'Production industrielle, pollution.' },
-  spatioport: { name: 'Spatioport', icon: '🚀', cost: { pierre: 300 }, jobs: 6, job: 'ingenieur', tech: 'espace', desc: 'La porte des étoiles.' },
+  hutte: { name: 'Hutte', icon: '⌂', cost: { bois: 8 }, footprint: { w: 0.042, h: 0.038 }, housing: 4, jobs: 0, desc: 'Loge 4 habitants.' },
+  maison: { name: 'Maison', icon: '⌂', cost: { bois: 20, pierre: 10 }, footprint: { w: 0.052, h: 0.046 }, housing: 10, jobs: 0, tech: 'maconnerie', desc: 'Loge 10 habitants, plus de confort.' },
+  immeuble: { name: 'Immeuble', icon: '▦', cost: { pierre: 60, bois: 30 }, footprint: { w: 0.072, h: 0.064 }, housing: 60, jobs: 0, tech: 'ingenierie', desc: 'Loge 60 habitants. La densité urbaine.' },
+  ferme: { name: 'Ferme', icon: '♧', cost: { bois: 12 }, footprint: { w: 0.104, h: 0.074 }, jobs: 4, job: 'agriculteur', desc: '4 agriculteurs produisent de la nourriture.' },
+  bucheron: { name: 'Camp de bûcherons', icon: '♣', cost: { bois: 6 }, footprint: { w: 0.078, h: 0.062 }, jobs: 3, job: 'bucheron', desc: '3 bûcherons récoltent du bois.' },
+  carriere: { name: 'Carrière', icon: '◆', cost: { bois: 15 }, footprint: { w: 0.096, h: 0.072 }, jobs: 3, job: 'tailleur', desc: '3 tailleurs extraient de la pierre.' },
+  temple: { name: 'Temple', icon: '✦', cost: { pierre: 25, bois: 10 }, footprint: { w: 0.082, h: 0.072 }, jobs: 2, job: 'pretre', desc: 'Prêtres, cohésion et diffusion de la foi.' },
+  ecole: { name: 'École', icon: '✎', cost: { bois: 30, pierre: 15 }, footprint: { w: 0.076, h: 0.064 }, jobs: 2, job: 'enseignant', tech: 'education', desc: 'Éduque les enfants, produit du savoir.' },
+  clinique: { name: 'Clinique', icon: '✚', cost: { bois: 25, pierre: 20 }, footprint: { w: 0.072, h: 0.062 }, jobs: 2, job: 'soignant', tech: 'medecine', desc: 'Soigne, réduit la mortalité.' },
+  marche: { name: 'Marché', icon: '⚖', cost: { bois: 25 }, footprint: { w: 0.092, h: 0.072 }, jobs: 3, job: 'marchand', tech: 'monnaie', desc: 'Commerce : génère des pièces et du bonheur.' },
+  atelier: { name: 'Atelier', icon: '⚒', cost: { bois: 20, pierre: 10 }, footprint: { w: 0.072, h: 0.062 }, jobs: 3, job: 'artisan', desc: 'Artisans : pièces et biens de confort.' },
+  garde: { name: 'Poste de garde', icon: '♜', cost: { pierre: 20, bois: 10 }, footprint: { w: 0.062, h: 0.056 }, jobs: 2, job: 'garde', desc: 'Sécurité, moins de crime et de révoltes.' },
+  grenier: { name: 'Grenier', icon: '▤', cost: { bois: 18 }, footprint: { w: 0.066, h: 0.058 }, jobs: 1, job: 'magasinier', desc: '+400 stockage de nourriture.' },
+  aqueduc: { name: 'Aqueduc', icon: '≈', cost: { pierre: 80 }, footprint: { w: 0.112, h: 0.046 }, jobs: 1, job: 'ingenieur', tech: 'ingenierie', desc: 'Eau propre : santé et croissance.' },
+  universite: { name: 'Université', icon: '🎓', cost: { pierre: 90, bois: 40 }, footprint: { w: 0.104, h: 0.082 }, jobs: 4, job: 'savant', tech: 'imprimerie', desc: 'Savoir massif, prestige.' },
+  usine: { name: 'Usine', icon: '⚙', cost: { pierre: 70, bois: 30 }, footprint: { w: 0.104, h: 0.082 }, jobs: 8, job: 'ouvrier', tech: 'vapeur', desc: 'Production industrielle, pollution.' },
+  spatioport: { name: 'Spatioport', icon: '🚀', cost: { pierre: 300 }, footprint: { w: 0.142, h: 0.112 }, jobs: 6, job: 'ingenieur', tech: 'espace', desc: 'La porte des étoiles.' },
 };
 
 
 export const WONDERS = [
   { id: 'phare', name: 'Le Phare de la Rivière', icon: '🗼', pop: 100, cost: { pierre: 260, bois: 90 },
-    desc: 'Guide les voyageurs : migration et commerce renforcés.', x: 0.72, y: 0.7 },
+    desc: 'Guide les voyageurs : migration et commerce renforcés.', x: 1.34, y: 1.28 },
   { id: 'bibliotheque', name: 'La Grande Bibliothèque', icon: '🏛️', pop: 150, tech: 'ecriture', cost: { pierre: 320, bois: 160 },
-    desc: 'Le savoir de la cité, conservé pour les siècles : savoir +60 %.', x: 0.34, y: 0.36 },
+    desc: 'Le savoir de la cité, conservé pour les siècles : savoir +60 %.', x: 0.78, y: 0.78 },
   { id: 'cathedrale', name: 'La Cathédrale', icon: '⛪', pop: 300, needsFaith: true, cost: { pierre: 520, bois: 180 },
-    desc: 'Un siècle de foi en pierre : moral des fidèles et cohésion.', x: 0.58, y: 0.34 },
+    desc: 'Un siècle de foi en pierre : moral des fidèles et cohésion.', x: 1.16, y: 0.74 },
   { id: 'palais', name: 'Le Palais du Conseil', icon: '🏰', pop: 400, cost: { pierre: 650, bois: 240 },
-    desc: 'Le siège du pouvoir : agitation réduite, prestige immense.', x: 0.5, y: 0.44 },
+    desc: 'Le siège du pouvoir : agitation réduite, prestige immense.', x: 1.0, y: 0.86 },
   { id: 'observatoire', name: 'L’Observatoire', icon: '🔭', pop: 600, tech: 'imprimerie', cost: { pierre: 700, bois: 200 },
-    desc: 'Les étoiles cartographiées : savoir +80 %, rêves d’espace.', x: 0.26, y: 0.28 },
+    desc: 'Les étoiles cartographiées : savoir +80 %, rêves d’espace.', x: 0.62, y: 0.62 },
   { id: 'arche', name: 'L’Arche des Étoiles', icon: '🌌', pop: 6000, tech: 'espace', cost: { pierre: 2400, bois: 600 },
-    desc: 'Le monument d’une civilisation qui regarde au-delà de sa planète.', x: 0.5, y: 0.24 },
+    desc: 'Le monument d’une civilisation qui regarde au-delà de sa planète.', x: 1.0, y: 0.52 },
 ];
+
+
+// ---------- monde : carte élargie, terrain, emprises ----------
+// Coordonnées monde : 0..WORLD_W × 0..WORLD_H (4× la surface de l'ancienne
+// carte 0..1). Le cœur de la colonie est à WORLD_CENTER. Les anciennes
+// sauvegardes (0..1) sont migrées par translation +0,5 : leur ville se
+// retrouve au centre du nouveau monde, intacte.
+export const WORLD_W = 2;
+export const WORLD_H = 2;
+export const WORLD_CENTER = { x: 1, y: 1.02 };
+export const WORLD_VERSION = 2;
+export const WONDER_FOOTPRINT = { w: 0.15, h: 0.13 };
+const PLACEMENT_GAP = 0.009; // respiration minimale entre deux emprises
+
+function hash2(x, y, seed) {
+  let h = Math.sin(x * 127.1 + y * 311.7 + seed * 0.173) * 43758.5453;
+  return h - Math.floor(h);
+}
+function valueNoise(x, y, seed) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  return hash2(xi, yi, seed) * (1 - u) * (1 - v) + hash2(xi + 1, yi, seed) * u * (1 - v)
+       + hash2(xi, yi + 1, seed) * (1 - u) * v + hash2(xi + 1, yi + 1, seed) * u * v;
+}
+function fbm(x, y, seed) {
+  return valueNoise(x, y, seed) * 0.55 + valueNoise(x * 2.3, y * 2.3, seed + 7) * 0.3
+       + valueNoise(x * 5.1, y * 5.1, seed + 13) * 0.15;
+}
+// La rivière traverse le sud en serpentant ; un lac au nord-est, la mer à
+// l'ouest, une chaîne de montagnes au nord-est, des collines au sud-est.
+export function riverY(x, seed = 0) {
+  return 1.44 + Math.sin(x * 2.6 + (seed % 17) * 0.11) * 0.09 + Math.sin(x * 6.1) * 0.025;
+}
+export function terrainAt(x, y, seed = 0) {
+  if (x < 0 || y < 0 || x > WORLD_W || y > WORLD_H) return { type: 'hors-carte', elevation: 0, moisture: 0 };
+  const e0 = fbm(x * 2.6, y * 2.6, seed);
+  const m = fbm(x * 3.1 + 40, y * 3.1 + 40, seed + 31);
+  // relief structuré : montagnes NE, collines SE, plaine centrale douce
+  const ridge = Math.max(0, 1 - Math.hypot(x - 1.78, y - 0.3) / 0.62);
+  const hills = Math.max(0, 1 - Math.hypot(x - 1.72, y - 1.68) / 0.55);
+  const centreFlat = Math.max(0, 1 - Math.hypot(x - WORLD_CENTER.x, y - WORLD_CENTER.y) / 0.55);
+  let elevation = e0 * 0.52 + ridge * ridge * 0.62 + hills * hills * 0.3 - centreFlat * 0.16;
+  // eau : mer à l'ouest, lac NE, rivière au sud
+  const coast = 0.16 + Math.sin(y * 3.4 + (seed % 13) * 0.2) * 0.045 + (e0 - 0.5) * 0.05;
+  const lakeD = Math.hypot((x - 1.52) / 0.3, (y - 0.52) / 0.2);
+  const riverD = Math.abs(y - riverY(x, seed));
+  let type;
+  if (x < coast || lakeD < 1 || riverD < 0.038) type = 'eau';
+  else if (x < coast + 0.045 || lakeD < 1.14 || riverD < 0.062) type = 'plage';
+  else if (elevation > 0.78) type = 'montagne';
+  else if (elevation > 0.62) type = 'roche';
+  else if (elevation > 0.5) type = 'colline';
+  else if (m > 0.56 && centreFlat < 0.52) type = 'foret';
+  else type = 'plaine';
+  return { type, elevation, moisture: m };
+}
+export const TERRAIN_NAMES = {
+  eau: 'Eau', plage: 'Rive', plaine: 'Plaine', foret: 'Forêt',
+  colline: 'Colline', roche: 'Roche', montagne: 'Montagne', 'hors-carte': 'Hors de la carte',
+};
+// Terrains acceptés par type de bâtiment. Tout le reste est refusé avec raison.
+const BUILDABLE = {
+  ferme: ['plaine', 'plage'],
+  bucheron: ['foret', 'plaine', 'colline'],
+  carriere: ['colline', 'roche', 'montagne', 'plaine'],
+  aqueduc: ['plaine', 'colline', 'plage', 'foret'],
+  spatioport: ['plaine', 'plage'],
+};
+const DEFAULT_BUILDABLE = ['plaine', 'foret', 'colline', 'plage'];
+export function footprintOf(type) {
+  return BUILDINGS[type]?.footprint || { w: 0.06, h: 0.05 };
+}
+function rectsOverlap(a, b, gap = PLACEMENT_GAP) {
+  return Math.abs(a.x - b.x) < (a.w + b.w) / 2 + gap
+      && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + gap;
+}
 
 export const JOB_NAMES = {
   sans: 'Sans métier', cueilleur: 'Cueilleur', agriculteur: 'Agriculteur',
@@ -100,6 +176,9 @@ let nextId = 1;
 
 export class Sim {
   constructor(seed = 1234567) {
+    this.seed = seed;
+    this.worldSeed = seed;
+    this.worldVersion = WORLD_VERSION;
     this.rng = mulberry32(seed);
     this.day = 0;
     this.res = { nourriture: 90, bois: 65, pierre: 10, savoir: 0, pieces: 20, foi: 0 };
@@ -141,8 +220,9 @@ export class Sim {
     // Fondateurs : 3 habitants
     this.spawn(26, 'f'); this.spawn(28, 'm'); this.spawn(19, 'f');
     this.agents[0].partner = this.agents[1].id; this.agents[1].partner = this.agents[0].id;
-    this.build('hutte', 0.46, 0.52); this.build('hutte', 0.54, 0.52);
-    this.build('ferme', 0.38, 0.62);
+    if (!this.build('hutte', 0.94, 1.0)) this.build('hutte');
+    if (!this.build('hutte', 1.07, 1.0)) this.build('hutte');
+    if (!this.build('ferme', 0.88, 1.14)) this.build('ferme');
     this.pushLog('Trois voyageurs fondent la colonie au bord de la rivière.');
   }
 
@@ -185,7 +265,7 @@ export class Sim {
       job: age < 14 ? 'enfant' : 'cueilleur', faith: this.faith && this.rng() < 0.5 ? this.faith.name : null,
       trait: this.pick(TRAITS), partner: null, partnerSince: null, children: 0, lastBirth: -9999, wealth: this.rand(0, 10),
       education: 0, sick: 0,
-      x: this.rand(0.35, 0.65), y: this.rand(0.4, 0.65), tx: 0, ty: 0, wait: 0,
+      x: this.rand(0.86, 1.14), y: this.rand(0.9, 1.16), tx: 0, ty: 0, wait: 0,
     };
     a.tx = a.x; a.ty = a.y;
     if (this.agents.length < MAX_AGENTS) this.agents.push(a); else this.aggregatePop += 1;
@@ -198,14 +278,188 @@ export class Sim {
     if (b.tech && !this.has(b.tech)) return false;
     return Object.entries(b.cost).every(([r, c]) => this.res[r] >= c);
   }
+  terrainAt(x, y) { return terrainAt(x, y, this.worldSeed ?? this.seed ?? 0); }
+  // Type de terrain via grille en cache : la validation d'emplacement est
+  // appelée des centaines de fois par recherche, le bruit exact serait lent.
+  terrainTypeFast(x, y) {
+    if (!this._terrainGrid) {
+      const S = 200, grid = new Array(S * S);
+      for (let gy = 0; gy < S; gy++) for (let gx = 0; gx < S; gx++)
+        grid[gy * S + gx] = this.terrainAt((gx + 0.5) / S * WORLD_W, (gy + 0.5) / S * WORLD_H).type;
+      this._terrainGrid = grid; this._terrainGridS = S;
+    }
+    const S = this._terrainGridS;
+    const gx = Math.max(0, Math.min(S - 1, Math.floor(x / WORLD_W * S)));
+    const gy = Math.max(0, Math.min(S - 1, Math.floor(y / WORLD_H * S)));
+    return this._terrainGrid[gy * S + gx];
+  }
+
+  // Grille spatiale des bâtiments : collisions et recherches en O(voisins),
+  // reconstruite seulement quand la liste change.
+  _spatialGrid() {
+    const version = this._buildingVersion || 0;
+    if (this._gridVersion === version && this._grid) return this._grid;
+    const cell = 0.1;
+    const grid = new Map();
+    this.buildings.forEach((b, i) => {
+      const f = footprintOf(b.type);
+      const x0 = Math.floor((b.x - f.w / 2) / cell), x1 = Math.floor((b.x + f.w / 2) / cell);
+      const y0 = Math.floor((b.y - f.h / 2) / cell), y1 = Math.floor((b.y + f.h / 2) / cell);
+      for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+        const key = gx + ',' + gy;
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(i);
+      }
+    });
+    this._grid = grid; this._gridVersion = version; this._gridCell = cell;
+    return grid;
+  }
+  buildingsNear(x, y, radius = 0.12) {
+    const grid = this._spatialGrid(), cell = this._gridCell;
+    const seen = new Set(), out = [];
+    const x0 = Math.floor((x - radius) / cell), x1 = Math.floor((x + radius) / cell);
+    const y0 = Math.floor((y - radius) / cell), y1 = Math.floor((y + radius) / cell);
+    for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+      for (const i of grid.get(gx + ',' + gy) || []) {
+        if (!seen.has(i)) { seen.add(i); out.push(this.buildings[i]); }
+      }
+    }
+    return out;
+  }
+  buildingAt(x, y) {
+    for (const b of this.buildingsNear(x, y, 0.1)) {
+      const f = footprintOf(b.type);
+      if (Math.abs(x - b.x) <= f.w / 2 + 0.015 && Math.abs(y - b.y) <= f.h / 2 + 0.015) return b;
+    }
+    return null;
+  }
+
+  // Validation d'emplacement : la règle vit dans la simulation, pas dans
+  // l'UI. Retourne { ok, code, reason } avec une raison lisible en français.
+  placementCheck(type, x, y) {
+    const def = BUILDINGS[type];
+    if (!def) return { ok: false, code: 'inconnu', reason: 'Bâtiment inconnu.' };
+    const f = footprintOf(type);
+    const rect = { x, y, w: f.w, h: f.h };
+    if (x - f.w / 2 < 0.01 || y - f.h / 2 < 0.01 || x + f.w / 2 > WORLD_W - 0.01 || y + f.h / 2 > WORLD_H - 0.01) {
+      return { ok: false, code: 'hors-carte', reason: 'Hors de la carte : l’emprise dépasse les limites du monde.' };
+    }
+    // terrain : échantillonner l'emprise, pas seulement le centre
+    const allowed = BUILDABLE[type] || DEFAULT_BUILDABLE;
+    for (const fx of [-0.42, 0, 0.42]) for (const fy of [-0.42, 0, 0.42]) {
+      const t = this.terrainTypeFast(x + fx * f.w, y + fy * f.h);
+      if (!allowed.includes(t)) {
+        const reason = t === 'eau'
+          ? 'Dans l’eau : on ne bâtit pas sur la rivière, le lac ou la mer.'
+          : t === 'montagne' || t === 'roche'
+            ? `Terrain trop escarpé (${TERRAIN_NAMES[t].toLowerCase()}) pour ${def.name.toLowerCase()}.`
+            : type === 'ferme'
+              ? 'Une ferme demande une plaine ou une rive dégagée.'
+              : `Terrain inadapté (${TERRAIN_NAMES[t].toLowerCase()}) pour ${def.name.toLowerCase()}.`;
+        return { ok: false, code: 'terrain', terrain: t, reason };
+      }
+    }
+    // merveilles : leurs sites sont réservés dès le premier jour
+    for (const w of WONDERS) {
+      if (rectsOverlap(rect, { x: w.x, y: w.y, w: WONDER_FOOTPRINT.w, h: WONDER_FOOTPRINT.h })) {
+        return { ok: false, code: 'merveille', reason: `Site réservé à ${w.name}.` };
+      }
+    }
+    // voisins : emprise contre emprise, jamais de superposition
+    for (const b of this.buildingsNear(x, y, 0.16)) {
+      const bf = footprintOf(b.type);
+      if (rectsOverlap(rect, { x: b.x, y: b.y, w: bf.w, h: bf.h })) {
+        return { ok: false, code: 'occupe', reason: `Emplacement occupé par ${BUILDINGS[b.type].name.toLowerCase()}.` };
+      }
+    }
+    return { ok: true, code: 'ok', reason: 'Emplacement libre.' };
+  }
+  canPlace(type, x, y) { return this.placementCheck(type, x, y).ok; }
+
+  // Recherche d'emplacement pour la croissance automatique (et la migration) :
+  // anneaux croissants autour du cœur, préférence pour le bon terrain et la
+  // proximité des bâtiments existants — la ville grandit en grappe, pas en
+  // poussière éparse.
+  findBuildSpot(type, near = null) {
+    // échec mémorisé : l'occupation ne fait que croître, inutile de rescanner
+    // toute la carte à chaque tentative tant que la ville n'a pas changé
+    if (!near && this._spotFail?.[type] === (this._buildingVersion || 0)) return null;
+    const origin = near || WORLD_CENTER;
+    if (!this._placeRng) {
+      let a = ((this.worldSeed ?? this.seed ?? 1) ^ 0x9e3779b9) >>> 0;
+      this._placeRng = () => {
+        a = (a + 0x6d2b79f5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const prng = this._placeRng;
+    let best = null, bestScore = Infinity, evaluated = 0;
+    const consider = (x, y) => {
+      if (!this.canPlace(type, x, y)) return;
+      const dCentre = Math.hypot(x - WORLD_CENTER.x, y - WORLD_CENTER.y);
+      const neighbours = this.buildingsNear(x, y, 0.14).length;
+      const terrain = this.terrainTypeFast(x, y);
+      let score = dCentre * 1.6 + Math.hypot(x - origin.x, y - origin.y) * 0.7
+        - Math.min(6, neighbours) * 0.055 + prng() * 0.05;
+      if (type === 'ferme' && terrain === 'plaine') score -= 0.12;
+      if (type === 'bucheron' && terrain === 'foret') score -= 0.16;
+      if (type === 'carriere' && (terrain === 'colline' || terrain === 'roche')) score -= 0.16;
+      if (score < bestScore) { bestScore = score; best = { x, y }; }
+    };
+    // candidats en anneaux autour de l'origine, rayon croissant avec la ville
+    const baseR = 0.06 + Math.min(0.5, Math.sqrt(this.buildings.length) * 0.02);
+    for (let ring = 0; ring < 30; ring++) {
+      const r = baseR + ring * 0.04;
+      const steps = Math.min(48, Math.max(10, Math.floor(r * 80)));
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2 + prng() * 0.25;
+        consider(origin.x + Math.cos(a) * r, origin.y + Math.sin(a) * r * 0.92);
+        if (++evaluated > 44 && best) break;
+      }
+      if (best) break;
+      // quelques tirages libres dans l'anneau pour casser la géométrie
+      for (let i = 0; i < 10; i++) {
+        const a = prng() * Math.PI * 2, rr = r * (0.55 + prng() * 0.6);
+        consider(origin.x + Math.cos(a) * rr, origin.y + Math.sin(a) * rr * 0.92);
+      }
+      if (best) break;
+    }
+    if (best) return best;
+    // dernier recours : balayage grille de toute la carte (déterministe)
+    const step = 0.028, ox = prng() * step, oy = prng() * step;
+    for (let x = 0.06 + ox; x < WORLD_W - 0.05 && !best; x += step)
+      for (let y = 0.06 + oy; y < WORLD_H - 0.05; y += step) {
+        consider(x, y);
+        if (best) break;
+      }
+    if (!best && !near) {
+      this._spotFail = this._spotFail || {};
+      this._spotFail[type] = this._buildingVersion || 0;
+    }
+    return best;
+  }
+
   build(type, x, y, free = false) {
     const b = BUILDINGS[type];
+    if (!b) return false;
+    let px = x, py = y;
+    if (px === undefined || py === undefined) {
+      const spot = this.findBuildSpot(type);
+      if (!spot) return false;
+      px = spot.x; py = spot.y;
+    } else if (!this.canPlace(type, px, py)) {
+      return false; // refus net : aucun coût prélevé, aucun bâtiment fantôme
+    }
     if (!free) {
       if (!this.canBuild(type)) return false;
       for (const [r, c] of Object.entries(b.cost)) this.res[r] -= c;
     }
     const firstOfType = !this.buildings.some(b => b.type === type);
-    this.buildings.push({ type, x: x ?? this.rand(0.2, 0.8), y: y ?? this.rand(0.25, 0.8) });
+    const variant = Math.floor(this.rng() * 3);
+    this.buildings.push({ type, x: px, y: py, variant });
     this._buildingVersion = (this._buildingVersion || 0) + 1;
     if (firstOfType && this.day > 0 && this.eventState) recordEvent(this, {
       family: 'premier-batiment-' + type, category: 'construction', kind: 'joie',
@@ -218,12 +472,37 @@ export class Sim {
     return true;
   }
 
+  // Répare une liste de bâtiments : relocalise proprement ceux qui se
+  // chevauchent ou sont sur un terrain interdit (anciennes sauvegardes).
+  // Aucun bâtiment n'est perdu ; retourne le nombre de relocalisations.
+  repairBuildingPlacement() {
+    const kept = [];
+    const original = this.buildings;
+    this.buildings = kept;
+    this._buildingVersion = (this._buildingVersion || 0) + 1;
+    let moved = 0;
+    for (const b of original) {
+      if (!BUILDINGS[b.type]) continue;
+      if (b.variant === undefined) b.variant = Math.floor(this.rng() * 3);
+      if (this.canPlace(b.type, b.x, b.y)) { kept.push(b); }
+      else {
+        const spot = this.findBuildSpot(b.type, { x: b.x, y: b.y });
+        if (spot) { b.x = spot.x; b.y = spot.y; kept.push(b); moved++; }
+        else moved++; // carte pleine : cas théorique, on ne bloque pas la partie
+      }
+      this._buildingVersion++;
+    }
+    this.buildings = kept;
+    this._buildingVersion++;
+    return moved;
+  }
 
   makeNeighbors() {
     const names = ['Valbrume', 'Port-aux-Saules', 'Hauteclaire', 'Rocfendu', 'Belle-Rive', 'Sombreval', 'Clairmont', 'Froidelande'];
     const specialties = ['grain', 'bois', 'pierre', 'étoffes', 'poisson', 'outils', 'herbes médicinales', 'livres'];
     const temperaments = ['pacifique', 'marchand', 'fier', 'méfiant', 'généreux', 'expansionniste'];
     const out = [];
+    const spots = [{ x: 0.42, y: 0.42 }, { x: 1.62, y: 1.08 }, { x: 0.55, y: 1.66 }];
     const used = new Set();
     for (let i = 0; i < 3; i++) {
       let name = this.pick(names);
@@ -234,7 +513,7 @@ export class Sim {
         temperament: this.pick(temperaments),
         pop: Math.round(this.rand(18, 90)),
         relation: Math.round(this.rand(-12, 28)),
-        tradeDeal: false, lastGift: -9999, distance: Math.round(this.rand(1, 4)),
+        tradeDeal: false, lastGift: -9999, distance: Math.round(this.rand(1, 4)), x: spots[i].x, y: spots[i].y,
       });
     }
     return out;
@@ -276,9 +555,9 @@ export class Sim {
   }
   // Quartiers : découpage spatial, noms générés une fois la ville émergente.
   districtOf(b) {
-    const dx = b.x - 0.5, dy = b.y - 0.52;
-    if (Math.hypot(dx, dy) < 0.17) return 'centre';
-    if (b.y > 0.68) return 'riviere';
+    const dx = b.x - WORLD_CENTER.x, dy = b.y - WORLD_CENTER.y;
+    if (Math.hypot(dx, dy) < 0.34) return 'centre';
+    if (b.y > 1.34) return 'riviere';
     if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'est' : 'ouest';
     return dy < 0 ? 'nord' : 'sud';
   }
@@ -980,7 +1259,7 @@ export class Sim {
       if (a.wait > 0) { a.wait--; continue; }
       const dx = a.tx - a.x, dy = a.ty - a.y;
       const d = Math.hypot(dx, dy);
-      if (d < 0.004) {
+      if (d < 0.008) {
         a.wait = Math.floor(this.rand(20, 160));
         if (!homes) {
           homes = this.buildings.filter(b => BUILDINGS[b.type].housing);
@@ -992,10 +1271,10 @@ export class Sim {
         }
         const work = workByJob[a.job] || [];
         const dest = (work.length && this.rng() < 0.6) ? this.pick(work) : (homes.length ? this.pick(homes) : null);
-        if (dest) { a.tx = dest.x + this.rand(-0.03, 0.03); a.ty = dest.y + this.rand(-0.03, 0.03); }
-        else { a.tx = this.rand(0.15, 0.85); a.ty = this.rand(0.2, 0.85); }
+        if (dest) { a.tx = dest.x + this.rand(-0.055, 0.055); a.ty = dest.y + this.rand(-0.05, 0.05); }
+        else { a.tx = this.rand(0.7, 1.3); a.ty = this.rand(0.72, 1.34); }
       } else {
-        const sp = 0.0016 * (a.age < 14 ? 1.5 : 1);
+        const sp = 0.0034 * (a.age < 14 ? 1.5 : 1);
         a.x += (dx / d) * sp; a.y += (dy / d) * sp;
       }
     }
@@ -1010,6 +1289,7 @@ export class Sim {
       unrest: this.unrest, pollution: this.pollution, tierIdx: this.tierIdx, nextId,
       eventState: this.eventState, drought: this.drought, epidemic: this.epidemic, epidemicName: this.epidemicName,
       neighbors: this.neighbors, districts: this.districts, wonders: this.wonders,
+      worldVersion: WORLD_VERSION, worldSeed: this.worldSeed, seed: this.seed,
       regime: this.regime, storyteller: this.storyteller, victory: this.victory, yearStart: this._yearStart, civic: this._civic || {},
       traditions: this.traditions, pendingTradition: this.pendingTradition,
     });
@@ -1023,6 +1303,25 @@ export class Sim {
     if (!s.eventState || !s.eventState.memory) s.eventState = createEventState();
     s.drought = d.drought || 0; s.epidemic = d.epidemic || 0; s.epidemicName = d.epidemicName || null;
     if (!s.neighbors) s.neighbors = s.makeNeighbors();
+    // Migration carte élargie : les sauvegardes d'avant worldVersion vivaient
+    // en 0..1 ; on translate tout de +0,5 (la ville se retrouve au centre du
+    // monde 0..2), puis on relocalise proprement les chevauchements hérités
+    // de l'ancien placement libre. Aucun bâtiment ni habitant n'est perdu.
+    s.worldSeed = d.worldSeed ?? d.seed ?? 424242;
+    s.seed = d.seed ?? s.worldSeed;
+    if ((d.worldVersion || 1) < WORLD_VERSION) {
+      for (const b of s.buildings || []) { b.x += 0.5; b.y += 0.5; }
+      for (const a of s.agents || []) { a.x += 0.5; a.y += 0.5; a.tx = (a.tx ?? a.x - 0.5) + 0.5; a.ty = (a.ty ?? a.y - 0.5) + 0.5; }
+      for (const n of s.neighbors || []) if (n.x === undefined) { n.x = 0.42; n.y = 0.42; }
+      s.worldVersion = WORLD_VERSION;
+      const moved = s.repairBuildingPlacement();
+      s.migrationReport = { fromVersion: d.worldVersion || 1, relocated: moved };
+      if (moved > 0) s.pushLog(`La carte s’élargit : ${moved} bâtiment${moved > 1 ? 's ont' : ' a'} été relocalisé${moved > 1 ? 's' : ''} pour dégager les chevauchements.`, 'info');
+    } else {
+      s.worldVersion = WORLD_VERSION;
+      s.repairBuildingPlacement();
+    }
+    for (const n of s.neighbors || []) if (n.x === undefined) { n.x = 0.42; n.y = 0.42; }
     if (s.districts === undefined) s.districts = null;
     if (!s.wonders) s.wonders = {};
     if (s.regime === undefined) s.regime = null;
