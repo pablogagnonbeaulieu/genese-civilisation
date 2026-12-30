@@ -208,3 +208,27 @@ canvas.chart{width:100%;height:90px;display:block}
   .intro-card h1{font-size:32px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* --- carte élargie : mini-carte, outils zoom, placement --- */
+#minimap {
+  position: absolute; right: 12px; bottom: 44px; width: 132px; height: 132px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 10px 28px rgba(0,0,0,.5); cursor: pointer; touch-action: none;
+  background: var(--bg);
+}
+#mapTools {
+  position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px;
+}
+#mapTools button {
+  width: 42px; height: 42px; font-size: 20px; line-height: 1;
+  background: rgba(19,26,18,.88); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+#mapTools button:hover { border-color: var(--accent-deep); color: var(--accent); }
+#placing { max-width: min(92%, 560px); text-align: center; border-radius: var(--radius); line-height: 1.35; }
+@media (max-width: 760px) {
+  #minimap { width: 96px; height: 96px; right: 8px; bottom: 40px; }
+  #mapTools { right: 8px; top: 8px; }
+  #mapTools button { width: 40px; height: 40px; }
+}

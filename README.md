@@ -73,14 +73,31 @@ Compatible GitHub Pages tel quel (fichiers statiques, modules ES natifs).
 - **Guidage** : chaîne d'objectifs un par un, conseiller contextuel avec
   alertes actionnables (cause, chiffres, correctif), prévisions dans le HUD
   (tendances, jours de réserve, flux du trésor), intensité du destin réglable.
-- **Carte vivante** : terrain procédural, rivière animée, saisons (neige hivernale),
-  cycle jour/nuit, routes, bâtiments pixel-art aux fenêtres éclairées, habitants
-  qui se déplacent, fumée d'usine, zoom et panoramique, inspection au clic des
-  habitants et bâtiments, figures de la cité et grandes familles.
+- **Carte vivante et monde élargi** : monde 2×2 (4× la surface d'origine) avec
+  vrai terrain procédural déterministe — mer et côte à l'ouest, lac au
+  nord-est, rivière au sud, forêts, collines, roche et chaîne de montagnes,
+  plaine fondatrice au centre. Chaque bâtiment a une **emprise au sol** :
+  superposition impossible (validée dans la simulation, pas seulement
+  l'interface), placement refusé dans l'eau et sur terrain interdit, sites
+  de merveilles réservés, fantôme de placement vert/rouge avec la raison du
+  refus. Caméra pan/zoom bornée, boutons tactiles, **mini-carte** cliquable,
+  peuples voisins visibles sur la carte, quartiers nommés, saisons, cycle
+  jour/nuit, routes en cache, fumée, inspection au clic.
+- **Assets procéduraux détaillés** (`src/sprites.js`) : les 17 bâtiments et
+  les 6 merveilles ont chacun une silhouette propre dessinée en code
+  (toits, matériaux, fenêtres allumées, détails de métier : silo et champ
+  labouré pour la ferme, grue pour la carrière, fusée pour le spatioport…),
+  variantes et saisons (neige sur les toits, feuillages), arbres/pins/saules,
+  rochers, buissons et habitants lisibles par métier. Sprites, terrain et
+  routes sont rendus dans des **canvas hors écran en cache**, avec grille
+  spatiale et culling hors viewport.
 - **Audio procédural** WebAudio sans fichiers : construction, jalons, dilemmes,
   ambiance pentatonique clairsemée, bouton muet persistant.
 - **Sauvegarde locale** automatique, export et import JSON, pause automatique
-  quand l'onglet est caché, graphique population/moral.
+  quand l'onglet est caché, graphique population/moral. Les anciennes
+  sauvegardes (monde 0..1) sont migrées automatiquement : la ville est
+  translatée au centre du nouveau monde et les bâtiments superposés sont
+  relocalisés proprement, sans perte.
 
 ## Architecture
 
@@ -91,6 +108,7 @@ AGENTS.md       notes pour les agents qui travaillent sur le dépôt
 style.css       interface, implémentation des tokens de DESIGN.md
 src/sim.js      moteur de simulation pur, déterministe et seedable (testable sous Node)
 src/events.js   moteur d'événements procédural contextuel (mémoire du monde, dilemmes)
+src/sprites.js  assets procéduraux : bâtiments, merveilles, décor, habitants
 src/main.js     rendu canvas + interface (aucun framework)
 tests/          tests d'équilibre et playtests automatisés
 ```
@@ -101,8 +119,9 @@ Cela permet de tester l'équilibre sur des décennies en quelques secondes.
 ## Tests
 
 ```bash
-node tests/sim.test.mjs    # 25 ans, joueur-bot : croissance sans effondrement
-node tests/playtest.mjs    # 4 styles de gouvernement comparés sur 15 ans
+npm test                   # simulation + carte + playtest
+node tests/map.test.mjs    # terrain, anti-superposition (spam 100×), migration de sauvegarde
+node tests/balance.mjs 40  # équilibre : 3 graines × 4 gouvernements × 40 ans
 node tests/events.test.mjs # événements : 4 gouvernements × 50 ans, variété et pertinence
 ```
 
@@ -116,7 +135,7 @@ racontées et l'absence d'événements impossibles dans leur monde.
 ## Ressources et licences
 
 **Aucune ressource externe.** Aucune bibliothèque, aucun asset, aucun son tiers :
-le rendu, les sprites pixel-art, le terrain et le bruit procédural sont du code
+le rendu, les sprites procéduraux, le terrain et le bruit sont du code
 original de ce dépôt. Choix délibéré après évaluation des options (Kenney,
 OpenGameArt, itch.io, Three.js, etc.) : cohérence visuelle, bundle minuscule
 (~60 Ko), performance mobile et licences sans aucune contrainte.
