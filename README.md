@@ -86,7 +86,9 @@ Compatible GitHub Pages tel quel (fichiers statiques, modules ES natifs).
 
 ```
 index.html      page unique
-style.css       interface (sombre, moderne, responsive)
+DESIGN.md       système de design « Chronique vivante » (tokens + règles, format DESIGN.md)
+AGENTS.md       notes pour les agents qui travaillent sur le dépôt
+style.css       interface, implémentation des tokens de DESIGN.md
 src/sim.js      moteur de simulation pur, déterministe et seedable (testable sous Node)
 src/events.js   moteur d'événements procédural contextuel (mémoire du monde, dilemmes)
 src/main.js     rendu canvas + interface (aucun framework)
