@@ -436,6 +436,264 @@ const BUILDING_DRAW = {
     }
     line(c, 162, 132, 180, 140, '#8f959e', 6);
   },
+  parc(c, v, season) {
+    shadow(c, 92);
+    // pelouse en légère perspective, teinte selon la saison
+    const lawn = season === 'Hiver' ? '#dfe6ea' : season === 'Automne' ? '#8a9a3e' : ['#4a8a42', '#548f45', '#427f3c'][v];
+    const lawnDark = season === 'Hiver' ? '#c9d4da' : season === 'Automne' ? '#7a8a34' : '#3a7436';
+    poly(c, [[16, 194], [204, 194], [188, 128], [32, 128]], lawn);
+    poly(c, [[16, 194], [110, 194], [110, 128], [32, 128]], lawnDark);
+    // allées croisées en gravier clair
+    const gravel = season === 'Hiver' ? '#eef3f6' : '#d8c9a3';
+    poly(c, [[100, 194], [120, 194], [116, 128], [104, 128]], gravel);
+    poly(c, [[24, 168], [196, 168], [190, 156], [30, 156]], gravel);
+    ellipse(c, 110, 162, 30, 10, gravel);
+    // fontaine centrale : bassin, colonne, jets (gelée en hiver)
+    ellipse(c, 110, 164, 24, 8, '#8a8a92');
+    ellipse(c, 110, 162, 20, 6.5, season === 'Hiver' ? '#cfe4ee' : '#7fc8e8');
+    rect(c, 107, 138, 6, 24, '#9a9aa2');
+    ellipse(c, 110, 140, 11, 3.6, '#a8a8b0');
+    ellipse(c, 110, 139, 8, 2.6, season === 'Hiver' ? '#cfe4ee' : '#a8dcf2');
+    circ(c, 110, 132, 3.5, '#b8b8c0');
+    if (season !== 'Hiver') {
+      c.strokeStyle = 'rgba(191,230,247,.9)'; c.lineWidth = 2; c.lineCap = 'round';
+      for (const dx of [-16, -8, 8, 16]) {
+        c.beginPath(); c.moveTo(110, 134);
+        c.quadraticCurveTo(110 + dx * 0.7, 142, 110 + dx, 160); c.stroke();
+      }
+      circ(c, 96, 158, 2, '#e6f5fc'); circ(c, 124, 158, 2, '#e6f5fc');
+    }
+    // arbres d'alignement (positions décalées selon la variante)
+    const shift = (v - 1) * 7;
+    drawTreeShape(c, 44 + shift, 146, 1.05, 'feuillu', season);
+    drawTreeShape(c, 176 - shift, 146, 1.05, v === 1 ? 'saule' : 'feuillu', season);
+    drawTreeShape(c, 70 - shift, 134, 0.8, 'pin', season);
+    drawTreeShape(c, 152 + shift, 134, 0.8, 'feuillu', season);
+    // haies taillées + massifs de fleurs
+    for (const x of [34, 58, 146, 170]) drawBushShape(c, x, 186, 0.95, season);
+    if (season === 'Printemps' || season === 'Été') {
+      for (let i = 0; i < 14; i++) {
+        const x = 30 + ((i * 41 + v * 17) % 160), y = 176 + ((i * 13) % 14);
+        if (Math.abs(x - 110) > 34) circ(c, x, y, 2.4, ['#c95d7b', '#e9b949', '#f2efe3', '#bfea3c'][i % 4]);
+      }
+    }
+    if (season === 'Automne') for (let i = 0; i < 12; i++) {
+      circ(c, 32 + ((i * 47) % 156), 172 + ((i * 11) % 18), 2.6, i % 2 ? '#c47a2c' : '#d99a3c');
+    }
+    // bancs face à la fontaine + lampadaires
+    for (const x of [66, 138]) {
+      rect(c, x, 172, 20, 4, '#7a5230'); rect(c, x, 164, 20, 3.5, '#8a6038');
+      rect(c, x + 2, 176, 3, 8, '#4a4a52'); rect(c, x + 15, 176, 3, 8, '#4a4a52');
+      line(c, x + 2, 164, x + 2, 176, '#4a4a52', 2.5); line(c, x + 18, 164, x + 18, 176, '#4a4a52', 2.5);
+    }
+    for (const x of [88, 132]) {
+      line(c, x, 150, x, 126, '#3a3a40', 3);
+      circ(c, x, 122, 5, '#ffd166'); circ(c, x, 122, 8, 'rgba(255,209,102,.22)');
+      poly(c, [[x - 6, 120], [x, 112], [x + 6, 120]], '#3a3a40');
+    }
+    // portail d'entrée
+    for (const x of [98, 122]) { rect(c, x - 3, 178, 6, 16, '#8a8a92'); circ(c, x, 176, 4.5, '#a8a8b0'); }
+  },
+  entrepot(c, v, season) {
+    shadow(c, 84);
+    const wall = ['#b8a888', '#a89a7c', '#c2b294'][v];
+    const tin = ['#7a8a96', '#6b7d8c', '#87959f'][v];
+    // hangar : murs bas, grand toit en tôle ondulée
+    rect(c, 38, 116, 144, 62, wall);
+    for (let i = 0; i < 9; i++) line(c, 46 + i * 16, 116, 46 + i * 16, 178, 'rgba(90,75,50,.28)', 2.5);
+    poly(c, [[30, 118], [110, 76], [190, 118]], tin);
+    poly(c, [[110, 76], [190, 118], [168, 118], [110, 88]], 'rgba(0,0,0,.16)');
+    // ondulations de la tôle
+    c.strokeStyle = 'rgba(0,0,0,.20)'; c.lineWidth = 2;
+    for (let i = 1; i < 6; i++) {
+      c.beginPath(); c.moveTo(110 - i * 13.5, 76 + i * 7); c.lineTo(110 - i * 13.5 + 8, 118); c.stroke();
+      c.beginPath(); c.moveTo(110 + i * 13.5, 76 + i * 7); c.lineTo(110 + i * 13.5 - 8, 118); c.stroke();
+    }
+    line(c, 30, 118, 190, 118, '#55636e', 4);
+    if (season === 'Hiver') snowCap(c, [[76, 94], [110, 76], [144, 94], [124, 86], [110, 96], [94, 86]]);
+    // lucarnes hautes
+    for (let i = 0; i < 3; i++) win(c, 56 + i * 18, 124, 11, 11, i === v);
+    win(c, 158, 124, 11, 11, v !== 1);
+    // grande porte coulissante sur rail, marquée d'un X
+    line(c, 92, 130, 168, 130, '#4a4a52', 3.5);
+    circ(c, 104, 130, 3.5, '#6b6b72'); circ(c, 148, 130, 3.5, '#6b6b72');
+    rect(c, 96, 134, 60, 44, ['#8a6a45', '#7d5f3c', '#94744e'][v]);
+    for (let i = 0; i < 4; i++) line(c, 108 + i * 14, 134, 108 + i * 14, 178, 'rgba(0,0,0,.22)', 2.5);
+    line(c, 96, 134, 156, 178, 'rgba(60,40,20,.55)', 4);
+    line(c, 156, 134, 96, 178, 'rgba(60,40,20,.55)', 4);
+    rect(c, 120, 152, 12, 5, '#3a3a40');
+    // quai de chargement + rampe
+    rect(c, 88, 176, 84, 8, '#8f8f96');
+    poly(c, [[172, 184], [198, 184], [182, 176], [172, 176]], '#7d7d86');
+    // caisses, tonneaux, sacs en attente
+    for (const [x, y, s] of [[44, 158, 22], [52, 140, 18], [68, 164, 16]]) {
+      rect(c, x, y, s, s * 0.85, '#a87c4a');
+      line(c, x, y, x + s, y + s * 0.85, '#7a5230', 2.2);
+      line(c, x + s, y, x, y + s * 0.85, '#7a5230', 2.2);
+    }
+    ellipse(c, 186, 162, 10, 14, '#8a6038');
+    line(c, 176, 155, 196, 155, '#5a3d22', 3); line(c, 176, 169, 196, 169, '#5a3d22', 3);
+    ellipse(c, 30, 172, 11, 8, '#d9c49a'); ellipse(c, 44, 176, 9, 6.5, '#cbb488');
+    // enseigne peinte : balance des stocks
+    rect(c, 48, 96, 34, 18, '#e6dcc4');
+    c.fillStyle = '#5a4230'; c.font = '700 13px serif'; c.textAlign = 'center';
+    c.fillText('⚖', 65, 110);
+    banner(c, 188, 108, '#c9a227', '▥');
+  },
+  laboratoire(c, v, season) {
+    shadow(c, 68);
+    // bâtiment moderne : socle clair, bandeaux vitrés bleutés
+    rect(c, 56, 104, 108, 74, ['#eef1f4', '#e4e9ee', '#f2f0e8'][v]);
+    rect(c, 56, 104, 34, 74, 'rgba(58,90,138,.10)');
+    stoneBase(c, 110, SPRITE_GROUND, 112, 9);
+    // verrière en coupole (géodésique suggérée)
+    c.fillStyle = 'rgba(127,200,232,.55)';
+    c.beginPath(); c.arc(110, 106, 40, Math.PI, 0); c.fill();
+    c.strokeStyle = 'rgba(58,90,138,.75)'; c.lineWidth = 2.2;
+    c.beginPath(); c.arc(110, 106, 40, Math.PI, 0); c.stroke();
+    for (const r of [14, 27]) { c.beginPath(); c.arc(110, 106, r, Math.PI, 0); c.stroke(); }
+    for (let i = 0; i <= 4; i++) {
+      const a = Math.PI + (i / 4) * Math.PI;
+      line(c, 110, 106, 110 + Math.cos(a) * 40, 106 + Math.sin(a) * 40, 'rgba(58,90,138,.55)', 1.8);
+    }
+    circ(c, 110, 92, 9, 'rgba(191,230,247,.8)'); // reflet / plante sous verre
+    circ(c, 104, 98, 6, 'rgba(127,176,105,.75)'); circ(c, 117, 99, 5, 'rgba(127,176,105,.6)');
+    if (season === 'Hiver') snowCap(c, [[84, 78], [110, 64], [136, 78], [120, 72], [110, 80], [98, 72]]);
+    circ(c, 110, 62, 4, '#e9b949');
+    // bandeaux de vitres, allumés en damier selon la variante
+    for (let floor = 0; floor < 2; floor++) {
+      const y = 116 + floor * 26;
+      rect(c, 64, y, 92, 17, '#2c4a66');
+      for (let i = 0; i < 5; i++) {
+        const x = 67 + i * 18.5;
+        rect(c, x, y + 2, 15, 13, (floor + i + v) % 3 === 0 ? '#ffd166' : '#7fc8e8');
+        rect(c, x, y + 2, 15, 5, 'rgba(255,255,255,.35)');
+      }
+    }
+    // cheminée fine + panache de vapeur propre
+    rect(c, 152, 58, 9, 62, '#c9d2da');
+    rect(c, 150, 52, 13, 8, '#8f9aa8');
+    line(c, 152, 76, 161, 76, 'rgba(0,0,0,.16)', 2); line(c, 152, 94, 161, 94, 'rgba(0,0,0,.16)', 2);
+    for (const [x, y, r] of [[157, 42, 7], [166, 32, 9], [178, 24, 11]]) circ(c, x, y, r, 'rgba(240,246,250,.55)');
+    // entrée vitrée + auvent
+    poly(c, [[92, 156], [128, 156], [134, 164], [86, 164]], '#3a5a8a');
+    rect(c, 99, 164, 9, 14, '#7fc8e8'); rect(c, 112, 164, 9, 14, '#a8dcf2');
+    // éprouvettes géantes en enseigne + cuve latérale
+    for (const [x, col] of [[42, '#bfea3c'], [52, '#c95d7b']]) {
+      rect(c, x, 146, 7, 24, 'rgba(220,238,248,.85)');
+      rect(c, x + 1, 158, 5, 11, col);
+      circ(c, x + 3.5, 154, 1.8, col);
+    }
+    rect(c, 170, 132, 18, 46, '#b8c4ce');
+    c.fillStyle = '#9fb0bc'; c.beginPath(); c.arc(179, 132, 9, Math.PI, 0); c.fill();
+    line(c, 164, 142, 170, 142, '#8f9aa8', 5);
+    banner(c, 60, 124, '#7fc8e8', '⚗');
+  },
+  theatre(c, v, season) {
+    shadow(c, 72);
+    // façade classique : marches, colonnes, fronton
+    stoneBase(c, 110, SPRITE_GROUND, 132, 9);
+    rect(c, 58, 166, 104, 6, '#cfc4a8'); rect(c, 52, 172, 116, 6, '#bfb298');
+    rect(c, 62, 92, 96, 76, ['#e9dfc8', '#e2d4b8', '#efe6d2'][v]);
+    // rideau rouge visible entre les colonnes centrales
+    rect(c, 88, 104, 44, 64, '#7a1f2b');
+    for (let i = 0; i < 6; i++) {
+      const x = 90 + i * 7.5;
+      line(c, x, 104, x + 2, 168, i % 2 ? '#5f1620' : '#a83242', 4);
+    }
+    poly(c, [[88, 104], [110, 116], [132, 104], [132, 96], [88, 96]], '#c93a4a'); // lambrequin
+    line(c, 88, 104, 132, 104, '#e9b949', 3);
+    // colonnes
+    for (let i = 0; i < 4; i++) {
+      const x = 56 + i * 36;
+      rect(c, x, 90, 12, 78, '#f7f2df');
+      rect(c, x - 2, 84, 16, 7, '#d8cdb0'); rect(c, x - 2, 166, 16, 7, '#d8cdb0');
+      line(c, x + 6, 94, x + 6, 164, 'rgba(150,135,100,.45)', 2);
+    }
+    // fronton + masques
+    poly(c, [[44, 86], [110, 50], [176, 86]], '#d8cdb0');
+    poly(c, [[62, 82], [110, 58], [158, 82]], '#c9b98f');
+    c.font = '20px serif'; c.textAlign = 'center'; c.fillText('🎭', 110, 80);
+    if (season === 'Hiver') snowCap(c, [[84, 64], [110, 50], [136, 64], [118, 58], [110, 66], [100, 58]]);
+    // marquee lumineuse : enseigne + rangées d'ampoules
+    rect(c, 70, 120, 80, 22, '#3a2a3a');
+    c.strokeStyle = '#e9b949'; c.lineWidth = 2.5; c.strokeRect(70, 120, 80, 22);
+    c.fillStyle = '#ffd166'; c.font = '700 14px serif';
+    c.fillText(['THÉÂTRE', 'SCÈNE', 'SPECTACLE'][v], 110, 136);
+    for (let i = 0; i < 9; i++) {
+      const x = 74 + i * 9;
+      circ(c, x, 117, 2.6, i % 2 ? '#ffd166' : '#fff3c9');
+      circ(c, x, 145, 2.6, i % 2 ? '#fff3c9' : '#ffd166');
+    }
+    // affiches latérales + fenêtres de loges
+    for (const [x, col] of [[66, '#c95d7b'], [140, '#4a7fb5']]) {
+      rect(c, x, 148, 14, 20, '#f7f2df');
+      rect(c, x + 2, 150, 10, 9, col);
+      line(c, x + 2, 163, x + 12, 163, '#8a8578', 1.6); line(c, x + 2, 166, x + 10, 166, '#8a8578', 1.6);
+    }
+    win(c, 70, 98, 10, 13, v !== 0); win(c, 140, 98, 10, 13, v !== 2);
+    // tapis rouge sur les marches
+    poly(c, [[100, 168], [120, 168], [128, 190], [92, 190]], '#a83242');
+    for (const x of [84, 136]) { line(c, x, 168, x, 150, '#6b6b72', 3); circ(c, x, 146, 4.5, '#ffd166'); }
+  },
+  television(c, v, season) {
+    shadow(c, 76);
+    // studio : bloc moderne, grande baie vitrée du plateau
+    rect(c, 40, 112, 104, 66, ['#d8dee6', '#ccd6e2', '#e2e0d8'][v]);
+    rect(c, 40, 112, 104, 10, '#3a5a8a');
+    stoneBase(c, 110, SPRITE_GROUND, 150, 9);
+    if (season === 'Hiver') rect(c, 40, 106, 104, 7, 'rgba(240,246,250,.92)');
+    // baie du plateau : décor, présentateur suggéré, projecteurs
+    rect(c, 50, 128, 62, 38, '#22364e');
+    rect(c, 50, 128, 62, 38, 'rgba(127,200,232,.18)');
+    poly(c, [[50, 166], [112, 166], [102, 148], [60, 148]], '#35506e');
+    rect(c, 68, 150, 26, 7, '#e9b949'); // bureau du journal
+    circ(c, 81, 143, 5, '#f0c8a0'); rect(c, 76, 148, 10, 6, '#3a5a8a');
+    for (const x of [58, 104]) {
+      poly(c, [[x - 5, 130], [x + 5, 130], [x + 9, 146], [x - 9, 146]], 'rgba(255,243,201,.30)');
+      circ(c, x, 132, 3.5, '#fff3c9');
+    }
+    c.strokeStyle = '#8f9aa8'; c.lineWidth = 2.5; c.strokeRect(50, 128, 62, 38);
+    // enseigne EN DIRECT + nom de la chaîne selon variante
+    rect(c, 118, 126, 24, 15, '#c93a3a');
+    c.fillStyle = '#f2efe3'; c.font = '800 8.5px sans-serif'; c.textAlign = 'center';
+    c.fillText('EN DIRECT', 130, 136.5);
+    c.fillStyle = '#f2efe3'; c.font = '700 12px serif';
+    c.fillText(['GENÈSE TV', 'TV RIVIÈRE', 'CANAL CITÉ'][v], 92, 120);
+    // fenêtres des régies
+    win(c, 119, 147, 11, 13, v !== 1);
+    door(c, 130, SPRITE_GROUND, 15, 24, '#3a5a8a');
+    // tour émettrice en treillis derrière le studio
+    const tx = 172;
+    line(c, tx - 16, SPRITE_GROUND, tx, 44, '#6b727c', 4);
+    line(c, tx + 16, SPRITE_GROUND, tx, 44, '#6b727c', 4);
+    for (let i = 0; i < 6; i++) {
+      const y1 = 168 - i * 21, w1 = 15 - i * 2.4, y2 = y1 - 21, w2 = w1 - 2.4;
+      line(c, tx - w1, y1, tx + w1, y1, '#8f959e', 2.5);
+      line(c, tx - w1, y1, tx + w2, y2, '#8f959e', 2);
+      line(c, tx + w1, y1, tx - w2, y2, '#8f959e', 2);
+    }
+    line(c, tx, 44, tx, 18, '#6b727c', 3.5);
+    for (const [y, r] of [[16, 4.5], [44, 3.5], [86, 3], [128, 3]]) {
+      circ(c, tx, y, r, '#ff8a70'); circ(c, tx, y, r * 2.1, 'rgba(255,138,112,.20)');
+    }
+    // ondes émises
+    c.strokeStyle = 'rgba(127,200,232,.8)'; c.lineWidth = 2.5; c.lineCap = 'round';
+    for (const r of [12, 20, 28]) {
+      c.beginPath(); c.arc(tx, 16, r, -0.7, 0.7); c.stroke();
+      c.beginPath(); c.arc(tx, 16, r, Math.PI - 0.7, Math.PI + 0.7); c.stroke();
+    }
+    // antenne parabolique sur le toit, pointée vers le ciel
+    line(c, 62, 112, 62, 96, '#6b727c', 4);
+    c.fillStyle = '#eef1f4';
+    c.beginPath(); c.ellipse(66, 90, 17, 10, -0.6, 0, 7); c.fill();
+    c.strokeStyle = '#8f9aa8'; c.lineWidth = 2;
+    c.beginPath(); c.ellipse(66, 90, 17, 10, -0.6, 0, 7); c.stroke();
+    line(c, 66, 90, 80, 80, '#6b727c', 2.5); circ(c, 81, 79, 3, '#c93a3a');
+    // câble de la tour au studio
+    c.strokeStyle = 'rgba(58,58,64,.7)'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(tx - 8, 150); c.quadraticCurveTo(152, 162, 144, 140); c.stroke();
+  },
   spatioport(c, v, season) {
     shadow(c, 90);
     // aire de lancement

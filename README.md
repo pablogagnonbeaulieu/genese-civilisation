@@ -5,6 +5,12 @@ Simulation de civilisation **par agents** dans le navigateur. Tu fondes une colo
 nation, planète — en fixant les **taxes**, les **lois**, les **droits**, la **foi** et
 les **technologies**. Tout le reste émerge du comportement des habitants.
 
+GENÈSE est une partie **long terme, type survie** : des sessions de 5 minutes à 1 heure
+sur téléphone, un monde persistant qui grandit à son rythme, et **aucun game over** —
+on peut perdre un territoire, un trésor, des années de progrès, mais la civilisation
+se relève toujours, cicatrisée mais debout. Avant toute perte majeure, des
+**alertes graduées** préviennent (niveaux 1 à 3 : à surveiller, danger, critique).
+
 ## Jouer
 
 Aucune installation, aucun build : sers le dossier en statique et ouvre `index.html`.
@@ -16,88 +22,162 @@ python3 -m http.server 8000
 
 Compatible GitHub Pages tel quel (fichiers statiques, modules ES natifs).
 
-## Les systèmes simulés
+## L'arc de progression
 
-- **Agents individuels** (jusqu'à 1 600 simulés un par un, population agrégée au-delà) :
-  âge, santé, moral, faim, énergie, vie sociale, quête de sens, métier, trait de
-  caractère, foi, conjoint, enfants, richesse, éducation. Ils naissent, aiment,
-  travaillent, tombent malades, vieillissent et meurent.
-- **Économie émergente** : nourriture, bois, pierre, pièces, savoir, foi. Production
-  par métier, saisons, sécheresses, stockage borné et pertes, revenu privé dont
-  seul l'impôt nourrit le trésor, dépenses publiques réelles (entretien, aide
-  sociale financée ou non, coût des services gratuits), évasion fiscale aux
-  taux élevés, prix du marché selon la rareté, pollution industrielle.
-- **Lois et droits configurables**, à effets réels et immédiats : taux de taxes,
-  heures de travail, rationnement, liberté de culte, religion d'État, propriété
-  privée, école obligatoire, santé gratuite, ouverture à l'immigration, protection
-  de l'environnement. L'agitation monte avec l'oppression ; le crime et la révolte
-  sont des issues réelles (une révolte force la baisse des taxes).
-- **Religion** : fonde ta foi (nom, compassion, rigueur, prosélytisme) ou laisse un
-  prophète émerger de la foule. Conversion par contact et par les temples, apostasie
-  des sceptiques, fêtes de la foi, cohésion sociale.
-- **Métiers et services** : agriculteurs, bûcherons, tailleurs, artisans, marchands,
-  prêtres, enseignants, savants, soignants, gardes, ingénieurs, ouvriers…
-  Attribution automatique pondérée avec socle alimentaire garanti.
-- **Arbre technologique** : 15 technologies, du feu au programme spatial, chacune
-  débloquant bâtiments et effets systémiques (monnaie → taxes efficaces, imprimerie →
-  diffusion des idées et de la foi, médecine moderne → espérance de vie…).
-- **Échelle croissante** : Colonie (3) → Village (25) → Bourg (100) → Ville (400) →
-  Cité (1 500) → Nation (6 000) → Planète (25 000), avec barre de progression.
-- **Événements procéduraux contextuels** (`src/events.js`) : aucune banque
-  d'événements génériques. Chaque événement n'existe que si ses conditions
-  sont réunies dans le monde joué (un marché construit, une loi en vigueur,
-  une saison, une tension réelle), met en scène des habitants nommés de
-  cette partie (métier, âge, trait, famille, foi) et laisse une trace en
-  mémoire : réputations, rancunes entre familles, anniversaires des jalons
-  et conséquences différées qui engendrent les événements suivants.
-  Dilemmes à choix avec effets réels et différés (disette, réfugiés,
-  schisme, crime organisé, trésor, forêt…), chronique consultable par
-  année avec filtres. Mesuré sur 4 gouvernements × 50 ans : ~150-180
-  événements par partie, 100 % de textes uniques, aucune absurdité
-  contextuelle, histoires quasi disjointes d'une partie à l'autre.
-- **Groupes d'intérêt** : paysans, artisans et marchands, clergé, savants, garde,
-  libres-penseurs — membres réels, demandes explicites, satisfaction selon tes
-  lois ; le camp le plus mécontent nourrit l'agitation et envoie des délégations.
-- **Quartiers et voisins** : quartiers spatiaux nommés avec caractère dominant
-  dès 250 habitants ; trois peuples voisins vivants (tempérament, spécialité,
-  relations qui dérivent selon tes lois, dons, accords commerciaux, disputes
-  de frontière en dilemmes).
-- **Grands projets** : six merveilles (Phare, Grande Bibliothèque, Cathédrale,
-  Palais du Conseil, Observatoire, Arche des Étoiles), chantiers de plusieurs
-  années, effets permanents, monuments sur la carte.
-- **Traditions fondatrices** : à chaque échelle, choisir 1 tradition parmi 3 (grenier commun, forêt sacrée, écoles ouvertes…) aux effets permanents. Pensées lisibles sur chaque habitant inspecté. Le directeur dramatique a pitié après deux crises rapprochées.
+Chaque palier exige **population + institutions + technologies** : spammer du
+logement ne fait plus changer d'échelle. Un chantier prend des semaines ou des
+mois, les coûts croissent avec le nombre de bâtiments du même type, et le logement
+ne « loge » vraiment que si les services suivent (eau, santé, éducation, sécurité,
+commerce, espaces verts, culture, foi).
+
+| Palier | Population | Conditions (en plus de la population) | Arc visé (bot équilibré) |
+|---|---|---|---|
+| Colonie | 3 | — | départ |
+| Village | 30 | ferme + grenier achevés | an 5-10 |
+| Bourg | 160 | monnaie ; marché, atelier, temple | an 15-25 |
+| Ville | 600 | écriture, éducation, médecine ; école, clinique, garde, 2 marchés, parc | an 30-50 |
+| Cité | 2 400 | imprimerie, ingénierie ; université, aqueduc, 3 parcs, une constitution | an 70-110 |
+| Nation | 10 000 | électricité ; 3 usines, 2 universités, 3 aqueducs, 2 accords commerciaux | an 140+ |
+| Planète | 35 000 | programme spatial, spatioport, Arche des Étoiles, 3 accords, relations ≥ 40 partout | horizon de très long terme |
+
+Mesuré le 2026-12-30 (bot équilibré, graine 42) : Village an 5, Bourg an 14,
+366 habitants à 25 ans — un peu plus rapide que l'arc visé, jamais une planète en
+10 minutes. Le bot qui ne fait que spammer du logement plafonne et souffre
+(famine, moral bas) : voir `tests/progression.mjs`.
+
+**Technologies** : 15, du feu au programme spatial, avec prérequis et ères — une
+ère se mérite à son échelle (l'écriture demande le Village, l'imprimerie la Ville…).
+Les coûts montent de 45 (agriculture) à 48 000 (programme spatial), et le savoir
+est plafonné par les institutions qui le conservent (écoles, universités,
+laboratoires, Grande Bibliothèque).
+
+**Économie bornée** : nourriture, bois, pierre, pièces, savoir et foi ont des
+plafonds de stockage réels (greniers, entrepôts, marchés, temples…). L'excédent
+se perd graduellement — pourriture, vols, gaspillage — plutôt que de s'accumuler
+à l'infini. Une ancienne sauvegarde géante (26 494 habitants, 67 millions de
+savoir, nourriture à 20) se charge sans perdre un habitant ni effacer ses stocks :
+l'économie se résorbe vers les plafonds en quelques mois, la population reflue
+graduellement vers ce que la ville peut porter (test de migration dans
+`tests/sim.test.mjs`).
+
+## Placement hybride
+
+Tu es un dieu qui place ses pions, pas un urbaniste condamné au clic par clic :
+
+- **Automatique logique par défaut** : le jeu choisit l'emplacement selon le type
+  (fermes en ceinture près de la rivière, densité au centre, usines à l'écart,
+  cœur civique près des logements, avenues et anneau central). Quantités
+  ×1 / ×5 / ×10 / ×50 / ×100 débloquées par échelle ; au-delà de ×1, les bâtiments
+  deviennent un projet qui se développe dans le temps, borné par ressources,
+  chantiers simultanés et espace.
+- **Quartiers-projets** : résidentiel, agricole, centre-ville, campus, industriel,
+  port fluvial — ils grandissent bâtiment après bâtiment sur des années, pas d'un coup.
+- **Manuel précis en mode avancé** : fantôme de placement vert/rouge avec la raison
+  du refus. La validation vit dans la simulation : zéro superposition, emprise au
+  sol par bâtiment, eau et terrains interdits refusés, sites de merveilles réservés.
+- **Amélioration sur place** : hutte → maison → immeuble, sans étaler la ville.
+
+## Échelles et carte
+
+La carte actuelle fait 2×2 (4× la surface d'origine) : mer et côte à l'ouest, lac
+au nord-est, rivière au sud, forêts, collines, roche, chaîne de montagnes, plaine
+fondatrice au centre. Terrain déterministe par graine, caméra pan/zoom, mini-carte
+cliquable, quartiers nommés, peuples voisins visibles.
+
+La vision à terme (décision de Pablo, 2026-12-30) : une carte **énormément grande
+et dézoomable** — village → ville → pays → continent → planète, mode planétaire à
+**100 000 000 d'habitants**, et éventuellement plusieurs planètes. L'architecture
+visée pour y arriver sans faire exploser le coût de simulation : **cohortes
+statistiques + notables individuels**. Aujourd'hui, jusqu'à 1 200 habitants sont
+des agents individuels (âge, santé, moral, faim, métier, trait, foi, famille,
+richesse, éducation) et l'excédent est agrégé ; les implantations secondaires
+(villages satellites, ports, nouvelle capitale) et les annexions font déjà grandir
+le pays au-delà de la capitale. Le passage complet aux cohortes (production et
+consommation agrégées à grande échelle) reste à faire : à 26 494 habitants, la
+nourriture produite par les seuls agents ne suffit pas, d'où le reflux mesuré
+dans le test de migration.
+
+## Institutions et personnages d'exception
+
+- **22 bâtiments**, dont parc, entrepôt, laboratoire, théâtre et télévision :
+  chacun a une emprise, un coût croissant, une durée de chantier, un entretien
+  réel et, pour les services, une capacité en habitants desservis.
+- **Habitants d'exception** : top 50 par talent (génie, force, politique,
+  influence, art, foi, commerce, médecine), assignables à l'université, au
+  laboratoire, au théâtre, à la télévision, à un parti politique ou au conseil.
+  Ils vivent aussi leur vie autonome ; tu peux influencer leurs décisions au besoin.
+- **Prodiges et prix** : l'université et le laboratoire font éclore des génies ;
+  découvertes publiées, Prix des Étoiles tous les ~8 ans.
+- **Partis politiques** : fondés par un leader, soutien vivant selon tes lois,
+  élections tous les 5 ans. **Groupes d'intérêt** (paysans, artisans, clergé,
+  savants, garde, libres-penseurs) avec demandes explicites.
 - **Constitution** à l'échelle Ville : République, Monarchie, Théocratie ou
-  Commune libre — choix définitif aux effets systémiques. Ères affichées du
-  feu au spatial, bilan annuel et fête des récoltes dans la Chronique,
-  écran de victoire à l'unification planétaire.
-- **Guidage** : chaîne d'objectifs un par un, conseiller contextuel avec
-  alertes actionnables (cause, chiffres, correctif), prévisions dans le HUD
-  (tendances, jours de réserve, flux du trésor), intensité du destin réglable.
-- **Carte vivante et monde élargi** : monde 2×2 (4× la surface d'origine) avec
-  vrai terrain procédural déterministe — mer et côte à l'ouest, lac au
-  nord-est, rivière au sud, forêts, collines, roche et chaîne de montagnes,
-  plaine fondatrice au centre. Chaque bâtiment a une **emprise au sol** :
-  superposition impossible (validée dans la simulation, pas seulement
-  l'interface), placement refusé dans l'eau et sur terrain interdit, sites
-  de merveilles réservés, fantôme de placement vert/rouge avec la raison du
-  refus. Caméra pan/zoom bornée, boutons tactiles, **mini-carte** cliquable,
-  peuples voisins visibles sur la carte, quartiers nommés, saisons, cycle
-  jour/nuit, routes en cache, fumée, inspection au clic.
-- **Assets procéduraux détaillés** (`src/sprites.js`) : les 17 bâtiments et
-  les 6 merveilles ont chacun une silhouette propre dessinée en code
-  (toits, matériaux, fenêtres allumées, détails de métier : silo et champ
-  labouré pour la ferme, grue pour la carrière, fusée pour le spatioport…),
-  variantes et saisons (neige sur les toits, feuillages), arbres/pins/saules,
-  rochers, buissons et habitants lisibles par métier. Sprites, terrain et
-  routes sont rendus dans des **canvas hors écran en cache**, avec grille
-  spatiale et culling hors viewport.
-- **Audio procédural** WebAudio sans fichiers : construction, jalons, dilemmes,
-  ambiance pentatonique clairsemée, bouton muet persistant.
-- **Sauvegarde locale** automatique, export et import JSON, pause automatique
-  quand l'onglet est caché, graphique population/moral. Les anciennes
-  sauvegardes (monde 0..1) sont migrées automatiquement : la ville est
-  translatée au centre du nouveau monde et les bâtiments superposés sont
-  relocalisés proprement, sans perte.
+  Commune libre. **Traditions fondatrices** à chaque échelle (1 choix parmi 3).
+- **Diplomatie** : trois peuples voisins vivants (tempérament, spécialité,
+  relations qui dérivent selon tes lois), commerce, dons, **alliances** dès le
+  Bourg, **conquêtes** dès la Ville — campagnes longues, avertissements avant
+  la défaite, perte d'un territoire au pire, jamais de la partie.
+- **Six merveilles** (Phare, Grande Bibliothèque, Cathédrale, Palais du Conseil,
+  Observatoire, Arche des Étoiles), chantiers de plusieurs années, effets permanents.
+
+## Lois, foi, événements
+
+- **Lois et droits configurables**, à effets réels : taxes, heures de travail,
+  rationnement, liberté de culte, religion d'État, propriété privée, école
+  obligatoire, santé gratuite, immigration, environnement. L'agitation monte avec
+  l'oppression ; crime et révolte sont des issues réelles (une révolte force la
+  baisse des taxes).
+- **Religion** : fonde ta foi (nom, compassion, rigueur, prosélytisme) ou laisse
+  un prophète émerger. Conversion par contact et par les temples, apostasie,
+  fêtes de la foi, schismes.
+- **Événements procéduraux contextuels** (`src/events.js`) : aucune banque
+  générique qui revient. 63 familles candidates, chacune n'existe que si ses
+  conditions sont réunies dans le monde joué (un marché construit, une loi en
+  vigueur, une saison, une tension réelle), met en scène des habitants nommés de
+  cette partie et laisse une trace en mémoire : réputations, rancunes entre
+  familles, anniversaires, conséquences différées. Mesuré sur 4 gouvernements ×
+  30 ans : 151-188 événements par partie, 100 % de textes uniques, 58-81 familles,
+  6-11 dilemmes à choix, aucune absurdité contextuelle, histoires quasi disjointes
+  d'une partie à l'autre (`tests/events.test.mjs`).
+
+## Difficultés
+
+- **Paisible** : coûts ×0,85, consommation ×0,92, croissance ×1,15, destin clément —
+  pour bâtir un beau monde sans se battre contre lui.
+- **Équilibré** : la simulation telle qu'elle est pensée ; chaque échelle se mérite.
+- **Impitoyable** : coûts ×1,2, consommation ×1,12, croissance ×0,85, entretien
+  ×1,25, destin dramatique ×1,7. Bonne chance.
+
+## Décisions de design (Pablo, 2026-12-30)
+
+- Partie long terme type survie : sessions de 5 min à 1 h sur téléphone,
+  progression naturelle, monde persistant.
+- Rôle de dieu qui place ses pions, nomme les grands personnages parmi les
+  naissances et personnalités disponibles, influence leurs décisions au besoin.
+- Aucun game over : on se relève toujours, même amoché, mais plusieurs
+  avertissements gradués avant de perdre gros dans une partie de 100 h.
+- Conquêtes, alliances, diplomatie et commerce avec les voisins.
+- Personnages en mélange d'influence directe et de vie autonome.
+- Carte immense dézoomable, mode planétaire à 100 M d'habitants, plusieurs
+  planètes éventuellement.
+- Événements procéduraux personnalisés au monde joué, jamais une banque fixe.
+- Menus complets mais intuitifs, belle direction artistique « Chronique vivante »
+  (voir `DESIGN.md`), inspirée des DESIGN.md publics sans copier une marque.
+
+## Limites connues (mesurées, 2026-12-30)
+
+- **Soft-lock de fondation** : taxes 45 % + journées de 12 h + immigration 10 +
+  culte fermé dès le départ étouffent la colonie (3-6 habitants pendant 35 ans,
+  0 migrant, 0 dilemme) sans mécanisme de relèvement. Les taxes seules, en
+  revanche, sont à peine punies. Diagnostic dans `tests/events.test.mjs`.
+- **Migration d'une ville géante** : les habitants et les stocks sont intacts au
+  chargement, mais la réparation d'emplacement perd des bâtiments quand la carte
+  est pleine sous les nouvelles emprises (mesuré : 271/332 gardés, immeubles
+  255/294), aggravé par un cache terrain de mauvaise graine dans `deserialize`.
+  Les deux sont encodés comme « bug connu » dans `tests/sim.test.mjs`.
+- **Grande échelle** : production par les seuls agents individuels (≤1 200),
+  consommation de toute la population — les cohortes productives restent à faire
+  avant le mode planétaire à 100 M.
 
 ## Architecture
 
@@ -110,42 +190,37 @@ src/sim.js      moteur de simulation pur, déterministe et seedable (testable so
 src/events.js   moteur d'événements procédural contextuel (mémoire du monde, dilemmes)
 src/sprites.js  assets procéduraux : bâtiments, merveilles, décor, habitants
 src/main.js     rendu canvas + interface (aucun framework)
-tests/          tests d'équilibre et playtests automatisés
+tests/          tests d'équilibre, de carte, d'événements et playtests automatisés
 ```
 
 Le moteur est **sans DOM et sans dépendance** : `new Sim(seed)`, `sim.tick()` = 1 jour.
 Cela permet de tester l'équilibre sur des décennies en quelques secondes.
 
+**Sauvegarde locale** automatique, export et import JSON. Les anciennes
+sauvegardes (monde 0..1) sont migrées : translation au centre du nouveau monde,
+relocalisation des chevauchements (voir limites connues ci-dessus pour les
+villes géantes).
+
 ## Tests
 
 ```bash
-npm test                   # simulation + carte + playtest
-node tests/map.test.mjs    # terrain, anti-superposition (spam 100×), migration de sauvegarde
-node tests/balance.mjs 40  # équilibre : 3 graines × 4 gouvernements × 40 ans
-node tests/events.test.mjs # événements : 4 gouvernements × 50 ans, variété et pertinence
+npm test                    # simulation + carte + playtest (~20 s)
+node tests/map.test.mjs     # terrain, anti-superposition (spam 100×), migration
+node tests/events.test.mjs  # événements : 4 gouvernements × 30 ans (~30 s)
+node tests/balance.mjs 20   # équilibre : 2 graines × 4 régimes × 20 ans
+node tests/progression.mjs  # arc lent, spam puni, 10 min à ×16 ≠ planète (long)
 ```
 
-Les choix de gouvernement ont des conséquences mesurables et différenciées :
-un régime de taxes à 45 % stagne en petite colonie mécontente, un régime
-libéral grandit vite avec un trésor tendu, une théocratie soude la population
-autour de la foi, un régime équilibré prospère sans excès. Le test
-d'événements (4 gouvernements × 50 ans) mesure la variété des histoires
-racontées et l'absence d'événements impossibles dans leur monde.
+Attention aux durées : un run viable de 40 ans coûte ~15-35 s, 80 ans ~45 s et
+plus. Garder les tests courants courts ; les longs runs sont des diagnostics
+manuels, pas des barrières.
 
 ## Ressources et licences
 
 **Aucune ressource externe.** Aucune bibliothèque, aucun asset, aucun son tiers :
 le rendu, les sprites procéduraux, le terrain et le bruit sont du code
 original de ce dépôt. Choix délibéré après évaluation des options (Kenney,
-OpenGameArt, itch.io, Three.js, etc.) : cohérence visuelle, bundle minuscule
-(~60 Ko), performance mobile et licences sans aucune contrainte.
+OpenGameArt, itch.io, Three.js, etc.) : cohérence visuelle, bundle minuscule,
+performance mobile et licences sans aucune contrainte.
 
 Code sous licence MIT (voir `LICENSE`).
-
-## Pistes d'évolution
-
-- Diplomatie approfondie : alliances formelles, mariages entre peuples, guerres
-- Personnages historiques émergents (inventeurs, tyrans, saints) avec arcs de vie
-- Lois constitutionnelles verrouillées par référendum
-- Vue planète : carte du monde, provinces, climat global
-- Commerce de ressources entre voisins à prix dynamiques

@@ -23,10 +23,101 @@
   sprites), grille spatiale, culling hors viewport, mini-carte throttlée.
   Le panneau se re-rend toutes les ~900 ms : aucune animation d'entrée sur
   les cartes.
-- **Tests** : `npm test` (simulation + carte + playtest),
-  `node tests/balance.mjs 40` (équilibre multi-graines),
-  `node tests/events.test.mjs`. Tester aussi au format téléphone : c'est le
+- **Tests** : `npm test` (simulation + carte + playtest, ~20 s),
+  `node tests/events.test.mjs` (4 gouvernements × 30 ans, ~30 s),
+  `node tests/balance.mjs 20`, `node tests/progression.mjs` (long).
+  Un run viable de 40 ans coûte ~15-35 s : ne pas allonger les tests
+  courants sans mesurer. Tester aussi au format téléphone : c'est le
   format de jeu principal.
 - **Sauvegarde** : localStorage du joueur ; ne jamais casser le format sans
   migration. `worldVersion` 2 = monde 2×2 ; les sauvegardes v1 sont
   translatées et réparées (`repairBuildingPlacement`).
+
+## Règles d'équilibre à ne pas régresser (refonte 2026-12-30)
+
+Retour joueur à l'origine : an 51, Planète, 26 494 habitants, immeubles ×294,
+stocks absurdes, nourriture à 20 — « on spam les maisons, pas de challenge,
+on ne sent pas la progression ». Les règles ci-dessous sont la réponse ;
+toute modification de la sim doit les préserver ou les remplacer par mieux,
+avec mesures (`tests/progression.mjs`, `tests/balance.mjs`).
+
+- **Paliers à conditions** : Village 30, Bourg 160, Ville 600, Cité 2 400,
+  Nation 10 000, Planète 35 000 habitants **plus** institutions, technologies
+  (et constitution, merveille, accords selon le palier). La population seule
+  ne change jamais d'échelle. Arc visé : Village an 5-10, Bourg 15-25,
+  Ville 30-50, Cité 70-110, Nation 140+. 10 minutes à ×16 (≈51 ans) ne
+  doivent donner ni Nation ni Planète.
+- **Anti-spam** : coûts croissants par type (`costOf`, le 100e immeuble ne
+  coûte pas comme le premier), chantiers dans le temps (`b.construction`,
+  un bâtiment en chantier ne loge ni ne sert encore), chantiers simultanés
+  bornés (`maxSites`), quantités ×5/×10/×50/×100 débloquées par échelle et
+  développées comme des projets dans le temps, jamais instantanées.
+- **Services et logement effectif** : `services()` donne la couverture par
+  besoin (eau, santé, éducation, sécurité, commerce, vert, culture, foi) ;
+  `effectiveHousing()` dégrade le logement nominal quand les services ne
+  suivent pas. Densifier sans eau/santé/parcs doit faire mal (moral,
+  maladies, départs), pas juste afficher un chiffre.
+- **Plafonds de stockage** : nourriture, bois/pierre, trésor, savoir et foi
+  sont plafonnés par les institutions qui les conservent ; l'excédent décroît
+  graduellement chaque jour, il n'est ni accumulable à l'infini ni effacé
+  d'un coup au chargement d'une vieille sauvegarde.
+- **Technologies à prérequis et ères** : une ère se mérite à son échelle
+  (`canResearch` exige `tierIdx >= era`), coûts croissants (45 → 48 000).
+  Ne pas rouvrir l'arbre entier dès la colonie.
+- **Événements procéduraux** : chaque famille a une garde `when(sim)` —
+  sans ses conditions dans le monde joué, l'événement n'existe pas. Textes
+  uniques, habitants nommés de la partie, mémoire (réputations, rancunes,
+  anniversaires, conséquences différées). Audit anti-absurdité dans
+  `tests/events.test.mjs` : l'étendre à toute nouvelle famille.
+- **Pas de game over, alertes graduées** : on peut perdre un territoire, un
+  trésor, des années — jamais la partie. `alerts()` niveaux 1-3 avant toute
+  perte majeure ; reflux graduels (population, stocks), pas d'effondrement
+  binaire. Attention au soft-lock connu : un régime oppressif dès la
+  fondation étouffe la colonie sans mécanisme de relèvement (diagnostic
+  dans `tests/events.test.mjs`) — ne pas l'aggraver.
+- **Difficultés** : paisible / équilibré / impitoyable modulent coûts,
+  consommation, croissance, entretien et intensité du destin. Les tester
+  via `costOf` et les bots, pas au feeling.
+- **Institutions vivantes** : quartiers-projets qui se développent dans le
+  temps, implantations secondaires, top 50 des talents assignables
+  (université, laboratoire, théâtre, télévision, parti, conseil), prodiges,
+  prix, partis et élections, alliances et conquêtes bornées par des
+  avertissements. Les personnages gardent une vie autonome.
+
+## Architecture grande échelle : cohortes + notables (cible 100 M)
+
+Vision de Pablo : carte immense dézoomable village → ville → pays →
+continent → planète, mode planétaire à 100 000 000 d'habitants, plusieurs
+planètes éventuellement. L'architecture qui doit y mener, à ne pas casser
+en chemin :
+
+- **Notables individuels** : un nombre borné d'agents complets (aujourd'hui
+  `MAX_AGENTS = 1200`) — ceux qu'on inspecte, nomme, assigne, dont les
+  événements racontent la vie. Le top 50 des talents en est la vitrine.
+- **Cohortes statistiques** : le reste de la population en agrégats par
+  âge/métier/quartier/implantation, avec production, consommation, naissances
+  et mortalité calculées en flux, pas par individu. Aujourd'hui seul le
+  compteur est agrégé (`aggregatePop`) et la production vient des seuls
+  agents : c'est la limite mesurée à 26 494 habitants (famine structurelle,
+  reflux). Toute montée en échelle doit d'abord agréger les flux.
+- **Échelles emboîtées** : bâtiment → quartier → ville → implantation →
+  pays → continent → planète. Chaque niveau agrège le précédent ; le rendu
+  suit en LOD (voir `DESIGN.md`), la simulation aussi (tick agrégé loin du
+  centre, détaillé près des notables).
+- **Coût borné** : le prix d'un tick ne doit pas croître avec la population
+  totale. Grille spatiale, caches, seuils d'agrégation explicites, et des
+  tests de migration géante (`tests/sim.test.mjs`) qui mesurent le reflux
+  au lieu de le découvrir en partie.
+
+## Bugs connus encodés dans les tests
+
+Deux checks « BUG CONNU » dans `tests/sim.test.mjs` échoueront quand la sim
+sera corrigée — c'est voulu : les inverser alors en assertions strictes.
+
+- `deserialize` construit `Sim(999)` : son cache terrain (graine 999) survit
+  à l'écrasement de `worldSeed`, la validation d'emplacement d'une partie
+  chargée juge un autre monde (~40 % de points discordants, graine 42).
+- La réparation d'emplacement perd des bâtiments quand la carte est pleine
+  sous les nouvelles emprises (ville géante : 271/332 gardés). Une ville de
+  294 immeubles + institutions tient à peine, au packing optimal, sur la
+  carte 2×2 : la grande carte et les cohortes sont la vraie réponse.

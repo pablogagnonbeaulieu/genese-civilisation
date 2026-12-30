@@ -7,69 +7,125 @@
 
 import { createEventState, tickEvents, resolvePendingEvent, recordEvent, eventModifier } from './events.js';
 
-export const MAX_AGENTS = 1600;
+export const MAX_AGENTS = 1200;
 
 export const TIERS = [
   { id: 'colonie', name: 'Colonie', pop: 0, desc: 'Trois âmes, un feu, un avenir.' },
-  { id: 'village', name: 'Village', pop: 25, desc: 'Les premières rues apparaissent.' },
-  { id: 'bourg', name: 'Bourg', pop: 100, desc: 'Un marché, des métiers, des voisins.' },
-  { id: 'ville', name: 'Ville', pop: 400, desc: 'Des quartiers naissent, avec leurs caractères.' },
-  { id: 'cite', name: 'Cité', pop: 1500, desc: 'Une capitale en devenir.' },
-  { id: 'nation', name: 'Nation', pop: 6000, desc: 'Des provinces, une identité, des frontières.' },
-  { id: 'planete', name: 'Planète', pop: 25000, desc: 'Un monde uni sous ta bannière.' },
+  { id: 'village', name: 'Village', pop: 30, desc: 'Les premières rues apparaissent.',
+    req: { buildings: { ferme: 1, grenier: 1 } } },
+  { id: 'bourg', name: 'Bourg', pop: 160, desc: 'Un marché, des métiers, des voisins.',
+    req: { techs: ['monnaie'], buildings: { marche: 1, atelier: 1, temple: 1 } } },
+  { id: 'ville', name: 'Ville', pop: 600, desc: 'Des quartiers naissent, avec leurs caractères.',
+    req: { techs: ['ecriture', 'education', 'medecine'], buildings: { ecole: 1, clinique: 1, garde: 1, marche: 2, parc: 1 } } },
+  { id: 'cite', name: 'Cité', pop: 2400, desc: 'Une capitale en devenir.',
+    req: { techs: ['imprimerie', 'ingenierie'], buildings: { universite: 1, aqueduc: 1, parc: 3 }, regime: true } },
+  { id: 'nation', name: 'Nation', pop: 10000, desc: 'Des provinces, une identité, des frontières.',
+    req: { techs: ['electricite'], buildings: { usine: 3, universite: 2, aqueduc: 3 }, tradeDeals: 2 } },
+  { id: 'planete', name: 'Planète', pop: 35000, desc: 'Un monde uni sous ta bannière.',
+    req: { techs: ['espace'], buildings: { spatioport: 1 }, wonder: 'arche', tradeDeals: 3, minRelation: 40 } },
 ];
 
+// Arc de progression visé (bot équilibré) : Village an 5-10, Bourg 15-25,
+// Ville 30-50, Cité 70-110, Nation 140+, Planète horizon de très long terme.
+// Chaque palier exige population + institutions + technologies : le seul
+// logement ne fait plus changer d'échelle.
 export const TECHS = [
   { id: 'feu', name: 'Maîtrise du feu', cost: 0, era: 0, desc: 'Le point de départ de tout.' },
-  { id: 'agriculture', name: 'Agriculture', cost: 14, era: 0, desc: 'Fermes +60 % de rendement.' },
-  { id: 'poterie', name: 'Poterie', cost: 22, era: 0, desc: 'Stockage alimentaire +100 %, moins de pertes.' },
-  { id: 'ecriture', name: 'Écriture', cost: 48, era: 1, desc: 'Savoir +50 %, débloque les lois écrites.' },
-  { id: 'monnaie', name: 'Monnaie', cost: 70, era: 1, desc: 'Taxes efficaces, marché débloqué.' },
-  { id: 'maconnerie', name: 'Maçonnerie', cost: 95, era: 1, desc: 'Bâtiments en pierre, logements +50 %.' },
-  { id: 'medecine', name: 'Médecine', cost: 220, era: 2, desc: 'Clinique débloquée, mortalité réduite.' },
-  { id: 'education', name: 'Éducation publique', cost: 300, era: 2, desc: 'Écoles débloquées, savoir par habitant.' },
-  { id: 'ingenierie', name: 'Ingénierie', cost: 420, era: 2, desc: 'Aqueduc, construction +40 % plus vite.' },
-  { id: 'imprimerie', name: 'Imprimerie', cost: 600, era: 3, desc: 'Savoir ×2, diffusion des idées et de la foi.' },
-  { id: 'vapeur', name: 'Machine à vapeur', cost: 900, era: 3, desc: 'Usines débloquées, production ×2.' },
-  { id: 'electricite', name: 'Électricité', cost: 1400, era: 4, desc: 'Ville illuminée, productivité +35 %.' },
-  { id: 'medecineModerne', name: 'Médecine moderne', cost: 2000, era: 4, desc: 'Espérance de vie +15 ans, épidémies contenues.' },
-  { id: 'informatique', name: 'Informatique', cost: 3200, era: 5, desc: 'Administration automatisée, savoir ×2.' },
-  { id: 'espace', name: 'Programme spatial', cost: 6000, era: 5, desc: 'Spationautes, prestige planétaire.' },
+  { id: 'agriculture', name: 'Agriculture', cost: 45, era: 0, desc: 'Fermes +40 % de rendement.' },
+  { id: 'poterie', name: 'Poterie', cost: 85, era: 0, prereq: 'agriculture', desc: 'Stockage alimentaire +50 %, moins de pertes.' },
+  { id: 'ecriture', name: 'Écriture', cost: 230, era: 1, prereq: 'poterie', desc: 'Savoir +30 %, débloque les lois écrites.' },
+  { id: 'monnaie', name: 'Monnaie', cost: 330, era: 1, prereq: 'ecriture', desc: 'Taxes efficaces, marché débloqué.' },
+  { id: 'maconnerie', name: 'Maçonnerie', cost: 460, era: 1, prereq: 'ecriture', desc: 'Maisons en pierre, amélioration des huttes.' },
+  { id: 'medecine', name: 'Médecine', cost: 1050, era: 2, prereq: 'ecriture', desc: 'Clinique débloquée, mortalité réduite.' },
+  { id: 'education', name: 'Éducation publique', cost: 1300, era: 2, prereq: 'ecriture', desc: 'Écoles débloquées, savoir par habitant.' },
+  { id: 'ingenierie', name: 'Ingénierie', cost: 1850, era: 2, prereq: 'maconnerie', desc: 'Aqueduc et immeubles, chantiers plus rapides.' },
+  { id: 'imprimerie', name: 'Imprimerie', cost: 3400, era: 3, prereq: 'education', desc: 'Savoir ×1,6, diffusion des idées et de la foi.' },
+  { id: 'vapeur', name: 'Machine à vapeur', cost: 5600, era: 3, prereq: 'ingenierie', desc: 'Usines débloquées, production renforcée.' },
+  { id: 'electricite', name: 'Électricité', cost: 7800, era: 4, prereq: 'vapeur', desc: 'Ville illuminée, productivité +25 %.' },
+  { id: 'medecineModerne', name: 'Médecine moderne', cost: 10500, era: 4, prereq: 'medecine', desc: 'Espérance de vie +15 ans, épidémies contenues.' },
+  { id: 'informatique', name: 'Informatique', cost: 19000, era: 5, prereq: 'electricite', desc: 'Administration automatisée, savoir ×1,8.' },
+  { id: 'espace', name: 'Programme spatial', cost: 48000, era: 5, prereq: 'informatique', desc: 'Spationautes, prestige planétaire.' },
 ];
+export const ERA_TIER = ['Colonie', 'Village', 'Bourg', 'Ville', 'Cité', 'Nation'];
 
-export const BUILDINGS = {
-  hutte: { name: 'Hutte', icon: '⌂', cost: { bois: 8 }, footprint: { w: 0.042, h: 0.038 }, housing: 4, jobs: 0, desc: 'Loge 4 habitants.' },
-  maison: { name: 'Maison', icon: '⌂', cost: { bois: 20, pierre: 10 }, footprint: { w: 0.052, h: 0.046 }, housing: 10, jobs: 0, tech: 'maconnerie', desc: 'Loge 10 habitants, plus de confort.' },
-  immeuble: { name: 'Immeuble', icon: '▦', cost: { pierre: 60, bois: 30 }, footprint: { w: 0.072, h: 0.064 }, housing: 60, jobs: 0, tech: 'ingenierie', desc: 'Loge 60 habitants. La densité urbaine.' },
-  ferme: { name: 'Ferme', icon: '♧', cost: { bois: 12 }, footprint: { w: 0.104, h: 0.074 }, jobs: 4, job: 'agriculteur', desc: '4 agriculteurs produisent de la nourriture.' },
-  bucheron: { name: 'Camp de bûcherons', icon: '♣', cost: { bois: 6 }, footprint: { w: 0.078, h: 0.062 }, jobs: 3, job: 'bucheron', desc: '3 bûcherons récoltent du bois.' },
-  carriere: { name: 'Carrière', icon: '◆', cost: { bois: 15 }, footprint: { w: 0.096, h: 0.072 }, jobs: 3, job: 'tailleur', desc: '3 tailleurs extraient de la pierre.' },
-  temple: { name: 'Temple', icon: '✦', cost: { pierre: 25, bois: 10 }, footprint: { w: 0.082, h: 0.072 }, jobs: 2, job: 'pretre', desc: 'Prêtres, cohésion et diffusion de la foi.' },
-  ecole: { name: 'École', icon: '✎', cost: { bois: 30, pierre: 15 }, footprint: { w: 0.076, h: 0.064 }, jobs: 2, job: 'enseignant', tech: 'education', desc: 'Éduque les enfants, produit du savoir.' },
-  clinique: { name: 'Clinique', icon: '✚', cost: { bois: 25, pierre: 20 }, footprint: { w: 0.072, h: 0.062 }, jobs: 2, job: 'soignant', tech: 'medecine', desc: 'Soigne, réduit la mortalité.' },
-  marche: { name: 'Marché', icon: '⚖', cost: { bois: 25 }, footprint: { w: 0.092, h: 0.072 }, jobs: 3, job: 'marchand', tech: 'monnaie', desc: 'Commerce : génère des pièces et du bonheur.' },
-  atelier: { name: 'Atelier', icon: '⚒', cost: { bois: 20, pierre: 10 }, footprint: { w: 0.072, h: 0.062 }, jobs: 3, job: 'artisan', desc: 'Artisans : pièces et biens de confort.' },
-  garde: { name: 'Poste de garde', icon: '♜', cost: { pierre: 20, bois: 10 }, footprint: { w: 0.062, h: 0.056 }, jobs: 2, job: 'garde', desc: 'Sécurité, moins de crime et de révoltes.' },
-  grenier: { name: 'Grenier', icon: '▤', cost: { bois: 18 }, footprint: { w: 0.066, h: 0.058 }, jobs: 1, job: 'magasinier', desc: '+400 stockage de nourriture.' },
-  aqueduc: { name: 'Aqueduc', icon: '≈', cost: { pierre: 80 }, footprint: { w: 0.112, h: 0.046 }, jobs: 1, job: 'ingenieur', tech: 'ingenierie', desc: 'Eau propre : santé et croissance.' },
-  universite: { name: 'Université', icon: '🎓', cost: { pierre: 90, bois: 40 }, footprint: { w: 0.104, h: 0.082 }, jobs: 4, job: 'savant', tech: 'imprimerie', desc: 'Savoir massif, prestige.' },
-  usine: { name: 'Usine', icon: '⚙', cost: { pierre: 70, bois: 30 }, footprint: { w: 0.104, h: 0.082 }, jobs: 8, job: 'ouvrier', tech: 'vapeur', desc: 'Production industrielle, pollution.' },
-  spatioport: { name: 'Spatioport', icon: '🚀', cost: { pierre: 300 }, footprint: { w: 0.142, h: 0.112 }, jobs: 6, job: 'ingenieur', tech: 'espace', desc: 'La porte des étoiles.' },
+export const DIFFICULTIES = {
+  paisible: { name: 'Paisible', cost: 0.85, consume: 0.92, growth: 1.15, upkeep: 0.8, storyteller: 0.55,
+    desc: 'Coûts doux, destins cléments : pour bâtir un beau monde sans se battre contre lui.' },
+  equilibre: { name: 'Équilibré', cost: 1, consume: 1, growth: 1, upkeep: 1, storyteller: 1,
+    desc: 'La simulation telle qu’elle est pensée : chaque échelle se mérite.' },
+  impitoyable: { name: 'Impitoyable', cost: 1.2, consume: 1.12, growth: 0.85, upkeep: 1.25, storyteller: 1.7,
+    desc: 'Chantiers chers, bouches affamées, destin dramatique. Bonne chance.' },
 };
+
+// upkeep = pièces/jour d'entretien ; days = durée de chantier ;
+// service/serviceCap = habitants desservis par bâtiment achevé.
+export const BUILDINGS = {
+  hutte: { name: 'Hutte', icon: '⌂', cost: { bois: 10 }, footprint: { w: 0.042, h: 0.038 }, housing: 4, jobs: 0, days: 24, upkeep: 0.002, desc: 'Loge 4 habitants. Améliorable en maison.' },
+  maison: { name: 'Maison', icon: '⌂', cost: { bois: 28, pierre: 16 }, footprint: { w: 0.052, h: 0.046 }, housing: 8, jobs: 0, days: 70, upkeep: 0.012, tech: 'maconnerie', desc: 'Loge 8 habitants, plus de confort. Améliorable en immeuble.' },
+  immeuble: { name: 'Immeuble', icon: '▦', cost: { pierre: 130, bois: 60 }, footprint: { w: 0.072, h: 0.064 }, housing: 36, jobs: 0, days: 210, upkeep: 0.09, tech: 'ingenierie', desc: 'Loge 36 habitants. Densité : exige eau, santé et parcs.' },
+  ferme: { name: 'Ferme', icon: '♧', cost: { bois: 16 }, footprint: { w: 0.104, h: 0.074 }, jobs: 4, job: 'agriculteur', days: 45, upkeep: 0.01, desc: '5 agriculteurs nourrissent la cité. Mieux en plaine, près de la rivière.' },
+  bucheron: { name: 'Camp de bûcherons', icon: '♣', cost: { bois: 8 }, footprint: { w: 0.078, h: 0.062 }, jobs: 3, job: 'bucheron', days: 30, upkeep: 0.006, desc: '3 bûcherons récoltent du bois. La forêt s’épuise si on abuse.' },
+  carriere: { name: 'Carrière', icon: '◆', cost: { bois: 20 }, footprint: { w: 0.096, h: 0.072 }, jobs: 4, job: 'tailleur', days: 60, upkeep: 0.014, desc: '4 tailleurs extraient de la pierre, loin des habitations si possible.' },
+  temple: { name: 'Temple', icon: '✦', cost: { pierre: 35, bois: 16 }, footprint: { w: 0.082, h: 0.072 }, jobs: 3, job: 'pretre', days: 110, upkeep: 0.05, service: 'foi', serviceCap: 470, desc: 'Prêtres, cohésion et diffusion de la foi (650 fidèles).' },
+  ecole: { name: 'École', icon: '✎', cost: { bois: 40, pierre: 22 }, footprint: { w: 0.076, h: 0.064 }, jobs: 3, job: 'enseignant', days: 90, upkeep: 0.07, tech: 'education', service: 'education', serviceCap: 175, desc: 'Éduque 240 enfants, produit du savoir.' },
+  clinique: { name: 'Clinique', icon: '✚', cost: { bois: 34, pierre: 28 }, footprint: { w: 0.072, h: 0.062 }, jobs: 3, job: 'soignant', days: 90, upkeep: 0.085, tech: 'medecine', service: 'sante', serviceCap: 225, desc: 'Soigne 300 habitants, réduit la mortalité.' },
+  marche: { name: 'Marché', icon: '⚖', cost: { bois: 34 }, footprint: { w: 0.092, h: 0.072 }, jobs: 3, job: 'marchand', days: 70, upkeep: 0.035, tech: 'monnaie', service: 'commerce', serviceCap: 560, desc: 'Commerce pour 750 habitants : pièces et bonheur.' },
+  atelier: { name: 'Atelier', icon: '⚒', cost: { bois: 26, pierre: 14 }, footprint: { w: 0.072, h: 0.062 }, jobs: 3, job: 'artisan', days: 60, upkeep: 0.025, desc: 'Artisans : pièces et biens de confort.' },
+  garde: { name: 'Poste de garde', icon: '♜', cost: { pierre: 28, bois: 14 }, footprint: { w: 0.062, h: 0.056 }, jobs: 3, job: 'garde', days: 70, upkeep: 0.07, service: 'securite', serviceCap: 330, desc: 'Sécurité pour 450 habitants, moins de crime.' },
+  grenier: { name: 'Grenier', icon: '▤', cost: { bois: 24 }, footprint: { w: 0.066, h: 0.058 }, jobs: 1, job: 'magasinier', days: 45, upkeep: 0.014, desc: '+1 000 stockage de nourriture, +250 bois/pierre.' },
+  entrepot: { name: 'Entrepôt', icon: '▥', cost: { bois: 38, pierre: 20 }, footprint: { w: 0.084, h: 0.068 }, jobs: 2, job: 'magasinier', days: 80, upkeep: 0.03, tech: 'monnaie', desc: '+900 stockage bois/pierre, trésor mieux gardé.' },
+  parc: { name: 'Parc', icon: '🌳', cost: { bois: 12 }, footprint: { w: 0.088, h: 0.076 }, jobs: 2, job: 'jardinier', days: 40, upkeep: 0.02, service: 'vert', serviceCap: 420, desc: 'Espace vert pour 550 habitants : air, moral, beauté.' },
+  aqueduc: { name: 'Aqueduc', icon: '≈', cost: { pierre: 120 }, footprint: { w: 0.112, h: 0.046 }, jobs: 2, job: 'ingenieur', days: 170, upkeep: 0.14, tech: 'ingenierie', service: 'eau', serviceCap: 1150, desc: 'Eau propre pour 1 500 habitants : santé et croissance.' },
+  universite: { name: 'Université', icon: '🎓', cost: { pierre: 140, bois: 60 }, footprint: { w: 0.104, h: 0.082 }, jobs: 5, job: 'savant', days: 200, upkeep: 0.24, tech: 'imprimerie', service: 'culture', serviceCap: 920, desc: 'Savoir massif, prestige, culture pour 1 200 habitants.' },
+  usine: { name: 'Usine', icon: '⚙', cost: { pierre: 110, bois: 45 }, footprint: { w: 0.104, h: 0.082 }, jobs: 8, job: 'ouvrier', days: 180, upkeep: 0.2, tech: 'vapeur', desc: 'Production industrielle, pollution. À l’écart des logements.' },
+  laboratoire: { name: 'Laboratoire', icon: '⚗', cost: { pierre: 90, bois: 45 }, footprint: { w: 0.092, h: 0.074 }, jobs: 5, job: 'chercheur', days: 170, upkeep: 0.22, tech: 'imprimerie', service: 'culture', serviceCap: 700, desc: 'Chercheurs et prodiges : découvertes, prix, prestige.' },
+  theatre: { name: 'Théâtre', icon: '🎭', cost: { pierre: 70, bois: 55 }, footprint: { w: 0.096, h: 0.078 }, jobs: 5, job: 'artiste', days: 150, upkeep: 0.16, tech: 'imprimerie', service: 'culture', serviceCap: 1000, desc: 'Scène vivante : moral, culture, artistes d’exception.' },
+  television: { name: 'Télévision', icon: '📺', cost: { pierre: 110, bois: 40 }, footprint: { w: 0.088, h: 0.076 }, jobs: 6, job: 'journaliste', days: 160, upkeep: 0.3, tech: 'electricite', service: 'culture', serviceCap: 2600, desc: 'Médias de masse : influence, opinion publique, scandales.' },
+  spatioport: { name: 'Spatioport', icon: '🚀', cost: { pierre: 600, bois: 200 }, footprint: { w: 0.142, h: 0.112 }, jobs: 8, job: 'ingenieur', days: 420, upkeep: 1.4, tech: 'espace', desc: 'La porte des étoiles.' },
+};
+export const UPGRADES = { hutte: 'maison', maison: 'immeuble' };
+
+// Quartiers-projets : ils se développent organiquement sur des années,
+// bâtiment après bâtiment, au lieu d'apparaître d'un coup.
+export const DISTRICT_PROJECTS = {
+  residentiel: { name: 'Quartier résidentiel', icon: '🏘️', tier: 1, desc: 'Maisons, parc et école autour d’une place.',
+    plan: ['maison','maison','parc','maison','maison','ecole','maison','maison','marche','maison'] },
+  agricole: { name: 'Zone agricole', icon: '🌾', tier: 1, desc: 'Fermes en ceinture, grenier au centre.',
+    plan: ['ferme','ferme','grenier','ferme','ferme','ferme','parc'] },
+  centreville: { name: 'Centre-ville', icon: '🏙️', tier: 3, desc: 'Immeubles, marché, théâtre et parc : la densité belle.',
+    plan: ['immeuble','marche','immeuble','parc','immeuble','theatre','immeuble','clinique','immeuble'] },
+  campus: { name: 'Campus', icon: '🎓', tier: 3, desc: 'Université, laboratoire, parc et logements étudiants.',
+    plan: ['universite','laboratoire','parc','maison','ecole','maison','laboratoire'] },
+  industrielle: { name: 'Zone industrielle', icon: '🏭', tier: 4, desc: 'Usines et entrepôts à l’écart, gare de triage imaginaire incluse.',
+    plan: ['usine','entrepot','usine','carriere','entrepot','usine'] },
+  port: { name: 'Port fluvial', icon: '⚓', tier: 2, desc: 'Marché, entrepôts et maisons le long de la rivière.',
+    plan: ['marche','entrepot','maison','entrepot','maison','parc','marche'] },
+};
+// Quantités de construction automatique débloquées par échelle.
+export const QUANTITY_UNLOCK = { 1: 0, 5: 1, 10: 2, 50: 3, 100: 4 };
+// Implantations secondaires : le pays se construit au-delà de la capitale.
+export const SETTLEMENT_TYPES = {
+  village: { name: 'Village satellite', icon: '🏡', tier: 2, cost: { bois: 260, pierre: 120, pieces: 180 }, desc: 'Un deuxième foyer : nourriture et taxes pour la capitale.' },
+  port: { name: 'Port', icon: '⚓', tier: 3, cost: { bois: 420, pierre: 300, pieces: 420 }, desc: 'Commerce fluvial et maritime, relations renforcées.' },
+  capitale: { name: 'Nouvelle capitale', icon: '👑', tier: 4, cost: { bois: 900, pierre: 1200, pieces: 1600 }, desc: 'Un second cœur politique pour la nation.' },
+};
+export const TALENTS = ['genie', 'force', 'politique', 'influence', 'art', 'foi', 'commerce', 'medecine'];
+export const TALENT_NAMES = { genie: 'Génie', force: 'Force', politique: 'Politique', influence: 'Influence',
+  art: 'Art', foi: 'Foi', commerce: 'Commerce', medecine: 'Médecine' };
 
 
 export const WONDERS = [
-  { id: 'phare', name: 'Le Phare de la Rivière', icon: '🗼', pop: 100, cost: { pierre: 260, bois: 90 },
+  { id: 'phare', name: 'Le Phare de la Rivière', icon: '🗼', pop: 150, cost: { pierre: 320, bois: 120 },
     desc: 'Guide les voyageurs : migration et commerce renforcés.', x: 1.34, y: 1.28 },
-  { id: 'bibliotheque', name: 'La Grande Bibliothèque', icon: '🏛️', pop: 150, tech: 'ecriture', cost: { pierre: 320, bois: 160 },
-    desc: 'Le savoir de la cité, conservé pour les siècles : savoir +60 %.', x: 0.78, y: 0.78 },
-  { id: 'cathedrale', name: 'La Cathédrale', icon: '⛪', pop: 300, needsFaith: true, cost: { pierre: 520, bois: 180 },
+  { id: 'bibliotheque', name: 'La Grande Bibliothèque', icon: '🏛️', pop: 350, tech: 'ecriture', cost: { pierre: 420, bois: 220 },
+    desc: 'Le savoir de la cité, conservé pour les siècles : savoir +40 %.', x: 0.78, y: 0.78 },
+  { id: 'cathedrale', name: 'La Cathédrale', icon: '⛪', pop: 800, needsFaith: true, cost: { pierre: 750, bois: 260 },
     desc: 'Un siècle de foi en pierre : moral des fidèles et cohésion.', x: 1.16, y: 0.74 },
-  { id: 'palais', name: 'Le Palais du Conseil', icon: '🏰', pop: 400, cost: { pierre: 650, bois: 240 },
+  { id: 'palais', name: 'Le Palais du Conseil', icon: '🏰', pop: 1000, cost: { pierre: 900, bois: 340 },
     desc: 'Le siège du pouvoir : agitation réduite, prestige immense.', x: 1.0, y: 0.86 },
-  { id: 'observatoire', name: 'L’Observatoire', icon: '🔭', pop: 600, tech: 'imprimerie', cost: { pierre: 700, bois: 200 },
-    desc: 'Les étoiles cartographiées : savoir +80 %, rêves d’espace.', x: 0.62, y: 0.62 },
-  { id: 'arche', name: 'L’Arche des Étoiles', icon: '🌌', pop: 6000, tech: 'espace', cost: { pierre: 2400, bois: 600 },
+  { id: 'observatoire', name: 'L’Observatoire', icon: '🔭', pop: 2200, tech: 'imprimerie', cost: { pierre: 1000, bois: 300 },
+    desc: 'Les étoiles cartographiées : savoir +50 %, rêves d’espace.', x: 0.62, y: 0.62 },
+  { id: 'arche', name: 'L’Arche des Étoiles', icon: '🌌', pop: 8000, tech: 'espace', cost: { pierre: 3600, bois: 900 },
     desc: 'Le monument d’une civilisation qui regarde au-delà de sa planète.', x: 1.0, y: 0.52 },
 ];
 
@@ -84,7 +140,7 @@ export const WORLD_H = 2;
 export const WORLD_CENTER = { x: 1, y: 1.02 };
 export const WORLD_VERSION = 2;
 export const WONDER_FOOTPRINT = { w: 0.15, h: 0.13 };
-const PLACEMENT_GAP = 0.009; // respiration minimale entre deux emprises
+const PLACEMENT_GAP = 0.012; // respiration minimale entre deux emprises
 
 function hash2(x, y, seed) {
   let h = Math.sin(x * 127.1 + y * 311.7 + seed * 0.173) * 43758.5453;
@@ -154,7 +210,8 @@ export const JOB_NAMES = {
   bucheron: 'Bûcheron', tailleur: 'Tailleur de pierre', pretre: 'Prêtre',
   enseignant: 'Enseignant', soignant: 'Soignant', marchand: 'Marchand',
   artisan: 'Artisan', garde: 'Garde', magasinier: 'Magasinier',
-  ingenieur: 'Ingénieur', savant: 'Savant', ouvrier: 'Ouvrier', enfant: 'Enfant', retraite: 'Retraité',
+  ingenieur: 'Ingénieur', savant: 'Savant', ouvrier: 'Ouvrier', jardinier: 'Jardinier',
+  chercheur: 'Chercheur', artiste: 'Artiste', journaliste: 'Journaliste', enfant: 'Enfant', retraite: 'Retraité',
 };
 
 const FIRST_F = ['Aïcha', 'Léa', 'Maya', 'Noor', 'Inès', 'Sofia', 'Ambre', 'Zélie', 'Mila', 'Eva', 'Lina', 'Romy', 'Alba', 'Nina', 'Iris', 'Célia', 'Maëlle', 'Anaïs', 'Louna', 'Élise'];
@@ -186,6 +243,14 @@ export class Sim {
     this.buildings = []; // {type,x,y}
     this.techs = new Set(['feu']);
     this.research = null; // tech id en cours
+    this.researchProgress = 0;
+    this.difficulty = 'equilibre';
+    this.forest = 1; // santé de la forêt 0..1 (surexploitation)
+    this.inequality = 0; this.foodRatio = 1; this._tradeCooldown = {};
+    this.projects = []; // quartiers et constructions groupées en développement
+    this.settlements = []; // implantations secondaires (échelle pays)
+    this.parties = []; this.prodigies = []; this.awards = []; this.wars = [];
+    this._lastAwardYear = 0; this._lastElectionYear = 0;
     this.laws = {
       taxes: 10, // %
       heuresTravail: 8,
@@ -213,16 +278,16 @@ export class Sim {
     this.wonders = {}; // id -> {progress 0..1, built, day}
     this.regime = null; // constitution choisie à l'échelle Ville
     this.traditions = []; this.pendingTradition = null;
-    this.storyteller = 1; // intensité des événements : 0.55 calme, 1 équilibré, 1.7 dramatique
+    this.storyteller = 1; // intensité des événements, liée à la difficulté
     this.victory = false;
     this._yearStart = null;
     this.districts = null; // noms générés quand la ville émerge
     // Fondateurs : 3 habitants
     this.spawn(26, 'f'); this.spawn(28, 'm'); this.spawn(19, 'f');
     this.agents[0].partner = this.agents[1].id; this.agents[1].partner = this.agents[0].id;
-    if (!this.build('hutte', 0.94, 1.0)) this.build('hutte');
-    if (!this.build('hutte', 1.07, 1.0)) this.build('hutte');
-    if (!this.build('ferme', 0.88, 1.14)) this.build('ferme');
+    if (!this.build('hutte', 0.94, 1.0, true)) this.build('hutte', undefined, undefined, true);
+    if (!this.build('hutte', 1.07, 1.0, true)) this.build('hutte', undefined, undefined, true);
+    if (!this.build('ferme', 0.88, 1.14, true)) this.build('ferme', undefined, undefined, true);
     this.pushLog('Trois voyageurs fondent la colonie au bord de la rivière.');
   }
 
@@ -242,9 +307,10 @@ export class Sim {
     const key = this.buildings.length + ':' + (this._buildingVersion || 0);
     if (this._countsKey !== key) {
       this._countsKey = key;
-      this._counts = {};
-      this._housingCache = 0;
+      this._counts = {}; this._allCounts = {}; this._housingCache = 0; this._sitesCache = 0;
       for (const b of this.buildings) {
+        this._allCounts[b.type] = (this._allCounts[b.type] || 0) + 1;
+        if (b.construction > 0 && !b.upgradingTo) { this._sitesCache++; continue; }
         this._counts[b.type] = (this._counts[b.type] || 0) + 1;
         this._housingCache += BUILDINGS[b.type].housing || 0;
       }
@@ -252,8 +318,71 @@ export class Sim {
     return this._counts;
   }
   countB(type) { return this.buildingCounts()[type] || 0; }
+  totalB(type) { this.buildingCounts(); return this._allCounts[type] || 0; }
+  activeSites() { this.buildingCounts(); return this._sitesCache + this.buildings.filter(b => b.upgradingTo).length; }
+  maxSites() { return Math.max(2, Math.min(6, 2 + Math.floor(this.pop / 230))); }
   housing() { this.buildingCounts(); return this._housingCache; }
-  foodCap() { return (1150 + this.countB('grenier') * 1600) * (this.has('poterie') ? 1.8 : 1); }
+  diff() { return DIFFICULTIES[this.difficulty] || DIFFICULTIES.equilibre; }
+  setDifficulty(id) {
+    if (!DIFFICULTIES[id]) return false;
+    this.difficulty = id; this.storyteller = DIFFICULTIES[id].storyteller;
+    return true;
+  }
+  // Coût réel : croissant avec le nombre de bâtiments du même type (le
+  // 100e immeuble ne coûte pas comme le premier) et selon la difficulté.
+  costOf(type) {
+    const def = BUILDINGS[type]; if (!def) return {};
+    const n = this.totalB(type);
+    const rate = def.housing ? 0.09 : type === 'ferme' || type === 'parc' ? 0.04 : 0.055;
+    const mult = Math.min(10, 1 + n * rate) * this.diff().cost;
+    const out = {};
+    for (const [r, c] of Object.entries(def.cost)) out[r] = Math.ceil(c * mult);
+    return out;
+  }
+  upgradeCostOf(building) {
+    const target = UPGRADES[building?.type]; if (!target) return null;
+    const out = {};
+    for (const [r, c] of Object.entries(this.costOf(target))) out[r] = Math.ceil(c * 0.72);
+    return out;
+  }
+  foodCap() { return (480 + this.countB('grenier') * 680) * (this.has('poterie') ? 1.5 : 1); }
+  stockCap() { return 520 + this.countB('entrepot') * 620 + this.countB('grenier') * 170 + this.pop * 0.5; }
+  treasuryCap() { return 950 * Math.pow(this.tierIdx + 1, 1.55) + this.countB('marche') * 420 + this.countB('entrepot') * 520; }
+  savoirCap() { return 280 + this.countB('ecole') * 180 + this.countB('universite') * 900 + this.countB('laboratoire') * 700 + (this.hasWonder('bibliotheque') ? 1200 : 0); }
+  // Couverture des services : 0..1 par besoin. La densité sans services
+  // ne loge pas vraiment : elle entasse.
+  services() {
+    const pop = Math.max(1, this.pop);
+    const cap = (type) => this.countB(type) * (BUILDINGS[type].serviceCap || 0);
+    const deficitFactor = this._deficit && pop >= 100 ? 0.72 : 1;
+    const out = {
+      eau: Math.min(1, (pop * 0.46 + cap('aqueduc')) / pop),
+      sante: Math.min(1, (pop * 0.36 + cap('clinique') * deficitFactor) / pop),
+      education: Math.min(1, (pop * 0.08 + cap('ecole') * deficitFactor) / Math.max(1, pop * 0.24)),
+      securite: Math.min(1, (pop * 0.42 + cap('garde') * deficitFactor) / pop),
+      commerce: Math.min(1, (pop * 0.26 + cap('marche')) / pop),
+      foi: Math.min(1, (pop * 0.32 + cap('temple')) / pop),
+      vert: Math.min(1, (pop * 0.22 + cap('parc')) / pop),
+      culture: Math.min(1, (pop * 0.16 + cap('universite') + cap('laboratoire') + cap('theatre')
+        + cap('television') + cap('temple') * 0.4) / pop),
+    };
+    out.index = out.eau * 0.18 + out.sante * 0.18 + out.education * 0.12 + out.securite * 0.14
+      + out.commerce * 0.1 + out.vert * 0.14 + out.culture * 0.07 + out.foi * 0.07;
+    return out;
+  }
+  // Logement effectif : sans eau/santé/verts, une partie des places est
+  // inhabitable en pratique (surpeuplement, maladie, départs).
+  effectiveHousing() {
+    const h = this.housing();
+    if (this.pop < 45) return h;
+    const idx = this.services().index;
+    return Math.round(h * (0.45 + 0.55 * idx));
+  }
+  jobsTotal() {
+    let n = 0;
+    for (const [type, c] of Object.entries(this.buildingCounts())) n += (BUILDINGS[type].jobs || 0) * c;
+    return n;
+  }
 
   spawn(age, sex, parents = null) {
     const s = sex || (this.rng() < 0.5 ? 'f' : 'm');
@@ -276,7 +405,18 @@ export class Sim {
     const b = BUILDINGS[type];
     if (!b) return false;
     if (b.tech && !this.has(b.tech)) return false;
-    return Object.entries(b.cost).every(([r, c]) => this.res[r] >= c);
+    if (this.activeSites() >= this.maxSites()) return false;
+    return Object.entries(this.costOf(type)).every(([r, c]) => this.res[r] >= c);
+  }
+  buildBlockReason(type) {
+    const b = BUILDINGS[type];
+    if (!b) return 'Bâtiment inconnu.';
+    if (b.tech && !this.has(b.tech)) return 'Requiert : ' + TECHS.find(t => t.id === b.tech).name;
+    if (this.activeSites() >= this.maxSites())
+      return `Chantiers saturés (${this.activeSites()}/${this.maxSites()}) : les bras manquent.`;
+    const missing = Object.entries(this.costOf(type)).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`).join(', ');
+    return missing ? `Il manque : ${missing}.` : '';
   }
   terrainAt(x, y) { return terrainAt(x, y, this.worldSeed ?? this.seed ?? 0); }
   // Type de terrain via grille en cache : la validation d'emplacement est
@@ -336,7 +476,7 @@ export class Sim {
 
   // Validation d'emplacement : la règle vit dans la simulation, pas dans
   // l'UI. Retourne { ok, code, reason } avec une raison lisible en français.
-  placementCheck(type, x, y) {
+  placementCheck(type, x, y, ignore = null) {
     const def = BUILDINGS[type];
     if (!def) return { ok: false, code: 'inconnu', reason: 'Bâtiment inconnu.' };
     const f = footprintOf(type);
@@ -367,8 +507,11 @@ export class Sim {
     }
     // voisins : emprise contre emprise, jamais de superposition
     for (const b of this.buildingsNear(x, y, 0.16)) {
+      if (b === ignore) continue;
       const bf = footprintOf(b.type);
-      if (rectsOverlap(rect, { x: b.x, y: b.y, w: bf.w, h: bf.h })) {
+      const pairGap = (def.housing && BUILDINGS[b.type].housing) ? 0.017
+        : (type === 'parc' || b.type === 'parc') ? 0.006 : PLACEMENT_GAP;
+      if (rectsOverlap(rect, { x: b.x, y: b.y, w: bf.w, h: bf.h }, pairGap)) {
         return { ok: false, code: 'occupe', reason: `Emplacement occupé par ${BUILDINGS[b.type].name.toLowerCase()}.` };
       }
     }
@@ -400,17 +543,54 @@ export class Sim {
     const consider = (x, y) => {
       if (!this.canPlace(type, x, y)) return;
       const dCentre = Math.hypot(x - WORLD_CENTER.x, y - WORLD_CENTER.y);
-      const neighbours = this.buildingsNear(x, y, 0.14).length;
+      const near = this.buildingsNear(x, y, 0.16);
+      const neighbours = near.length;
+      const housingNear = near.filter(b => BUILDINGS[b.type].housing).length;
+      const industryNear = near.filter(b => b.type === 'usine' || b.type === 'carriere').length;
+      const civicNear = near.filter(b => ['marche','temple','ecole','clinique','parc'].includes(b.type)).length;
       const terrain = this.terrainTypeFast(x, y);
-      let score = dCentre * 1.6 + Math.hypot(x - origin.x, y - origin.y) * 0.7
-        - Math.min(6, neighbours) * 0.055 + prng() * 0.05;
-      if (type === 'ferme' && terrain === 'plaine') score -= 0.12;
-      if (type === 'bucheron' && terrain === 'foret') score -= 0.16;
-      if (type === 'carriere' && (terrain === 'colline' || terrain === 'roche')) score -= 0.16;
+      // avenues : anneau central + rayons vers les voisins ; bâtir le long
+      // des rues donne une ville lisible plutôt qu'un semis aléatoire.
+      const ringDist = Math.abs(dCentre - 0.34);
+      let avenueDist = ringDist;
+      for (const n of this.neighbors) {
+        if (n.x === undefined) continue;
+        const vx = n.x - WORLD_CENTER.x, vy = n.y - WORLD_CENTER.y;
+        const t = Math.max(0, Math.min(1, ((x - WORLD_CENTER.x) * vx + (y - WORLD_CENTER.y) * vy) / (vx * vx + vy * vy || 1)));
+        avenueDist = Math.min(avenueDist, Math.hypot(x - (WORLD_CENTER.x + vx * t), y - (WORLD_CENTER.y + vy * t)));
+      }
+      let score = Math.hypot(x - origin.x, y - origin.y) * 0.55 + prng() * 0.045
+        - Math.min(5, neighbours) * 0.035 + Math.min(0.22, avenueDist) * 0.55;
+      const def = BUILDINGS[type];
+      if (def.housing) {
+        // quartiers résidentiels : près des services et des rues, loin des usines
+        score += dCentre * 0.85 - Math.min(4, civicNear) * 0.06 + industryNear * 0.22;
+        if (type === 'immeuble') score += Math.max(0, dCentre - 0.42) * 1.1; // densité au centre
+        if (type === 'hutte') score += Math.max(0, 0.16 - dCentre) * 0.5; // pas de huttes sur la grand-place
+      } else if (type === 'ferme') {
+        // ceinture agricole : périphérie, plaine, proximité de la rivière
+        const riverDist = Math.abs(y - riverY(x, this.worldSeed ?? 0));
+        score += Math.max(0, 0.3 - dCentre) * 1.5 + Math.max(0, dCentre - 0.95) * 0.5
+          + Math.min(0.5, riverDist) * 0.35 + housingNear * 0.05;
+        if (terrain === 'plaine') score -= 0.12;
+      } else if (type === 'usine' || type === 'carriere') {
+        // zone industrielle/minière à l'écart, de préférence à l'est
+        score += Math.max(0, 0.42 - dCentre) * 1.6 + housingNear * 0.16 - Math.max(0, x - 1.15) * 0.18;
+        if (type === 'carriere' && (terrain === 'colline' || terrain === 'roche')) score -= 0.16;
+      } else if (['marche','temple','ecole','clinique','universite','garde'].includes(type)) {
+        score += dCentre * 1.15 - Math.min(5, housingNear) * 0.055; // cœur civique
+      } else if (type === 'parc') {
+        score += dCentre * 0.5 - Math.min(6, housingNear) * 0.07; // respiration là où on habite
+      } else if (type === 'bucheron') {
+        if (terrain === 'foret') score -= 0.16;
+        score += Math.max(0, 0.25 - dCentre);
+      } else {
+        score += dCentre * 0.8;
+      }
       if (score < bestScore) { bestScore = score; best = { x, y }; }
     };
     // candidats en anneaux autour de l'origine, rayon croissant avec la ville
-    const baseR = 0.06 + Math.min(0.5, Math.sqrt(this.buildings.length) * 0.02);
+    const baseR = type === 'ferme' ? 0.34 : type === 'usine' || type === 'carriere' ? 0.4 : 0.06 + Math.min(0.42, Math.sqrt(this.buildings.length) * 0.018);
     for (let ring = 0; ring < 30; ring++) {
       const r = baseR + ring * 0.04;
       const steps = Math.min(48, Math.max(10, Math.floor(r * 80)));
@@ -455,21 +635,81 @@ export class Sim {
     }
     if (!free) {
       if (!this.canBuild(type)) return false;
-      for (const [r, c] of Object.entries(b.cost)) this.res[r] -= c;
+      for (const [r, c] of Object.entries(this.costOf(type))) this.res[r] -= c;
     }
     const firstOfType = !this.buildings.some(b => b.type === type);
     const variant = Math.floor(this.rng() * 3);
-    this.buildings.push({ type, x: px, y: py, variant });
+    const days = free ? 0 : Math.round((b.days || 45) * 1.55 * (this.has('ingenierie') ? 0.78 : 1));
+    const building = { type, x: px, y: py, variant, construction: days, totalDays: days, bornDay: this.day };
+    if (type === 'ferme') {
+      const riverDist = Math.abs(py - riverY(px, this.worldSeed ?? 0));
+      building.quality = Math.max(0.72, Math.min(1.28, 1.22 - riverDist * 0.55 + (this.terrainTypeFast(px, py) === 'plage' ? 0.08 : 0)));
+    }
+    this.buildings.push(building);
     this._buildingVersion = (this._buildingVersion || 0) + 1;
     if (firstOfType && this.day > 0 && this.eventState) recordEvent(this, {
       family: 'premier-batiment-' + type, category: 'construction', kind: 'joie',
       major: ['temple', 'universite', 'usine', 'spatioport', 'aqueduc'].includes(type),
       title: `Premier ${b.name.toLowerCase()} de la cité`,
-      text: `Le premier bâtiment de ce type s’élève : ${b.name.toLowerCase()}. ${b.desc} La silhouette de la communauté change, et avec elle, ce que ses habitants peuvent espérer.`,
+      text: `Le premier chantier de ce type s’ouvre : ${b.name.toLowerCase()}. ${b.desc} La silhouette de la communauté change, et avec elle, ce que ses habitants peuvent espérer.`,
       actors: [], place: b.name.toLowerCase(),
       context: { pop: this.pop, season: this.season(), tier: this.tier.id, buildings: [...new Set(this.buildings.map(x => x.type))] },
     });
     return true;
+  }
+  // Amélioration sur place : hutte → maison → immeuble, sans étaler la ville.
+  canUpgrade(building) {
+    const target = UPGRADES[building?.type];
+    if (!target || building.construction > 0) return false;
+    const def = BUILDINGS[target];
+    if (def.tech && !this.has(def.tech)) return false;
+    if (this.activeSites() >= this.maxSites()) return false;
+    if (!this.placementCheck(target, building.x, building.y, building).ok) return false;
+    return Object.entries(this.upgradeCostOf(building)).every(([r, c]) => this.res[r] >= c);
+  }
+  upgradeBlockReason(building) {
+    const target = UPGRADES[building?.type];
+    if (!target) return 'Ce bâtiment ne s’améliore pas.';
+    if (building.construction > 0) return 'Chantier déjà en cours ici.';
+    const def = BUILDINGS[target];
+    if (def.tech && !this.has(def.tech)) return 'Requiert : ' + TECHS.find(t => t.id === def.tech).name;
+    if (this.activeSites() >= this.maxSites()) return `Chantiers saturés (${this.activeSites()}/${this.maxSites()}).`;
+    const check = this.placementCheck(target, building.x, building.y, building);
+    if (!check.ok) return `Pas la place pour ${def.name.toLowerCase()} : ${check.reason}`;
+    const missing = Object.entries(this.upgradeCostOf(building)).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`).join(', ');
+    return missing ? `Il manque : ${missing}.` : '';
+  }
+  upgradeBuilding(building) {
+    if (!this.canUpgrade(building)) return false;
+    const target = UPGRADES[building.type];
+    for (const [r, c] of Object.entries(this.upgradeCostOf(building))) this.res[r] -= c;
+    building.upgradingTo = target;
+    building.construction = Math.round((BUILDINGS[target].days || 60) * 1.25 * (this.has('ingenierie') ? 0.78 : 1));
+    building.totalDays = building.construction;
+    this._buildingVersion = (this._buildingVersion || 0) + 1;
+    return true;
+  }
+  constructionTick() {
+    let changed = false;
+    const cueilleurs = this._jobCounts?.cueilleur || 0;
+    const pace = 1 + Math.min(1.6, cueilleurs / 45) + (this.has('ingenierie') ? 0.25 : 0);
+    for (const b of this.buildings) {
+      if (!(b.construction > 0)) continue;
+      b.construction -= pace;
+      if (b.construction <= 0) {
+        b.construction = 0;
+        if (b.upgradingTo) {
+          const from = BUILDINGS[b.type].name;
+          b.type = b.upgradingTo; delete b.upgradingTo;
+          if (this.pop < 600) this.pushLog(`${from} devenue ${BUILDINGS[b.type].name.toLowerCase()} : le quartier monte en gamme.`, 'joie');
+        } else if (this.pop < 600 && ['temple','ecole','clinique','marche','universite','aqueduc','usine','spatioport','parc'].includes(b.type)) {
+          this.pushLog(`Chantier terminé : ${BUILDINGS[b.type].name.toLowerCase()} ouvre ses portes.`, 'joie');
+        }
+        changed = true;
+      }
+    }
+    if (changed) this._buildingVersion = (this._buildingVersion || 0) + 1;
   }
 
   // Répare une liste de bâtiments : relocalise proprement ceux qui se
@@ -486,9 +726,14 @@ export class Sim {
       if (b.variant === undefined) b.variant = Math.floor(this.rng() * 3);
       if (this.canPlace(b.type, b.x, b.y)) { kept.push(b); }
       else {
-        const spot = this.findBuildSpot(b.type, { x: b.x, y: b.y });
-        if (spot) { b.x = spot.x; b.y = spot.y; kept.push(b); moved++; }
-        else moved++; // carte pleine : cas théorique, on ne bloque pas la partie
+        let spot = this.findBuildSpot(b.type, { x: b.x, y: b.y });
+        if (!spot) { // balayage exhaustif avant d'abandonner : aucun bâtiment perdu
+          outer: for (let gy = 0.06; gy < WORLD_H - 0.04; gy += 0.02)
+            for (let gx = 0.06; gx < WORLD_W - 0.04; gx += 0.02)
+              if (this.canPlace(b.type, gx, gy)) { spot = { x: gx, y: gy }; break outer; }
+        }
+        if (spot) { b.x = spot.x; b.y = spot.y; moved++; }
+        kept.push(b); // sans perte : au pire, emplacement hérité conservé tel quel
       }
       this._buildingVersion++;
     }
@@ -530,7 +775,7 @@ export class Sim {
       n.relation = Math.max(-100, Math.min(100, n.relation + drift));
       // accord commercial : revenu saisonnier selon la relation
       if (n.tradeDeal && this.has('monnaie')) {
-        this.res.pieces += Math.max(0, (4 + n.relation * 0.12) * (1 + this.tierIdx * 0.5));
+        this.res.pieces += Math.max(0, (3 + n.relation * 0.09) * (1 + this.tierIdx * 0.35));
       }
     }
   }
@@ -671,7 +916,7 @@ export class Sim {
       // le chantier consomme pierre et bois au fil de l'eau, selon les stocks
       let advanced = 0;
       for (const [res, cost] of Object.entries(w.cost)) {
-        const daily = Math.min(this.res[res], cost / 900); // ~2,5 ans de chantier
+        const daily = Math.min(this.res[res], cost / 1750); // ~5 ans de chantier
         this.res[res] -= daily;
         advanced += daily;
       }
@@ -705,7 +950,7 @@ export class Sim {
     return 'Âge du feu';
   }
   enactRegime(id) {
-    if (this.regime || this.pop < 400) return false;
+    if (this.regime || this.tierIdx < 3) return false; // constitution à l'échelle Ville
     const REGIMES = {
       republique: 'République', monarchie: 'Monarchie', theocratie: 'Théocratie', commune: 'Commune libre',
     };
@@ -790,8 +1035,13 @@ export class Sim {
   tradeResource(idx, res, amount) {
     const n = this.neighbors[idx];
     if (!n || !['nourriture', 'bois', 'pierre'].includes(res)) return false;
-    const unit = { nourriture: 0.55, bois: 0.4, pierre: 0.65 }[res]
-      * this.priceIndex * (1 - Math.max(-40, Math.min(60, n.relation)) / 300);
+    this._tradeCooldown = this._tradeCooldown || {};
+    if (this.day - (this._tradeCooldown[idx] ?? -9999) < 30) return false; // une caravane par mois
+    amount = Math.sign(amount) * Math.min(Math.abs(amount), 120 + this.pop * 0.6);
+    const specialtyBonus = (n.specialty === 'grain' && res === 'nourriture')
+      || (n.specialty === 'bois' && res === 'bois') || (n.specialty === 'pierre' && res === 'pierre') ? 0.82 : 1;
+    const unit = (this.resourcePrices?.[res] || { nourriture: 0.55, bois: 0.42, pierre: 0.68 }[res])
+      * specialtyBonus * (1 - Math.max(-40, Math.min(60, n.relation)) / 320);
     if (amount > 0) { // acheter
       const cost = Math.round(amount * unit);
       if (this.res.pieces < cost) return false;
@@ -804,6 +1054,7 @@ export class Sim {
       this.res.pieces += Math.round(qty * unit * 0.8);
     }
     n.relation = Math.min(100, n.relation + 1.5);
+    this._tradeCooldown[idx] = this.day;
     return true;
   }
 
@@ -868,6 +1119,10 @@ export class Sim {
     const adults = this.agents.filter(a => a.age >= 14 && a.age < 70);
     const workers = adults.filter(a => a.health > 8 && !a.sick);
     this.assignJobs(workers);
+    this.constructionTick();
+    this.projectTick();
+    this.settlementTick();
+    this.institutionTick();
     this.produce(workers);
     this.consume();
     this.ageAndHealth();
@@ -877,25 +1132,36 @@ export class Sim {
     this.economy(workers);
     this.migration();
     this.neighborTick();
+    this.warTick();
     this.wonderTick();
     tickEvents(this);
     this.calendarTick();
     this.checkTier();
     this.moveAgents();
-    // population agrégée : croissance logistique douce
+    // population agrégée : bornée par le logement EFFECTIF et les services,
+    // elle décline quand la cité ne peut plus la porter.
     if (this.aggregatePop > 0) {
-      const cap = this.housing() * 1.2;
-      const room = Math.max(0, cap - this.pop);
-      this.aggregatePop += Math.min(room, this.aggregatePop * 0.0012) ;
-      if (this.res.nourriture <= 0) this.aggregatePop *= 0.998;
+      const cap = this.effectiveHousing();
+      const room = cap - this.pop;
+      if (room > 0 && !this.famine) this.aggregatePop += Math.min(room, this.aggregatePop * 0.00045 * this.diff().growth);
+      else this.aggregatePop += room * 0.0012; // reflux graduel, pas d'effondrement binaire
+      if (this.foodRatio < 0.7) this.aggregatePop *= 0.9992;
+      this.aggregatePop = Math.max(0, this.aggregatePop);
     }
-    this.res.nourriture = Math.min(this.res.nourriture, this.foodCap());
-    // Stockages bornés : on ne peut pas entasser 400 000 troncs.
-    const stockCap = 900 + this.pop * 5 + this.countB('grenier') * 700;
-    this.res.bois = Math.min(this.res.bois, stockCap);
-    this.res.pierre = Math.min(this.res.pierre, stockCap * 0.8);
-    this.res.foi = Math.min(this.res.foi, 400 + this.countB('temple') * 300);
-    for (const r of ['bois', 'pierre', 'pieces', 'foi']) this.res[r] = Math.max(0, this.res[r]);
+    // Plafonds de stockage réels : l'excédent se perd graduellement
+    // (pourriture, vols, gaspillage) plutôt que de s'accumuler à l'infini.
+    const decay = (value, cap, rate = 0.012) => value > cap ? cap + (value - cap) * (1 - rate) : value;
+    this.res.nourriture = decay(this.res.nourriture, this.foodCap(), 0.09);
+    this.res.bois = decay(this.res.bois, this.stockCap(), 0.035);
+    this.res.pierre = decay(this.res.pierre, this.stockCap() * 0.85, 0.035);
+    this.res.pieces = decay(this.res.pieces, this.treasuryCap(), 0.018);
+    this.res.savoir = decay(this.res.savoir, this.savoirCap(), 0.05);
+    this.res.foi = decay(this.res.foi, 350 + this.countB('temple') * 320, 0.02);
+    // forêt : surexploitation vs repousse (la loi environnement aide)
+    const bucherons = this._jobCounts?.bucheron || 0;
+    this.forest = Math.max(0.12, Math.min(1,
+      this.forest - bucherons * 0.000045 + 0.00035 + this.laws.environnement * 0.000006));
+    for (const r of ['bois', 'pierre', 'pieces', 'foi', 'nourriture']) this.res[r] = Math.max(0, this.res[r]);
     this.res.savoir = Math.max(0, this.res.savoir);
   }
 
@@ -903,13 +1169,13 @@ export class Sim {
     const slots = {};
     for (const [type, n] of Object.entries(this.buildingCounts())) {
       const def = BUILDINGS[type];
-      if (def.jobs) slots[def.job] = (slots[def.job] || 0) + Math.round(def.jobs * n * (1 + this.tierIdx * 0.4));
+      if (def.jobs) slots[def.job] = (slots[def.job] || 0) + def.jobs * n;
     }
     // priorité alimentaire si famine
     const hungry = this.res.nourriture < this.pop * 2;
     const order = hungry
-      ? ['agriculteur', 'bucheron', 'tailleur', 'soignant', 'garde', 'pretre', 'enseignant', 'savant', 'marchand', 'artisan', 'ouvrier', 'ingenieur', 'magasinier']
-      : ['agriculteur', 'bucheron', 'tailleur', 'artisan', 'marchand', 'enseignant', 'savant', 'soignant', 'pretre', 'garde', 'ouvrier', 'ingenieur', 'magasinier'];
+      ? ['agriculteur', 'bucheron', 'tailleur', 'soignant', 'garde', 'pretre', 'enseignant', 'savant', 'marchand', 'artisan', 'ouvrier', 'ingenieur', 'magasinier', 'jardinier', 'chercheur', 'artiste', 'journaliste']
+      : ['agriculteur', 'bucheron', 'tailleur', 'artisan', 'marchand', 'enseignant', 'savant', 'soignant', 'pretre', 'garde', 'ouvrier', 'ingenieur', 'magasinier', 'jardinier', 'chercheur', 'artiste', 'journaliste'];
     const pool = [...workers].sort((a, b) => (b.education + b.health) - (a.education + a.health));
     for (const a of this.agents) {
       if (a.age < 14) a.job = 'enfant';
@@ -925,9 +1191,9 @@ export class Sim {
       a.job = job; assigned.add(a.id); remaining[job]--;
       return true;
     };
-    // Socle alimentaire calculé sur le besoin réel, pas sur le nombre de fermes :
-    // un agriculteur nourrit environ 11 personnes (agriculture comprise).
-    const farmersNeeded = Math.ceil(this.pop / (this.has('agriculture') ? 11 : 7) * (hungry ? 1.5 : 1.15));
+    // Socle alimentaire calculé sur le besoin réel : un agriculteur nourrit
+    // environ 7 personnes (agriculture comprise, saisons moyennées).
+    const farmersNeeded = Math.ceil(this.pop / (this.has('agriculture') ? 7.2 : 5.2) * (hungry ? 1.45 : 1.12));
     const farmTarget = Math.min(remaining['agriculteur'] || 0, farmersNeeded, Math.ceil(pool.length * 0.45));
     for (let i = 0; i < farmTarget; i++) assign('agriculteur');
     // Puis tous les autres métiers, en tourniquet : aucun ne monopolise.
@@ -942,6 +1208,8 @@ export class Sim {
     // Le surplus retourne aux champs, puis à la cueillette.
     while (assigned.size < pool.length && assign('agriculteur')) { /* champs */ }
     for (const a of pool) if (!assigned.has(a.id)) a.job = 'cueilleur';
+    this._jobCounts = {};
+    for (const a of this.agents) this._jobCounts[a.job] = (this._jobCounts[a.job] || 0) + 1;
   }
 
   produce(workers) {
@@ -949,73 +1217,90 @@ export class Sim {
     const hoursFactor = L.heuresTravail / 8;
     const seasonFactor = { Printemps: 1, Été: 1.25, Automne: 1.1, Hiver: 0.58 }[this.season()];
     const droughtFactor = this.drought > 0 ? 0.45 : 1;
-    const techProd = (this.has('electricite') ? 1.35 : 1) * (this.has('vapeur') ? 1.3 : 1);
+    const techProd = (this.has('electricite') ? 1.25 : 1) * (this.has('vapeur') ? 1.18 : 1);
+    // rendements décroissants : terres, forêt et marché saturent
+    const fermes = this.buildings.filter(b => b.type === 'ferme' && !(b.construction > 0));
+    const landQuality = fermes.length ? fermes.reduce((sum, b) => sum + (b.quality || 1), 0) / fermes.length : 1;
+    const farmFactor = landQuality / (1 + fermes.length / 70);
+    const woodFactor = (0.35 + 0.65 * this.forest) / (1 + this.countB('bucheron') / 45);
+    const stoneFactor = 1 / (1 + this.countB('carriere') / 40);
+    const marketFactor = 1 / (1 + Math.max(0, (this._jobCounts?.marchand || 0) + (this._jobCounts?.artisan || 0)) / Math.max(30, this.pop * 0.16));
     let food = 0, wood = 0, stone = 0, savoir = 0, pieces = 0, foi = 0;
     for (const a of workers) {
       const skill = 0.7 + a.education * 0.06 + (a.trait === 'travailleur' ? 0.25 : a.trait === 'paresseux' ? -0.25 : 0);
       const base = hoursFactor * skill * techProd;
       switch (a.job) {
-        case 'agriculteur': food += 5.2 * base * seasonFactor * droughtFactor * (this.has('agriculture') ? 1.6 : 1); break;
-        case 'cueilleur': food += 1.5 * base * seasonFactor * droughtFactor; wood += 0.38 * base; break;
-        case 'bucheron': wood += 1.5 * base * (1 - L.environnement / 250); break;
-        case 'tailleur': stone += 1.1 * base; break;
-        case 'artisan': pieces += 0.85 * base * (this.hasTradition('artisans-libres') ? 1.25 : 1); break;
-        case 'marchand': pieces += 1.25 * base * (1 + this.pop / 800) * (this.hasWonder('phare') ? 1.45 : 1) * (this.hasTradition('marchands-lointains') ? 1.3 : 1) * this.priceIndex; break;
-        case 'ouvrier': pieces += 1.1 * base; this.pollution += 0.00035; break;
-        case 'pretre': foi += 0.5 * base; break;
-        case 'enseignant': savoir += 0.95 * base; break;
-        case 'savant': savoir += 2.4 * base; break;
-        case 'ingenieur': savoir += 0.4 * base; break;
+        case 'agriculteur': food += 4.45 * base * seasonFactor * droughtFactor * farmFactor * (this.has('agriculture') ? 1.35 : 1); break;
+        case 'cueilleur': food += 1.3 * base * seasonFactor * droughtFactor; wood += 0.22 * base * woodFactor; break;
+        case 'bucheron': wood += 1.18 * base * woodFactor * (1 - L.environnement / 260); break;
+        case 'tailleur': stone += 0.88 * base * stoneFactor; break;
+        case 'artisan': pieces += 0.55 * base * marketFactor * (this.hasTradition('artisans-libres') ? 1.25 : 1); break;
+        case 'marchand': pieces += 0.8 * base * marketFactor * (1 + this.pop / 2600) * (this.hasWonder('phare') ? 1.35 : 1) * (this.hasTradition('marchands-lointains') ? 1.3 : 1) * this.priceIndex; break;
+        case 'ouvrier': pieces += 0.78 * base * marketFactor; this.pollution += 0.0011 * (1 - L.environnement / 160); break;
+        case 'pretre': foi += 0.42 * base; savoir += 0.06 * base; break;
+        case 'enseignant': savoir += 0.4 * base; break;
+        case 'savant': savoir += 1.0 * base; break;
+        case 'ingenieur': savoir += 0.22 * base; break;
+        case 'jardinier': this.pollution = Math.max(0, this.pollution - 0.0006); break;
+        case 'chercheur': savoir += 1.15 * base; break;
+        case 'artiste': pieces += 0.3 * base * marketFactor; foi += 0.05 * base; break;
+        case 'journaliste': pieces += 0.45 * base * marketFactor; savoir += 0.12 * base; break;
       }
       a.wealth += 0.02 * base * (L.proprietePrivee ? 1 : 0.3) * Math.max(0.05, 1 - a.wealth / 220);
     }
-    // savoir diffus : écriture, imprimerie, informatique
-    if (this.has('ecriture')) savoir *= 1.5;
-    if (this.has('imprimerie')) savoir *= 2;
-    if (this.has('informatique')) savoir *= 2;
-    savoir += this.pop * 0.0012 * (this.has('ecriture') ? 1 : 0.2);
-    if (this.hasWonder('bibliotheque')) savoir *= 1.6;
-    if (this.hasWonder('observatoire')) savoir *= 1.8;
-    if (this.hasTradition('ecoles-ouvertes')) savoir *= 1.3;
+    // savoir diffus : curiosité des habitants, amplifiée par les médias
+    if (this.has('ecriture')) savoir *= 1.3;
+    if (this.has('imprimerie')) savoir *= 1.6;
+    if (this.has('informatique')) savoir *= 1.8;
+    savoir += this.pop * (this.has('ecriture') ? 0.0003 : 0.00018) + Math.min(workers.length, 60) * 0.008 + Math.max(0, workers.length - 60) * 0.0011;
+    if (this.hasWonder('bibliotheque')) savoir *= 1.4;
+    if (this.hasWonder('observatoire')) savoir *= 1.5;
+    if (this.hasTradition('ecoles-ouvertes')) savoir *= 1.25;
     this.res.nourriture += food; this.res.bois += wood; this.res.pierre += stone;
-    this.res.savoir += savoir; this.res.foi += foi;
+    // le savoir nourrit la recherche en cours ; sinon il s'accumule (plafonné)
+    if (this.research) this.researchProgress = (this.researchProgress || 0) + savoir;
+    else this.res.savoir += savoir;
+    this.res.foi += foi;
     this._privateIncome = pieces; // revenu privé : seul l'impôt nourrit le trésor
-    this.pollution = Math.max(0, this.pollution * (this.hasTradition('foret-sacree') ? 0.985 : 0.995) - L.environnement * 0.00004);
+    const densityPollution = Math.max(0, this.countB('immeuble') - this.countB('parc') * 6) * 0.000012;
+    this.pollution = Math.max(0, Math.min(4, this.pollution * (this.hasTradition('foret-sacree') ? 0.994 : 0.997)
+      + densityPollution - L.environnement * 0.00003 - this.countB('parc') * 0.00004));
     this._prod = { food, wood, stone, savoir, pieces };
   }
 
   consume() {
-    const need = this.pop * (this.laws.rationnement ? 0.42 : 0.62);
+    const need = this.pop * (this.laws.rationnement ? 0.45 : 0.62) * this.diff().consume;
     const eaten = Math.min(this.res.nourriture, need);
     this.res.nourriture -= eaten;
-    this.famine = eaten < need * 0.85;
-    // pertes de stockage
-    this.res.nourriture *= this.has('poterie') ? 0.999 : 0.996;
+    this.foodRatio = need > 0 ? eaten / need : 1; // pénurie graduée, pas binaire
+    this.famine = this.foodRatio < 0.82;
+    this.res.nourriture *= this.has('poterie') ? 0.9992 : 0.9975;
   }
 
   ageAndHealth() {
-    const clinics = this.countB('clinique');
-    const careRatio = Math.min(1, clinics * 120 / Math.max(1, this.pop));
-    const aqueduct = this.countB('aqueduc') > 0;
+    const svc = this.services();
+    const careRatio = svc.sante;
+    const aqueduct = svc.eau > 0.75;
     const dead = [];
     for (const a of this.agents) {
       a.age += 1 / 360;
-      a.hunger = Math.max(0, Math.min(100, a.hunger + (this.famine ? -2.2 : 4) + this.rand(-1, 1)));
+      a.hunger = Math.max(0, Math.min(100, a.hunger + (this.foodRatio < 0.6 ? -3.2 : this.foodRatio < 0.85 ? -1.4 : 3.4) + this.rand(-1, 1)));
       a.energy = Math.max(0, Math.min(100, a.energy + (this.laws.heuresTravail > 10 ? -2.5 : 1.5)));
       // maladie
-      if (!a.sick && this.rng() < (this.epidemic > 0 ? 0.0035 : 0.0004) * (aqueduct ? 0.5 : 1)) a.sick = this.rand(4, 12);
+      const density = Math.min(2.2, this.pop / Math.max(60, this.effectiveHousing()));
+      if (!a.sick && this.rng() < (this.epidemic > 0 ? 0.0035 : 0.00042) * (1.7 - svc.eau) * density) a.sick = this.rand(4, 12);
       if (a.sick > 0) {
         a.sick = Math.max(0, a.sick - 1 - careRatio * 2 - (this.laws.santeGratuite ? 0.5 : 0));
         a.health -= 0.42 * (1 - careRatio * 0.7);
       } else {
-        a.health += (a.hunger > 40 ? 0.3 : -0.45) + (aqueduct ? 0.1 : 0) - Math.min(0.35, this.pollution * 0.08);
+        a.health += (a.hunger > 40 ? 0.26 : -0.5) + (svc.eau - 0.55) * 0.16 + (svc.vert - 0.45) * 0.08 - Math.min(0.4, this.pollution * 0.09);
       }
       if (a.age > 55) a.health -= (a.age - 55) * 0.012 * (this.has('medecineModerne') ? 0.55 : 1);
       a.health = Math.max(0, Math.min(100, a.health));
       // éducation des enfants
       if (a.age >= 5 && a.age < 16) {
-        const schools = this.countB('ecole');
-        if (schools > 0 || this.laws.ecoleObligatoire) a.education = Math.min(10, a.education + 0.004 * (schools ? 1 : 0.4));
+        if (svc.education > 0.15 || this.laws.ecoleObligatoire)
+          a.education = Math.min(10, a.education + 0.0045 * Math.max(svc.education, this.laws.ecoleObligatoire ? 0.35 : 0));
       }
       const deathP = a.health <= 0 ? 1 : (a.age > 75 ? 0.0022 : a.age > 60 ? 0.0005 : 0.00004) * (this.has('medecineModerne') ? 0.6 : 1);
       if (this.rng() < deathP) dead.push(a);
@@ -1037,9 +1322,10 @@ export class Sim {
 
   social() {
     const L = this.laws;
-    const housingRatio = Math.min(1, this.housing() / Math.max(1, this.pop));
+    const housingRatio = Math.min(1, this.effectiveHousing() / Math.max(1, this.pop));
+    const svc = this.services();
     const guards = this.agents.filter(a => a.job === 'garde').length;
-    const security = Math.min(1, guards * 60 / Math.max(1, this.pop) + 0.25);
+    const security = svc.securite;
     // humeur moyenne -> agitation
     let moodSum = 0;
     for (const a of this.agents) {
@@ -1065,6 +1351,13 @@ export class Sim {
         - Math.min(18, this.pollution * 3)
         - (this.famine ? 18 : 0)
         + (this.pop < 25 ? (25 - this.pop) * 0.45 : 0) // espoir des débuts
+        // attentes croissantes avec l'échelle : ce qui suffisait au village
+        // ne suffit plus à la cité (eau, santé, école, sécurité, verts)
+        - (this.tierIdx >= 2 ? (1 - svc.eau) * 7 + (1 - svc.sante) * 7 + (1 - svc.securite) * 6 : 0)
+        - (this.tierIdx >= 3 ? (1 - svc.education) * 6 + (1 - svc.vert) * 7 + (1 - svc.commerce) * 4 : 0)
+        - (this.tierIdx >= 4 ? (1 - svc.culture) * 5 : 0)
+        - this.inequality * (this.laws.aideSociale < 25 ? 9 : 4)
+        - (this.foodRatio < 0.85 ? (0.85 - this.foodRatio) * 26 : 0)
         - (this._deficit && this.pop >= 150 ? 2.5 : 0) // services publics en faillite
         + eventModifier(this, 'mood');
       a.mood += (Math.max(2, Math.min(98, target)) - a.mood) * 0.06;
@@ -1079,7 +1372,7 @@ export class Sim {
     this.unrest = Math.max(0, Math.min(100,
       (55 - this.avgMood) * 1.7 + Math.max(0, L.taxes - 22) * 1.15
       + (L.heuresTravail - 9) * 4 - security * 16 - (this.faith ? 4 : 0)
-      + (this.famine ? 16 : 0) + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + eventModifier(this, 'unrest')));
+      + (this.famine ? 16 : 0) + this.inequality * 14 + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + eventModifier(this, 'unrest')));
     // crime
     if (this.rng() < this.unrest / 9000 && this.pop > 40) {
       this.stats.crimes++;
@@ -1103,16 +1396,17 @@ export class Sim {
         singles[i].partnerSince = this.day; singles[i + 1].partnerSince = this.day;
       }
     }
-    const room = this.housing() - this.pop;
+    const room = this.effectiveHousing() - this.pop;
+    const childShare = this.agents.filter(x => x.age < 14).length / Math.max(1, this.agents.length);
     const byId = new Map(this.agents.map(x => [x.id, x]));
     for (const a of this.agents) {
       if (a.sex !== 'f' || !a.partner || a.age < 18 || a.age > 42) continue;
       const partner = byId.get(a.partner);
       if (!partner) continue;
-      if (this.day - (a.lastBirth ?? -9999) < 900) continue; // espacement des naissances
-      const childShare = this.agents.filter(x => x.age < 14).length / Math.max(1, this.agents.length);
-      let p = 0.0016 * (room > 0 ? 1.5 : 0.35) * (this.famine ? 0.3 : 1) * (0.55 + a.mood / 90)
-        * (this.pop < 30 ? 1.7 : 1)
+      if (this.day - (a.lastBirth ?? -9999) < 1080) continue; // espacement des naissances
+      let p = 0.00062 * this.diff().growth * (room > 0 ? 1.35 : 0.22) * (this.foodRatio < 0.8 ? 0.35 : 1)
+        * (0.5 + a.mood / 110) * (0.55 + svc.index * 0.6)
+        * (this.pop < 30 ? 1.55 : 1)
         * Math.max(0.12, 1.15 - childShare * 1.9)          // pyramide des âges réaliste
         * Math.max(0.25, 1 - a.children * 0.16);           // familles nombreuses plus rares
       if (this.rng() < p) {
@@ -1153,11 +1447,12 @@ export class Sim {
   researchTick() {
     if (!this.research) return;
     const tech = TECHS.find(t => t.id === this.research);
-    if (!tech) { this.research = null; return; }
-    if (this.res.savoir >= tech.cost) {
-      this.res.savoir -= tech.cost;
+    if (!tech) { this.research = null; this.researchProgress = 0; return; }
+    if ((this.researchProgress || 0) >= tech.cost) {
+      this.researchProgress = 0;
       this.techs.add(tech.id);
       this.research = null;
+      const eraBefore = this.era();
       this.pushLog(`Découverte : ${tech.name} !`, 'tech');
       recordEvent(this, {
         family: 'decouverte-' + tech.id, category: 'savoir', kind: 'tech', major: tech.era >= 3,
@@ -1165,69 +1460,125 @@ export class Sim {
         text: `${tech.desc} En l’an ${this.year()}, avec ${this.pop} habitants, la communauté franchit un seuil dont elle ne mesurera les effets que dans des années.`,
         actors: [], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
       });
+      if (this.era() !== eraBefore) {
+        this.pushLog(`NOUVELLE ÈRE : ${this.era()} commence.`, 'tier');
+        recordEvent(this, {
+          family: 'ere-' + tech.id, category: 'savoir', kind: 'tier', major: true,
+          title: `${this.era()} commence`,
+          text: `Les anciens raconteront l’an ${this.year()} comme un avant et un après. ${tech.name} change ce que ${this.pop} habitants peuvent bâtir, espérer et exiger.`,
+          actors: [], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+        });
+      }
     }
   }
-  startResearch(id) {
+  canResearch(id) {
     const t = TECHS.find(x => x.id === id);
     if (!t || this.techs.has(id)) return false;
+    if (t.prereq && !this.has(t.prereq)) return false;
+    if (this.tierIdx < t.era) return false; // une ère se mérite à son échelle
+    return true;
+  }
+  researchBlockReason(id) {
+    const t = TECHS.find(x => x.id === id);
+    if (!t) return 'Technologie inconnue.';
+    if (this.techs.has(id)) return 'Déjà découverte.';
+    if (t.prereq && !this.has(t.prereq)) return 'Requiert d’abord : ' + TECHS.find(x => x.id === t.prereq).name;
+    if (this.tierIdx < t.era) return `Requiert l’échelle ${ERA_TIER[t.era]} (actuellement ${this.tier.name}).`;
+    return '';
+  }
+  startResearch(id) {
+    if (!this.canResearch(id)) return false;
+    const t = TECHS.find(x => x.id === id);
+    // le savoir accumulé est versé dans le chantier intellectuel
     this.research = id;
+    this.researchProgress = Math.min(t.cost * 0.85, this.res.savoir);
+    this.res.savoir -= this.researchProgress;
     return true;
   }
 
   economy(workers) {
-    // Prix du marché : la rareté fait grimper les prix, l'abondance les calme.
+    // Prix par ressource : rareté relative aux stocks et aux besoins.
     const foodDays = this.pop ? this.res.nourriture / (this.pop * 0.62) : 60;
     const scarcity = Math.max(0, Math.min(1.2, (24 - foodDays) / 24));
-    this.priceIndex = Math.max(0.65, Math.min(2.4, 1 + scarcity * 0.9 + (this.drought > 0 ? 0.25 : 0)));
+    this.priceIndex = Math.max(0.65, Math.min(2.6, 1 + scarcity * 1.05 + (this.drought > 0 ? 0.3 : 0)));
+    const stockRatio = (v, cap) => Math.max(0, Math.min(1, v / Math.max(1, cap)));
+    this.resourcePrices = {
+      nourriture: 0.55 * this.priceIndex,
+      bois: 0.42 * (1.55 - stockRatio(this.res.bois, this.stockCap())) * (2 - this.forest),
+      pierre: 0.68 * (1.5 - stockRatio(this.res.pierre, this.stockCap())),
+    };
     const L = this.laws;
-    // Impôt : prélevé sur le revenu privé (artisans, marchands, ouvriers)
-    // et, faiblement, sur le travail en nature. Sans monnaie, la collecte
-    // est inefficace : on paie en grain, en corvées, en promesses.
-    const taxBase = (this._privateIncome || 0) + workers.length * 0.055;
-    const efficiency = (this.has('monnaie') ? 1 : 0.4) / (1 + Math.max(0, L.taxes - 25) * 0.035); // évasion fiscale
-    const collected = taxBase * (L.taxes / 100) * efficiency * 2.3 * (this.regime === 'monarchie' ? 1.3 : this.regime === 'commune' ? 0.75 : 1);
+    const taxBase = (this._privateIncome || 0) + workers.length * 0.07;
+    const efficiency = (this.has('monnaie') ? 1 : 0.38) / (1 + Math.max(0, L.taxes - 25) * 0.04);
+    const collected = taxBase * (L.taxes / 100) * efficiency * 1.55
+      * (this.regime === 'monarchie' ? 1.25 : this.regime === 'commune' ? 0.78 : 1);
     this.res.pieces += collected;
-    // Dépenses publiques : entretien des bâtiments et services.
-    const UPKEEP = { hutte: 0, maison: 0.004, immeuble: 0.03, ferme: 0.006, bucheron: 0.004,
-      carriere: 0.006, temple: 0.03, ecole: 0.05, clinique: 0.06, marche: 0.02, atelier: 0.015,
-      garde: 0.05, grenier: 0.01, aqueduc: 0.09, universite: 0.16, usine: 0.12, spatioport: 0.8 };
+    // Entretien réel de chaque bâtiment achevé + salaires publics.
     let upkeep = 0;
-    for (const [type, n] of Object.entries(this.buildingCounts())) upkeep += (UPKEEP[type] || 0.01) * n;
-    upkeep *= (this.has('informatique') ? 0.65 : 1) * 0.38;
-    // Aide sociale : redistribution réelle, en pièces puis en nourriture.
-    const aid = Math.min(this.res.pieces, this.pop * 0.0035 * (L.aideSociale / 50));
-    // Services gratuits : ils coûtent, c'est le prix des droits.
-    const services = (L.santeGratuite ? this.pop * 0.0016 : 0)
-      + (L.ecoleObligatoire ? this.agents.filter(a => a.age >= 5 && a.age < 16).length * 0.006 : 0)
-      + (L.religionEtat && this.faith ? this.countB('temple') * 0.02 : 0);
+    for (const [type, n] of Object.entries(this.buildingCounts()))
+      upkeep += (BUILDINGS[type].upkeep || 0.01) * n;
+    const WAGES = { enseignant: 0.035, soignant: 0.04, garde: 0.038, pretre: 0.02,
+      savant: 0.055, ingenieur: 0.05, magasinier: 0.018, jardinier: 0.02 };
+    let wages = 0;
+    for (const [job, wage] of Object.entries(WAGES)) wages += (this._jobCounts?.[job] || 0) * wage;
+    upkeep = (upkeep + wages) * (this.has('informatique') ? 0.72 : 1) * this.diff().upkeep;
+    const aid = Math.min(this.res.pieces + collected, this.pop * 0.0042 * (L.aideSociale / 50));
+    const services = (L.santeGratuite ? this.pop * 0.0022 : 0)
+      + (L.ecoleObligatoire ? this.agents.filter(a => a.age >= 5 && a.age < 16).length * 0.008 : 0)
+      + (L.religionEtat && this.faith ? this.countB('temple') * 0.03 : 0);
     const expenses = upkeep + aid + services;
     const paid = Math.min(this.res.pieces, expenses);
     this.res.pieces -= paid;
-    this._deficit = expenses > paid + 0.01; // trésor vide : services dégradés
+    this._deficit = expenses > paid + 0.01;
     this._aidFunded = expenses > 0 ? Math.min(1, paid / expenses) : 1;
-    if (aid > 0 && !this._deficit) this.res.nourriture += aid * 0.55;
+    if (aid > 0 && !this._deficit) this.res.nourriture += aid * 0.5;
     this._taxDay = collected;
     this._expenseDay = expenses;
     this._upkeepDay = upkeep;
+    // inégalités : part de richesse des 10 % les plus riches (échantillon)
+    if (this.day % 30 === 0 && this.agents.length > 40) {
+      const wealth = this.agents.map(a => a.wealth).sort((a, b) => b - a);
+      const total = wealth.reduce((sum, v) => sum + v, 0) || 1;
+      const top = wealth.slice(0, Math.max(1, Math.floor(wealth.length / 10))).reduce((sum, v) => sum + v, 0);
+      this.inequality = Math.max(0, Math.min(1, (top / total - 0.18) * 1.5));
+    }
   }
 
   migration() {
-    const room = this.housing() - this.pop;
-    if (room <= 0) return;
-    if (this.res.nourriture < this.pop * 3) return;
-    const attract = (this.avgMood - 48) / 50 + (this.laws.immigration - 50) / 90 + (this.famine ? -1.2 : 0.25)
-      + (this.pop < 20 ? 0.55 : 0) + (this.hasWonder('phare') ? 0.35 : 0) + (this.hasTradition('accueil') ? 0.4 : 0);
-    if (attract > 0 && this.rng() < attract * 0.022 * Math.min(3, this.pop / 60 + 0.4)) {
-      const n = Math.min(room, 1 + Math.floor(this.rng() * Math.min(5, this.pop / 60 + 1)));
-      for (let i = 0; i < n; i++) this.spawn(Math.floor(this.rand(16, 45)));
-      this.stats.migrants += n;
-      if (this.pop < 300) this.pushLog(`${n} migrant${n > 1 ? 's' : ''} rejoignent la colonie, attirés par sa réputation.`, 'joie');
+    if (this.day % 30 !== 0) return; // les gens bougent au rythme des mois
+    const room = this.effectiveHousing() - this.pop;
+    const svc = this.services();
+    const foodDays = this.pop ? this.res.nourriture / (this.pop * 0.62) : 99;
+    const jobsFree = Math.max(0, this.jobsTotal() - (this._jobCounts ? Object.entries(this._jobCounts)
+      .filter(([j]) => !['cueilleur','enfant','retraite','sans'].includes(j)).reduce((sum, [, n]) => sum + n, 0) : 0));
+    if (room > 0 && foodDays > 16 && this.foodRatio > 0.85) {
+      const attract = (this.avgMood - 50) / 42 + (this.laws.immigration - 50) / 75
+        + (svc.index - 0.55) * 1.1 + (jobsFree > 4 ? 0.35 : 0)
+        + (this.pop < 20 ? 0.8 : 0) + (this.hasWonder('phare') ? 0.3 : 0)
+        + (this.hasTradition('accueil') ? 0.35 : 0) - this.unrest / 130;
+      if (attract > 0) {
+        const cap = this.pop < 40 ? (this.day % 60 === 0 ? 1 : 0) : Math.max(1, Math.round(this.pop * (0.0048 + Math.max(0, this.tierIdx - 2) * 0.0022) * this.diff().growth)); // les grandes villes attirent
+        const n = Math.min(room, cap, Math.max(0, Math.round(attract * cap * this.rand(0.5, 1.3))));
+        for (let i = 0; i < n; i++) this.spawn(Math.floor(this.rand(16, 45)));
+        if (n > 0) {
+          this.stats.migrants += n;
+          if (this.pop < 300) this.pushLog(`${n} migrant${n > 1 ? 's' : ''} rejoignent la colonie, attirés par sa réputation.`, 'joie');
+        }
+      }
     }
-    // émigration si malheur
-    if (this.avgMood < 34 && this.pop > 12 && this.rng() < 0.02) {
-      const idx = Math.floor(this.rng() * this.agents.length);
-      const [gone] = this.agents.splice(idx, 1);
-      this.pushLog(`${gone.name} quitte la colonie, déçu par les conditions de vie.`, 'alerte');
+    // émigration : malheur, famine ou services effondrés font partir les gens
+    const misery = (this.avgMood < 40 ? (40 - this.avgMood) / 40 : 0)
+      + (this.foodRatio < 0.75 ? 0.5 : 0) + (svc.index < 0.35 && this.pop > 120 ? 0.35 : 0)
+      + (this.unrest > 55 ? 0.4 : 0);
+    if (misery > 0.25 && this.pop > 14) {
+      const leaving = Math.min(this.agents.length - 8,
+        Math.max(1, Math.round(this.pop * 0.006 * misery * this.rand(0.6, 1.4))));
+      for (let i = 0; i < leaving && this.agents.length > 8; i++) {
+        const idx = Math.floor(this.rng() * this.agents.length);
+        const [gone] = this.agents.splice(idx, 1);
+        if (this.pop < 200 && i === 0) this.pushLog(`${gone.name} quitte la colonie, déçu par les conditions de vie.`, 'alerte');
+      }
+      if (this.aggregatePop > 0) this.aggregatePop *= (1 - 0.004 * misery);
     }
   }
 
@@ -1236,17 +1587,51 @@ export class Sim {
   get pendingEvent() { return this.eventState?.pending || null; }
   get chronicle() { return this.eventState?.chronicle || []; }
 
+  tierRequirements(idx = this.tierIdx + 1) {
+    const tier = TIERS[idx];
+    if (!tier) return [];
+    const req = tier.req || {};
+    const out = [{ label: `${tier.pop.toLocaleString('fr-CA')} habitants`, ok: this.pop >= tier.pop,
+      detail: `${this.pop.toLocaleString('fr-CA')} / ${tier.pop.toLocaleString('fr-CA')}` }];
+    for (const techId of req.techs || []) {
+      const t = TECHS.find(x => x.id === techId);
+      out.push({ label: `Technologie : ${t.name}`, ok: this.has(techId), detail: this.has(techId) ? 'découverte' : 'à découvrir' });
+    }
+    for (const [type, n] of Object.entries(req.buildings || {})) {
+      out.push({ label: `${BUILDINGS[type].name} ×${n}`, ok: this.countB(type) >= n,
+        detail: `${this.countB(type)} / ${n} achevé${n > 1 ? 's' : ''}` });
+    }
+    if (req.regime) out.push({ label: 'Une constitution', ok: !!this.regime, detail: this.regime ? 'adoptée' : 'à adopter (onglet Lois)' });
+    if (req.wonder) {
+      const w = WONDERS.find(x => x.id === req.wonder);
+      out.push({ label: w.name, ok: this.hasWonder(req.wonder), detail: this.hasWonder(req.wonder) ? 'achevée' : 'à bâtir' });
+    }
+    if (req.tradeDeals) {
+      const deals = this.neighbors.filter(n => n.tradeDeal).length;
+      out.push({ label: `${req.tradeDeals} accords commerciaux`, ok: deals >= req.tradeDeals, detail: `${deals} / ${req.tradeDeals}` });
+    }
+    if (req.minRelation) {
+      const worst = Math.min(...this.neighbors.map(n => n.relation));
+      out.push({ label: `Relations ≥ ${req.minRelation} avec tous les voisins`, ok: worst >= req.minRelation,
+        detail: `plus basse : ${Math.round(worst)}` });
+    }
+    return out;
+  }
+  nextTierReady() {
+    if (this.tierIdx >= TIERS.length - 1) return false;
+    return this.tierRequirements().every(r => r.ok);
+  }
   checkTier() {
-    while (this.tierIdx < TIERS.length - 1 && this.pop >= TIERS[this.tierIdx + 1].pop) {
+    while (this.tierIdx < TIERS.length - 1 && this.nextTierReady()) {
       this.tierIdx++;
       this.pushLog(`ÉCHELLE SUPÉRIEURE : votre ${TIERS[this.tierIdx - 1].name.toLowerCase()} devient une ${this.tier.name.toLowerCase()} ! ${this.tier.desc}`, 'tier');
       recordEvent(this, {
         family: 'echelle-' + this.tier.id, category: 'gouvernance', kind: 'tier', major: true,
         title: `De ${TIERS[this.tierIdx - 1].name.toLowerCase()} à ${this.tier.name.toLowerCase()}`,
-        text: `Avec ${this.pop} habitants en l’an ${this.year()}, la communauté change d’échelle. ${this.tier.desc} Ce qui fonctionnait pour quelques familles ne suffira plus : il faudra des institutions.`,
+        text: `Avec ${this.pop} habitants en l’an ${this.year()}, ses institutions et ses technologies, la communauté change d’échelle. ${this.tier.desc} Ce qui fonctionnait avant ne suffira plus : les attentes montent avec la taille.`,
         actors: [], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
       });
-      this.res.pieces += 50 * this.tierIdx;
+      this.res.pieces += 40 * this.tierIdx;
       if (this.tier.id === 'planete') this.victory = true;
       else this.offerTradition();
     }
@@ -1280,7 +1665,322 @@ export class Sim {
     }
   }
 
+
+  // ---------- placement hybride : automatique logique par défaut ----------
+  quantityUnlocked(qty) { return this.tierIdx >= (QUANTITY_UNLOCK[qty] ?? 99); }
+  // Construit qty bâtiments placés logiquement (urbanisme de findBuildSpot).
+  // Au-delà de 1, ils deviennent un projet qui se développe dans le temps,
+  // limité par ressources, chantiers et espace : pas de spam gratuit.
+  buildAuto(type, qty = 1) {
+    if (!BUILDINGS[type] || !this.quantityUnlocked(qty)) return 0;
+    if (qty === 1) return this.build(type) ? 1 : 0;
+    const affordable = Math.min(qty, this.maxSites() * 6);
+    if (!this.canBuild(type)) return 0;
+    this.projects.push({ kind: 'groupe', type, remaining: affordable, total: affordable,
+      day: this.day, nextDay: this.day });
+    this.pushLog(`Projet lancé : ${affordable} × ${BUILDINGS[type].name.toLowerCase()}, bâtis progressivement là où la ville les appelle.`, 'info');
+    return affordable;
+  }
+  startDistrictProject(id) {
+    const def = DISTRICT_PROJECTS[id];
+    if (!def || this.tierIdx < def.tier) return false;
+    if (this.projects.some(pr => pr.kind === 'quartier' && pr.id === id)) return false;
+    this.projects.push({ kind: 'quartier', id, plan: [...def.plan], total: def.plan.length,
+      day: this.day, nextDay: this.day });
+    this.pushLog(`Grand projet : ${def.name.toLowerCase()} — il grandira organiquement, rue après rue.`, 'tier');
+    recordEvent(this, {
+      family: 'quartier-' + id, category: 'construction', kind: 'joie', major: true,
+      title: `Naissance d’un quartier : ${def.name.toLowerCase()}`,
+      text: `${def.desc} En l’an ${this.year()}, la ${this.tier.name.toLowerCase()} de ${this.pop} habitants se donne un nouveau morceau de ville, pensé comme un ensemble plutôt qu’accumulé au hasard.`,
+      actors: [], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+    });
+    return true;
+  }
+  projectTick() {
+    if (!this.projects?.length) return;
+    for (const pr of this.projects) {
+      if (this.day < pr.nextDay) continue;
+      const type = pr.kind === 'groupe' ? pr.type : pr.plan[0];
+      if (!type) continue;
+      if (this.canBuild(type) && this.build(type)) {
+        if (pr.kind === 'groupe') pr.remaining--;
+        else pr.plan.shift();
+        pr.nextDay = this.day + 26 + Math.floor(this.rng() * 30);
+      } else {
+        pr.nextDay = this.day + 45; // on attend ressources ou bras libres
+      }
+    }
+    const before = this.projects.length;
+    this.projects = this.projects.filter(pr => pr.kind === 'groupe' ? pr.remaining > 0 : pr.plan.length > 0);
+    if (this.projects.length < before) this.pushLog('Un grand projet de quartier est achevé. La ville a un nouveau visage.', 'joie');
+  }
+
+  // ---------- échelle pays : implantations secondaires ----------
+  settlementSpots() {
+    return [
+      { x: 0.34, y: 0.3 }, { x: 1.72, y: 0.78 }, { x: 0.48, y: 1.78 },
+      { x: 1.66, y: 1.62 }, { x: 0.3, y: 1.05 }, { x: 1.45, y: 0.24 },
+    ].filter(spot => !this.settlements.some(st => Math.hypot(st.x - spot.x, st.y - spot.y) < 0.2));
+  }
+  canFoundSettlement(type) {
+    const def = SETTLEMENT_TYPES[type];
+    if (!def || this.tierIdx < def.tier) return false;
+    if (!this.settlementSpots().length) return false;
+    return Object.entries(def.cost).every(([r, c]) => this.res[r] >= c);
+  }
+  foundSettlement(type, name) {
+    if (!this.canFoundSettlement(type)) return false;
+    const def = SETTLEMENT_TYPES[type];
+    for (const [r, c] of Object.entries(def.cost)) this.res[r] -= c;
+    const spot = this.settlementSpots()[0];
+    const names = ['Val-des-Brumes', 'Port-Lumière', 'Haute-Rive', 'Clairval', 'Roc-Aube', 'Sableclair'];
+    const settlement = { type, name: name || names[this.settlements.length % names.length],
+      x: spot.x, y: spot.y, pop: 24, foundedDay: this.day, level: 1 };
+    this.settlements.push(settlement);
+    this.pushLog(`FONDATION : ${settlement.name} (${def.name.toLowerCase()}) naît au loin. Le pays prend forme.`, 'tier');
+    recordEvent(this, {
+      family: 'implantation-' + type, category: 'gouvernance', kind: 'tier', major: true,
+      title: `Fondation de ${settlement.name}`,
+      text: `Des colons partent fonder ${settlement.name}, ${def.name.toLowerCase()} de la ${this.tier.name.toLowerCase()}. ${def.desc} La carte de la civilisation ne tient plus en une seule ville.`,
+      actors: [], place: settlement.name,
+      context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+    });
+    return settlement;
+  }
+  settlementTick() {
+    if (!this.settlements?.length || this.day % 30 !== 0) return;
+    for (const st of this.settlements) {
+      const cap = 140 * st.level * (st.type === 'capitale' ? 6 : st.type === 'port' ? 3 : 1.6);
+      st.pop = Math.max(8, Math.min(cap, st.pop * (1 + this.rand(-0.004, 0.016) * this.diff().growth)));
+      if (st.pop > cap * 0.92 && st.level < 5) { st.level++; }
+      // contributions mensuelles à la capitale
+      if (st.type === 'village') this.res.nourriture += st.pop * 0.16;
+      if (st.type === 'port') this.res.pieces += st.pop * 0.05;
+      if (st.type === 'capitale') { this.res.pieces += st.pop * 0.035; this.res.savoir += st.pop * 0.002; }
+      this.res.pieces += st.pop * 0.012 * (this.laws.taxes / 10);
+    }
+  }
+  countryPop() { return this.pop + Math.round((this.settlements || []).reduce((sum, st) => sum + st.pop, 0)); }
+
+  // ---------- personnages d'exception : talents, rôles, institutions ----------
+  talentScores(a) {
+    const rep = this.eventState?.memory?.reputations?.[a.id]?.score || 0;
+    const traitBonus = (t, v) => a.trait === t ? v : 0;
+    const base = (seed) => {
+      const h = Math.sin(a.id * 127.1 + seed * 311.7) * 43758.5453;
+      return (h - Math.floor(h)) * 34; // talent inné déterministe par personne
+    };
+    return {
+      genie: base(1) + a.education * 6.2 + traitBonus('inventif', 14) + (['savant','chercheur','enseignant'].includes(a.job) ? 10 : 0),
+      force: base(2) + a.health * 0.42 + traitBonus('audacieux', 12) + (['garde','bucheron','tailleur','ouvrier'].includes(a.job) ? 9 : 0),
+      politique: base(3) + a.social * 0.3 + a.education * 2.4 + traitBonus('ambitieux', 13) + rep * 2,
+      influence: base(4) + a.social * 0.38 + Math.min(18, a.wealth * 0.12) + traitBonus('sociable', 12) + rep * 2.4,
+      art: base(5) + a.meaning * 0.3 + traitBonus('inventif', 8) + (a.job === 'artiste' ? 16 : 0),
+      foi: base(6) + (a.faith ? 20 : 0) + traitBonus('pieux', 15) + (a.job === 'pretre' ? 14 : 0),
+      commerce: base(7) + Math.min(24, a.wealth * 0.16) + traitBonus('ambitieux', 8) + (['marchand','artisan'].includes(a.job) ? 12 : 0),
+      medecine: base(8) + a.education * 4.4 + traitBonus('généreux', 9) + (a.job === 'soignant' ? 16 : 0),
+    };
+  }
+  // Top 50 des habitants d'exception, regroupés par talent dominant.
+  topTalents(limit = 50) {
+    const adults = this.agents.filter(a => a.age >= 16);
+    const scored = adults.map(a => {
+      const scores = this.talentScores(a);
+      const [talent, score] = Object.entries(scores).sort((x, y) => y[1] - x[1])[0];
+      return { agent: a, scores, talent, score: Math.round(score) };
+    }).sort((x, y) => y.score - x.score).slice(0, limit);
+    return scored;
+  }
+  assignRole(agentId, role) {
+    const a = this.agents.find(x => x.id === agentId);
+    const ROLES = { universite: 'Recteur de l’université', laboratoire: 'Directeur du laboratoire',
+      theatre: 'Directeur du théâtre', television: 'Voix de la télévision',
+      parti: 'Chef de parti', conseil: 'Conseiller de la cité' };
+    if (!a || !ROLES[role]) return false;
+    if (['universite','laboratoire','theatre','television'].includes(role) && !this.countB(role)) return false;
+    a.role = role;
+    this.pushLog(`${a.name} devient ${ROLES[role].toLowerCase()}.`, 'joie');
+    if (role === 'parti') this.foundParty(a);
+    return true;
+  }
+  foundParty(leader) {
+    if (this.pop < 300 || this.parties.some(p => p.leaderId === leader.id)) return false;
+    const doctrines = [
+      { name: 'Parti du Pain et des Toits', axis: 'social' },
+      { name: 'Alliance des Marchands Libres', axis: 'liberal' },
+      { name: 'Ordre et Tradition', axis: 'conservateur' },
+      { name: 'Les Verts de la Rivière', axis: 'ecolo' },
+      { name: 'Front des Savants', axis: 'progressiste' },
+    ];
+    const d = doctrines[this.parties.length % doctrines.length];
+    const party = { name: d.name, axis: d.axis, leaderId: leader.id, leaderName: leader.name,
+      support: Math.round(12 + this.rng() * 22), foundedDay: this.day };
+    this.parties.push(party);
+    recordEvent(this, {
+      family: 'parti-' + this.parties.length, category: 'gouvernance', kind: 'decision', major: true,
+      title: `Naissance du ${party.name}`,
+      text: `${leader.name}, figure ${this.talentScores(leader).politique > 55 ? 'politique née' : 'respectée'} de la cité, fonde le ${party.name}. Ses partisans réclament une autre direction pour les ${this.pop} habitants. La politique moderne commence.`,
+      actors: [leader.name], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+    });
+    return party;
+  }
+  institutionTick() {
+    // prodiges : l'université et le laboratoire font éclore des génies
+    if (this.day % 30 === 0 && (this.countB('universite') || this.countB('laboratoire'))) {
+      const candidates = this.topTalents(12).filter(t => t.talent === 'genie' && t.score >= 72
+        && !this.prodigies.some(pr => pr.agentId === t.agent.id));
+      if (candidates.length && this.rng() < 0.3) {
+        const c = candidates[0];
+        this.prodigies.push({ agentId: c.agent.id, name: c.agent.name, sinceDay: this.day, discoveries: 0 });
+        recordEvent(this, {
+          family: 'prodige-' + c.agent.id, category: 'savoir', kind: 'joie', major: true,
+          title: `Un prodige : ${c.agent.name}`,
+          text: `À ${Math.floor(c.agent.age)} ans, ${c.agent.name} éblouit ${this.countB('laboratoire') ? 'le laboratoire' : 'l’université'}. Ses carnets circulent, ses questions dérangent, ses réponses changent les métiers. La cité tient peut-être son prochain grand nom.`,
+          actors: [c.agent.name], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+        });
+      }
+    }
+    // les prodiges accélèrent la recherche et signent des découvertes
+    if (this.research && this.prodigies.length) {
+      this.researchProgress = (this.researchProgress || 0) + this.prodigies.length * 0.35;
+    }
+    if (this.day % 360 === 200 && this.prodigies.length && this.rng() < 0.55) {
+      const pr = this.prodigies[Math.floor(this.rng() * this.prodigies.length)];
+      pr.discoveries++;
+      this.res.savoir += 60 + this.tierIdx * 40;
+      recordEvent(this, {
+        family: 'decouverte-prodige-' + pr.agentId + '-' + pr.discoveries, category: 'savoir', kind: 'tech', major: true,
+        title: `Découverte de ${pr.name}`,
+        text: `${pr.name} publie un résultat qui fait le tour des ateliers et des écoles. Le savoir de la cité bondit, et les voisins commencent à envoyer leurs étudiants ici.`,
+        actors: [pr.name], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+      });
+    }
+    // prix Nobel (prix des Étoiles dans cet univers), tous les ~8 ans
+    const year = this.year();
+    if (this.countB('universite') && this.prodigies.length && year - this._lastAwardYear >= 8 && this.day % 360 === 300) {
+      this._lastAwardYear = year;
+      const laureate = [...this.prodigies].sort((a, b) => b.discoveries - a.discoveries)[0];
+      this.awards.push({ name: laureate.name, year, prize: 'Prix des Étoiles' });
+      for (const a of this.agents) a.mood = Math.min(98, a.mood + 3);
+      recordEvent(this, {
+        family: 'prix-etoiles-' + year, category: 'savoir', kind: 'tier', major: true,
+        title: `Prix des Étoiles : ${laureate.name}`,
+        text: `Le jury international couronne ${laureate.name} pour l’ensemble de son œuvre. La ${this.tier.name.toLowerCase()} de ${this.pop} habitants rayonne bien au-delà de ses frontières.`,
+        actors: [laureate.name], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+      });
+    }
+    // partis : soutien vivant, élections tous les 5 ans
+    if (this.parties.length && this.day % 90 === 0) {
+      for (const party of this.parties) {
+        const leaderAlive = this.agents.some(a => a.id === party.leaderId);
+        let drift = this.rand(-2.4, 2.4) + (leaderAlive ? 0.4 : -3);
+        if (party.axis === 'social') drift += this.inequality * 3 - this.laws.aideSociale / 40;
+        if (party.axis === 'liberal') drift += (18 - this.laws.taxes) / 12;
+        if (party.axis === 'ecolo') drift += this.pollution * 1.6 - this.laws.environnement / 45;
+        if (party.axis === 'conservateur') drift += this.unrest / 35;
+        if (party.axis === 'progressiste') drift += this.countB('universite') * 0.5;
+        party.support = Math.max(1, Math.min(72, party.support + drift));
+      }
+    }
+    if (this.parties.length >= 2 && year - this._lastElectionYear >= 5 && this.day % 360 === 120) {
+      this._lastElectionYear = year;
+      const winner = [...this.parties].sort((a, b) => b.support - a.support)[0];
+      recordEvent(this, {
+        family: 'election-' + year, category: 'gouvernance', kind: 'decision', major: true,
+        title: `Élections de l’an ${year} : le ${winner.name} en tête`,
+        text: `Avec ${Math.round(winner.support)} % des voix, le ${winner.name} de ${winner.leaderName} domine le scrutin. Ses électeurs attendent des actes ; ses adversaires préparent déjà la revanche.`,
+        actors: [winner.leaderName], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+      });
+    }
+    // succession : les rôles des disparus se libèrent
+    if (this.day % 90 === 0) {
+      const alive = new Set(this.agents.map(a => a.id));
+      this.prodigies = this.prodigies.filter(pr => alive.has(pr.agentId));
+    }
+  }
+
   // ---------- sérialisation ----------
+
+  // ---------- diplomatie, guerre, alertes (décisions Pablo 2026-12-30) ----------
+  // Conquêtes et alliances possibles ; on peut perdre des territoires,
+  // jamais la partie. Alertes graduées avant toute perte majeure.
+  militaryPower() {
+    return Math.round(this.pop * 0.08 + this.countB('garde') * 60
+      + (this.has('ingenierie') ? this.pop * 0.03 : 0)
+      + (this.has('electricite') ? this.pop * 0.05 : 0));
+  }
+  proposeAlliance(idx) {
+    const n = this.neighbors[idx];
+    if (!n || n.allied || n.annexed || n.relation < 45 || this.tierIdx < 2) return false;
+    n.allied = true; n.relation = Math.min(100, n.relation + 10);
+    this.pushLog(`Alliance scellée avec ${n.name} : commerce, défense mutuelle et fêtes communes.`, 'joie');
+    return true;
+  }
+  warBlockReason(idx) {
+    const n = this.neighbors[idx];
+    if (!n) return 'Voisin inconnu.';
+    if (n.annexed) return `${n.name} fait déjà partie de ton pays.`;
+    if (n.allied) return `${n.name} est ton allié : romps d’abord l’alliance.`;
+    if (this.tierIdx < 3) return 'Il faut l’échelle Ville pour lever une armée.';
+    if ((this.wars || []).length) return 'Une campagne est déjà en cours.';
+    if (this.res.nourriture < this.pop * 2) return 'Réserves de nourriture insuffisantes pour une campagne (warning : famine probable).';
+    return null;
+  }
+  declareWar(idx) {
+    const reason = this.warBlockReason(idx);
+    if (reason) return { ok: false, reason };
+    const n = this.neighbors[idx];
+    n.relation = -80; n.tradeDeal = false;
+    this.wars = this.wars || [];
+    this.wars.push({ neighbor: n.name, startDay: this.day, progress: 0,
+      power: this.militaryPower(), enemyPower: Math.round(n.pop * 0.14 + 40) });
+    this.pushLog(`⚠️ Guerre déclarée à ${n.name}. Campagne longue : surveille nourriture, moral et trésor — une défaite coûtera un territoire, pas la partie.`, 'danger');
+    return { ok: true };
+  }
+  warTick() {
+    if (!this.wars?.length || this.day % 30 !== 0) return;
+    const w = this.wars[0];
+    const n = this.neighbors.find(x => x.name === w.neighbor);
+    if (!n) { this.wars.shift(); return; }
+    this.res.nourriture = Math.max(0, this.res.nourriture - this.pop * 0.15);
+    this.res.pieces = Math.max(0, this.res.pieces - 8 - this.tierIdx * 6);
+    w.power = this.militaryPower();
+    const ratio = w.power / Math.max(1, w.enemyPower);
+    w.progress += (ratio - 0.85) * this.rand(0.6, 1.4);
+    if (w.progress >= 3) {
+      n.annexed = true; n.relation = 20;
+      this.settlements = this.settlements || [];
+      this.settlements.push({ type: 'village', name: n.name, pop: n.pop, x: n.x, y: n.y, foundedDay: this.day, annexed: true });
+      this.wars.shift();
+      this.pushLog(`🏳️ ${n.name} est annexée après ${Math.round((this.day - w.startDay) / 30)} mois de campagne. Son peuple rejoint ton pays.`, 'joie');
+    } else if (w.progress <= -3) {
+      this.wars.shift();
+      const lost = (this.settlements || []).pop();
+      this.res.pieces = Math.max(0, this.res.pieces * 0.6);
+      this.pushLog(`Défaite face à ${n.name} : ${lost ? lost.name + ' est perdue, ' : ''}le trésor est pillé. La civilisation se relève, cicatrisée mais debout.`, 'danger');
+    } else if (w.progress < -1.5) {
+      this.pushLog(`⚠️ La campagne contre ${n.name} tourne mal : renforce la garde, les réserves et le moral, ou prépare-toi à perdre un territoire.`, 'danger');
+    }
+  }
+  // Alertes graduées et explicites (jamais de destruction surprise).
+  alerts() {
+    const out = [];
+    const daysFood = this.pop > 0 ? this.res.nourriture / (this.pop * 0.62) : 999;
+    if (daysFood < 20) out.push({ level: 3, text: `🚨 Nourriture : ${Math.floor(daysFood)} jours de réserves. Famine imminente si rien ne change.` });
+    else if (daysFood < 60) out.push({ level: 2, text: `⚠️ Nourriture : ${Math.floor(daysFood)} jours de réserves. Fermes, grenier ou commerce conseillés.` });
+    else if (daysFood < 120 && this.pop > 60) out.push({ level: 1, text: `Nourriture : ${Math.floor(daysFood)} jours de réserves, à surveiller.` });
+    const svc = this.services();
+    if (this.pop > 80 && svc.index < 0.45) out.push({ level: 2, text: `⚠️ Services débordés (${Math.round(svc.index * 100)} %) : départs et maladies en hausse.` });
+    else if (this.pop > 80 && svc.index < 0.6) out.push({ level: 1, text: `Services tendus (${Math.round(svc.index * 100)} %) : eau, santé, éducation ou parcs à renforcer.` });
+    if (this.res.pieces < 5 && this.tierIdx >= 2) out.push({ level: 2, text: '⚠️ Trésor vide : entretien et salaires impayés, services dégradés.' });
+    if ((this.unrest || 0) > 55) out.push({ level: 3, text: '🚨 Agitation critique : révolte probable. Baisse les taxes, aide sociale ou garde.' });
+    else if ((this.unrest || 0) > 35) out.push({ level: 1, text: 'Agitation en hausse : écoute les factions.' });
+    for (const n of this.neighbors || []) {
+      if (!n.annexed && n.relation < -45) out.push({ level: 2, text: `⚠️ ${n.name} est hostile (relation ${Math.round(n.relation)}) : raid ou guerre possible.` });
+    }
+    if (this.wars?.length) out.push({ level: 2, text: `⚔️ Campagne en cours contre ${this.wars[0].neighbor} (avantage ${this.wars[0].progress >= 0 ? 'pour toi' : 'contre toi'}).` });
+    return out.sort((a, b) => b.level - a.level);
+  }
   serialize() {
     return JSON.stringify({
       day: this.day, res: this.res, agents: this.agents, buildings: this.buildings,
@@ -1291,13 +1991,19 @@ export class Sim {
       neighbors: this.neighbors, districts: this.districts, wonders: this.wonders,
       worldVersion: WORLD_VERSION, worldSeed: this.worldSeed, seed: this.seed,
       regime: this.regime, storyteller: this.storyteller, victory: this.victory, yearStart: this._yearStart, civic: this._civic || {},
+      difficulty: this.difficulty, researchProgress: this.researchProgress || 0, forest: this.forest,
+      inequality: this.inequality || 0, tradeCooldown: this._tradeCooldown || {},
       traditions: this.traditions, pendingTradition: this.pendingTradition,
+      projects: this.projects || [], settlements: this.settlements || [],
+      parties: this.parties || [], prodigies: this.prodigies || [], awards: this.awards || [],
+      lastAwardYear: this._lastAwardYear || 0, lastElectionYear: this._lastElectionYear || 0, wars: this.wars || [],
     });
   }
   static deserialize(json) {
     const d = JSON.parse(json);
     const s = new Sim(999);
     Object.assign(s, d);
+    delete s._terrainGrid; delete s._grid; s._gridVersion = -1; // caches liés à la graine 999 du constructeur
     s.techs = new Set(d.techs);
     // Sauvegardes antérieures au moteur d'événements : état frais, rien ne casse.
     if (!s.eventState || !s.eventState.memory) s.eventState = createEventState();
@@ -1326,8 +2032,23 @@ export class Sim {
     if (!s.wonders) s.wonders = {};
     if (s.regime === undefined) s.regime = null;
     if (!s.storyteller) s.storyteller = 1;
+    s.difficulty = DIFFICULTIES[d.difficulty] ? d.difficulty : 'equilibre';
+    s.researchProgress = d.researchProgress || 0;
+    s.forest = d.forest ?? 0.85;
+    s.inequality = d.inequality || 0;
+    s._tradeCooldown = d.tradeCooldown || {};
+    s.foodRatio = 1;
+    for (const b of s.buildings || []) {
+      if (b.construction === undefined) b.construction = 0; // anciennes sauvegardes : tout est bâti
+      if (b.type === 'ferme' && b.quality === undefined) b.quality = 1;
+    }
+    // Ancienne partie géante : on ne supprime ni habitants ni bâtiments ;
+    // les plafonds et services ramèneront l'économie graduellement.
     s.victory = !!d.victory; s._yearStart = d.yearStart || null; s._civic = d.civic || {};
     s.traditions = d.traditions || []; s.pendingTradition = d.pendingTradition || null;
+    s.projects = d.projects || []; s.settlements = d.settlements || [];
+    s.parties = d.parties || []; s.prodigies = d.prodigies || []; s.awards = d.awards || [];
+    s._lastAwardYear = d.lastAwardYear || 0; s._lastElectionYear = d.lastElectionYear || 0; s.wars = d.wars || [];
     nextId = d.nextId || 100000;
     return s;
   }

@@ -16,11 +16,11 @@
   <div class="clockbox">
     <div id="dateLabel">An 1 · Printemps</div>
     <div class="speed" role="group" aria-label="Vitesse">
-      <button data-speed="0" title="Pause">⏸</button>
-      <button data-speed="1" class="on" title="Vitesse normale">▶</button>
-      <button data-speed="4" title="Rapide">⏩</button>
-      <button data-speed="16" title="Très rapide">⏭</button>
-      <button id="soundBtn" title="Son">🔊</button>
+      <button data-speed="0" title="Pause" aria-label="Pause">⏸</button>
+      <button data-speed="1" class="on" title="Vitesse normale" aria-label="Vitesse normale">▶</button>
+      <button data-speed="4" title="Rapide" aria-label="Rapide">⏩</button>
+      <button data-speed="16" title="Très rapide" aria-label="Très rapide">⏭</button>
+      <button id="soundBtn" title="Son" aria-label="Son">🔊</button>
     </div>
   </div>
 </header>
@@ -29,6 +29,7 @@
   <section id="mapwrap">
     <canvas id="map"></canvas>
     <div id="tierProgress"><div id="tierBar"></div><span id="tierText"></span></div>
+    <button id="scaleBadge" title="Échelle de la carte — toucher pour changer de vue (village, ville, pays, planète)" aria-label="Changer d’échelle de carte">🗺️ Village</button>
     <div id="toast" hidden></div>
     <div id="inspector" hidden></div>
     <div id="placing" hidden><span id="placingText">Choisis un emplacement sur la carte</span> <button id="cancelPlace">Annuler</button></div>
@@ -36,18 +37,19 @@
       <button id="zoomIn" title="Zoomer" aria-label="Zoomer">+</button>
       <button id="zoomOut" title="Dézoomer" aria-label="Dézoomer">−</button>
       <button id="zoomHome" title="Recentrer sur la colonie" aria-label="Recentrer sur la colonie">⌂</button>
+      <button id="zoomPlanet" title="Vue planète" aria-label="Vue planète">🌍</button>
     </div>
     <canvas id="minimap" width="264" height="264" title="Mini-carte : touche pour te déplacer" aria-label="Mini-carte"></canvas>
   </section>
 
   <aside id="panel">
-    <nav id="tabs" role="tablist">
+    <nav id="tabs" role="tablist" aria-label="Domaines">
       <button data-tab="vue" class="on">Vue</button>
       <button data-tab="construire">Construire</button>
-      <button data-tab="lois">Lois</button>
-      <button data-tab="foi">Foi</button>
-      <button data-tab="techno">Techno</button>
       <button data-tab="peuple">Peuple</button>
+      <button data-tab="institutions">Institutions</button>
+      <button data-tab="politique">Politique</button>
+      <button data-tab="monde">Monde</button>
       <button data-tab="chronique">Chronique</button>
     </nav>
     <div id="tabContent"></div>
@@ -88,10 +90,16 @@
     <div class="intro-emoji">🌱</div>
     <h1>GENÈSE</h1>
     <p class="tagline">Trois voyageurs. Un feu. Une rivière.<br>De cette colonie naîtra peut-être un village, une ville, une nation… une planète.</p>
-    <p class="how">Chaque habitant est un agent vivant : il a faim, il aime, il croit, il travaille, il vieillit. Toi, tu fixes les <b>taxes</b>, les <b>lois</b>, la <b>foi</b> et les <b>technologies</b>. Le reste émerge.</p>
-    <label>Nom de ta colonie <input id="colonyName" value="Aube-Nouvelle" maxlength="28"></label>
-    <button id="startBtn">Fonder la colonie</button>
+    <p class="how">Une partie longue, à ton rythme : 5 minutes ou 1 heure, ton monde t’attend. Tu places les quartiers, tu nommes les grands personnages, tu influences leurs décisions. On ne perd jamais la partie — on se relève, cicatrisé, après des avertissements clairs.</p>
     <button id="continueBtn" hidden>Continuer la partie sauvegardée</button>
+    <p id="saveSummary" class="muted" hidden></p>
+    <p id="newGameLabel" class="how" hidden>— ou fonder une nouvelle civilisation —</p>
+    <label>Nom de ta colonie <input id="colonyName" value="Aube-Nouvelle" maxlength="28"></label>
+    <div class="difficulty" role="group" aria-label="Difficulté">
+      <span class="difficulty-title">Difficulté</span>
+      <div class="difficulty-grid" id="difficultyGrid"></div>
+    </div>
+    <button id="startBtn">Fonder la colonie</button>
   </div>
 </div>
 
