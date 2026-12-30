@@ -99,7 +99,7 @@ function burst(x, y, color = '#bfea3c', n = 14) {
   }
   if (particles.length > 260) particles.splice(0, particles.length - 260);
 }
-function floater(x, y, text, color = '#eef2e6') {
+function floater(x, y, text, color = '#f2efe3') {
   floaters.push({ x, y, text, color, life: 1 });
   if (floaters.length > 24) floaters.shift();
 }
@@ -221,13 +221,13 @@ function drawMap(t) {
     ctx.fillStyle = 'rgba(0,0,0,.35)';
     ctx.beginPath(); ctx.ellipse(x, y + 22, 30, 7, 0, 0, 7); ctx.fill();
     if (!st.built) {
-      ctx.strokeStyle = 'rgba(242,193,78,.8)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(233,185,73,.8)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
       ctx.strokeRect(x - 24, y - 30, 48, 52); ctx.setLineDash([]);
-      ctx.fillStyle = '#f2c14e'; ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#e9b949'; ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(`🏗️ ${Math.round(st.progress * 100)}%`, x, y + 4);
     } else {
       const glow = 0.5 + Math.sin(t / 700) * 0.2;
-      ctx.fillStyle = `rgba(242,193,78,${glow * 0.25})`;
+      ctx.fillStyle = `rgba(233,185,73,${glow * 0.25})`;
       ctx.beginPath(); ctx.arc(x, y - 8, 34, 0, 7); ctx.fill();
       ctx.font = '40px serif'; ctx.textAlign = 'center';
       ctx.fillText(w.icon, x, y + 12);
@@ -241,7 +241,7 @@ function drawMap(t) {
     const bob = Math.sin(t / 180 + a.id) * 1.2;
     ctx.fillStyle = 'rgba(0,0,0,.3)';
     ctx.beginPath(); ctx.ellipse(x, y + 5, 4, 1.8, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = a.sick > 0 ? '#9db38a' : a.age < 14 ? '#f2c14e' : a.faith ? '#e8ddff' : '#f0e6d2';
+    ctx.fillStyle = a.sick > 0 ? '#9db38a' : a.age < 14 ? '#e9b949' : a.faith ? '#e8ddff' : '#f0e6d2';
     ctx.beginPath(); ctx.arc(x, y + bob, a.age < 14 ? 3.6 : 4.8, 0, 7); ctx.fill();
     ctx.fillStyle = a.sex === 'f' ? '#c95d7b' : '#4a7fb5';
     ctx.fillRect(x - 3, y + 3 + bob, 6, 5);
@@ -252,7 +252,7 @@ function drawMap(t) {
   if (night > 0.02) { ctx.fillStyle = `rgba(10,14,40,${night})`; ctx.fillRect(0, 0, W, H); }
   // neige / pluie saisonnière
   if (season === 'Hiver' || sim.drought > 0) {
-    ctx.fillStyle = season === 'Hiver' ? 'rgba(255,255,255,.8)' : 'rgba(242,193,78,.35)';
+    ctx.fillStyle = season === 'Hiver' ? 'rgba(255,255,255,.8)' : 'rgba(233,185,73,.35)';
     for (let i = 0; i < 70; i++) {
       const x = (hash(i, 31) * W + t / (season === 'Hiver' ? 22 : 60) * (i % 5 + 1)) % W;
       const y = (hash(i, 47) * H + t / 14 * (i % 3 + 1)) % H;
@@ -268,7 +268,7 @@ function drawMap(t) {
       ctx.fillStyle = 'rgba(8,11,7,.55)';
       const w = ctx.measureText(d.name).width + 14;
       ctx.beginPath(); ctx.roundRect(x - w / 2, y - 11, w, 19, 9); ctx.fill();
-      ctx.fillStyle = 'rgba(238,242,230,.92)';
+      ctx.fillStyle = 'rgba(242,239,227,.92)';
       ctx.fillText(d.name, x, y + 3);
     }
   }
@@ -282,20 +282,20 @@ function drawMap(t) {
       ctx.globalAlpha = 0.82;
       drawBuilding({ type: placing, x: pointerPos.x, y: pointerPos.y }, t);
       ctx.restore();
-      ctx.strokeStyle = ok ? '#bfea3c' : '#ff7a66';
+      ctx.strokeStyle = ok ? '#bfea3c' : '#ff8a70';
       ctx.lineWidth = 2.5;
       ctx.setLineDash(ok ? [] : [6, 5]);
       ctx.strokeRect(gx - 24, gy - 24, 48, 48);
       ctx.setLineDash([]);
       ctx.font = '700 15px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = ok ? '#bfea3c' : '#ff7a66';
+      ctx.fillStyle = ok ? '#bfea3c' : '#ff8a70';
       ctx.fillText(ok ? '✓' : '✕ ressources insuffisantes', gx, gy - 34);
     }
   }
   ctx.restore();
 }
 
-const ROOFS = { hutte: '#8a5a33', maison: '#a33f2e', immeuble: '#5a6b7a', ferme: '#c9a227', temple: '#e8ddff', ecole: '#4a7fb5', clinique: '#e8f2f2', marche: '#d97b29', atelier: '#7a5a3a', garde: '#4a4a55', grenier: '#9a7b3a', universite: '#3a5a8a', usine: '#6b4a3a', spatioport: '#cfd8e3', bucheron: '#5a4632', carriere: '#8a8a92', aqueduc: '#6fc3df' };
+const ROOFS = { hutte: '#8a5a33', maison: '#a33f2e', immeuble: '#5a6b7a', ferme: '#c9a227', temple: '#e8ddff', ecole: '#4a7fb5', clinique: '#e8f2f2', marche: '#d97b29', atelier: '#7a5a3a', garde: '#4a4a55', grenier: '#9a7b3a', universite: '#3a5a8a', usine: '#6b4a3a', spatioport: '#cfd8e3', bucheron: '#5a4632', carriere: '#8a8a92', aqueduc: '#7fc8e8' };
 function drawBuilding(b, t) {
   const x = b.x * W, y = b.y * H;
   const big = ['immeuble', 'universite', 'usine', 'spatioport', 'temple'].includes(b.type);
@@ -380,7 +380,7 @@ canvas.addEventListener('click', e => {
       ${a.sick > 0 ? '<p>🤒 Malade en ce moment</p>' : ''}
       <p class="muted">💭 ${thoughtsOf(a).join(' · ')}</p>`;
     box.hidden = false;
-    burst(a.x, a.y, '#6fc3df', 8);
+    burst(a.x, a.y, '#7fc8e8', 8);
     return;
   }
   let bestB = null; bestD = 0.05;
@@ -546,7 +546,7 @@ function checkObjectives() {
   while ((o = currentObjective()) && o.done(sim)) {
     objectivesDone.push(o.id);
     for (const [r, v] of Object.entries(o.reward || {})) sim.res[r] = (sim.res[r] || 0) + v;
-    toast(`🎯 Objectif atteint : ${o.title}`); sfx.objective(); burst(0.5, 0.42, '#f2c14e', 26);
+    toast(`🎯 Objectif atteint : ${o.title}`); sfx.objective(); burst(0.5, 0.42, '#e9b949', 26);
     if (tab === 'vue') renderPanel();
   }
 }
@@ -695,7 +695,7 @@ function drawChart() {
   const cv = $('#chart'); if (!cv) return;
   const g = cv.getContext('2d'); const W2 = cv.width, H2 = cv.height;
   g.clearRect(0, 0, W2, H2);
-  if (history.length < 2) { g.fillStyle = '#a7b39a'; g.font = '26px sans-serif'; g.fillText('La courbe se dessine avec le temps…', 20, 90); return; }
+  if (history.length < 2) { g.fillStyle = '#a9b39b'; g.font = '26px sans-serif'; g.fillText('La courbe se dessine avec le temps…', 20, 90); return; }
   const maxPop = Math.max(...history.map(h => h.pop), 10);
   const line = (get, max, color) => {
     g.strokeStyle = color; g.lineWidth = 3; g.beginPath();
@@ -706,9 +706,9 @@ function drawChart() {
     g.stroke();
   };
   line(h => h.pop, maxPop, '#bfea3c');
-  line(h => h.mood, 100, '#6fc3df');
+  line(h => h.mood, 100, '#7fc8e8');
   g.fillStyle = '#bfea3c'; g.font = '22px sans-serif'; g.fillText('population', 16, 28);
-  g.fillStyle = '#6fc3df'; g.fillText('moral', 170, 28);
+  g.fillStyle = '#7fc8e8'; g.fillText('moral', 170, 28);
 }
 
 function viewBuild() {
@@ -835,7 +835,7 @@ function bindLaws() {
   });
   document.querySelectorAll('[data-regime]').forEach(b => b.onclick = () => {
     if (confirm('Ce choix constitutionnel est définitif. Continuer ?') && sim.enactRegime(b.dataset.regime)) {
-      sfx.tier(); burst(0.5, 0.4, '#f2c14e', 40); renderHUD(); renderPanel(); save();
+      sfx.tier(); burst(0.5, 0.4, '#e9b949', 40); renderHUD(); renderPanel(); save();
     }
   });
   for (const id of ['taxes', 'heuresTravail', 'aideSociale', 'immigration', 'environnement']) {
@@ -1107,7 +1107,7 @@ function loop(t) {
     $('#victoryText').textContent = `${colonyName} compte ${fmt(sim.pop)} habitants en l’an ${sim.year()}. ${sim.chronicle.length} événements racontés, ${sim.stats.naissances} naissances, ${sim.stats.revoltes} révoltes, une civilisation.`;
     $('#victory').hidden = false;
     sfx.tier();
-    burst(0.5, 0.35, '#f2c14e', 60);
+    burst(0.5, 0.35, '#e9b949', 60);
   }
   if (started && speed > 0 && !sim.pendingEvent && !sim.pendingTradition) {
     acc += dt * speed;
@@ -1124,7 +1124,7 @@ function loop(t) {
       const newest = sim.log[0];
       if (newest && newest.day !== lastLogDay && ['tier', 'alerte', 'joie', 'foi', 'tech'].includes(newest.kind)) {
         lastLogDay = newest.day; toast(newest.msg.split(' — ')[0]);
-        if (newest.kind === 'tier') { sfx.tier(); burst(0.5, 0.4, '#f2c14e', 42); }
+        if (newest.kind === 'tier') { sfx.tier(); burst(0.5, 0.4, '#e9b949', 42); }
         else if (newest.kind === 'alerte') sfx.alert();
         else if (newest.kind === 'foi') sfx.faith();
       }
