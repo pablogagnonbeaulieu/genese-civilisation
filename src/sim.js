@@ -9,7 +9,9 @@ import { createEventState, tickEvents, resolvePendingEvent, recordEvent, eventMo
 import {
   planetFor, generateWorldCities, worldToLatLon, latLonToWorld,
   angularDistance, distanceKm, colonySiteCheck, CAPITAL_CENTER, makeRng, hashSeed,
+  RARE_BIOMES, rareBiomeOf, biomeEffects,
 } from './world.js';
+export { RARE_BIOMES };
 
 export const MAX_AGENTS = 1200;
 
@@ -54,13 +56,21 @@ export const TECHS = [
 export const ERA_TIER = ['Colonie', 'Village', 'Bourg', 'Ville', 'Cité', 'Nation'];
 
 export const DIFFICULTIES = {
-  paisible: { name: 'Paisible', cost: 0.85, consume: 0.92, growth: 1.15, upkeep: 0.8, storyteller: 0.55,
-    desc: 'Coûts doux, destins cléments : pour bâtir un beau monde sans se battre contre lui.' },
-  equilibre: { name: 'Équilibré', cost: 1, consume: 1, growth: 1, upkeep: 1, storyteller: 1,
-    desc: 'La simulation telle qu’elle est pensée : chaque échelle se mérite.' },
-  impitoyable: { name: 'Impitoyable', cost: 1.2, consume: 1.12, growth: 0.85, upkeep: 1.25, storyteller: 1.7,
-    desc: 'Chantiers chers, bouches affamées, destin dramatique. Bonne chance.' },
+  paisible: { name: 'Paisible', cost: 0.85, consume: 0.92, growth: 1.15, upkeep: 0.8, storyteller: 0.55, rival: 0.72,
+    desc: 'Coûts doux, destins cléments, rivaux lents : pour bâtir un beau monde sans se battre contre lui.' },
+  equilibre: { name: 'Équilibré', cost: 1, consume: 1, growth: 1, upkeep: 1, storyteller: 1, rival: 1,
+    desc: 'La simulation telle qu’elle est pensée : chaque échelle se mérite, les rivaux rattrapent avec le temps.' },
+  impitoyable: { name: 'Impitoyable', cost: 1.2, consume: 1.12, growth: 0.85, upkeep: 1.25, storyteller: 1.7, rival: 1.38,
+    desc: 'Chantiers chers, bouches affamées, destin dramatique, rivaux vifs. Bonne chance.' },
 };
+// Courbe des rivaux (demande Pablo 2026-12-31) : avantage net au joueur
+// en début de partie, rattrapage progressif, défi réel ensuite. Le
+// facteur module croissance saisonnière, plafond et progrès technique.
+export function rivalPace(year, difficulty = 'equilibre') {
+  const base = year <= 5 ? 0.22 : year <= 15 ? 0.42 : year <= 30 ? 0.72
+    : year <= 50 ? 1.0 : year <= 80 ? 1.18 : 1.32;
+  return base * (DIFFICULTIES[difficulty]?.rival ?? 1);
+}
 
 // Faveur divine et miracles : le joueur est un dieu qui nomme et influence,
 // pas un gestionnaire tout-puissant. La faveur se régénère lentement (temples,
@@ -275,7 +285,7 @@ export class Sim {
     this.seed = seed;
     this.worldSeed = seed;
     this.worldVersion = WORLD_VERSION;
-    this.rng = mulberry32(seed);
+    this.rng = mulberry32(typeof seed === 'string' ? hashSeed(seed) : seed);
     this.day = 0;
     this.res = { nourriture: 90, bois: 65, pierre: 10, savoir: 0, pieces: 20, foi: 0 };
     this.agents = [];
@@ -328,6 +338,7 @@ export class Sim {
     this._stagnation = { pop: 3, sinceDay: 0 };
     this.seasonalObjective = null;
     this._aggregateMood = 62;
+    this.discoveredContinents = []; // biomes rares découverts (chronique + faveur)
     this._cohortJobCounts = {};
     this.pollution = 0;
     this.drought = 0; this.epidemic = 0; this.epidemicName = null;
@@ -853,7 +864,7 @@ export class Sim {
       while (used.has(name)) name = this.pick(names);
       used.add(name);
       const ll = worldToLatLon(spots[i].x, spots[i].y);
-      const pop = Math.round(this.rand(18, 90));
+      const pop = Math.round(this.rand(10, 48));
       out.push({
         name, specialty: specialties[i % specialties.length],
         temperament: this.pick(temperaments),
@@ -862,6 +873,7 @@ export class Sim {
         tradeDeal: false, lastGift: -9999, distance: Math.round(this.rand(1, 4)),
         x: spots[i].x, y: spots[i].y, lat: ll.lat, lon: ll.lon,
         continentId: 0, overseas: false, distanceKm: distanceKm(CAPITAL_CENTER, ll),
+        rareBiome: null, techEra: 0, techProgress: 0,
       });
     }
     // Civilisations des autres continents : présentes dès la fondation,
@@ -883,7 +895,8 @@ export class Sim {
         distance: Math.max(12, Math.round(km / 170)), // jours de traversée
         x: local.x, y: local.y, lat: city.lat, lon: city.lon,
         continentId: city.continentId, continentName: city.continentName,
-        biome: city.biome, overseas: true, distanceKm: km,
+        biome: city.biome, rareBiome: city.rareBiome || null,
+        overseas: true, distanceKm: km, techEra: 0, techProgress: 0,
       });
     }
     return out;
@@ -894,22 +907,61 @@ export class Sim {
     return n?.overseas && !this.has('navigation')
       ? 'Navigation hauturière requise pour traverser l’océan.' : null;
   }
+  // Découverte d'un continent rare : chronique + faveur, une seule fois.
+  discoverContinent(continentId) {
+    const cont = this.planet().continents[continentId];
+    if (!cont?.rareBiome) return null;
+    this.discoveredContinents = this.discoveredContinents || [];
+    if (this.discoveredContinents.includes(continentId)) return null;
+    this.discoveredContinents.push(continentId);
+    const biome = RARE_BIOMES[cont.rareBiome];
+    this.favor = Math.min(this.favorMax(), (this.favor || 0) + 8);
+    this.pushLog(`${biome.icon} Découverte : ${cont.name || 'un continent'} — ${biome.name}. ${biome.desc}`, 'joie');
+    recordEvent(this, {
+      family: 'biome-rare-' + cont.rareBiome + '-' + continentId,
+      category: 'exploration', kind: 'tier', major: true,
+      title: `${biome.icon} ${biome.name}`,
+      text: `Les cartographes nomment enfin ${cont.name || 'cette terre'} : ${biome.name.toLowerCase()}. ${biome.desc} La chronique retiendra le jour où le monde s’est élargi.`,
+      actors: [], place: cont.name || biome.name,
+      context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+    });
+    return biome;
+  }
   neighborTick() {
     if (this.day % 90 !== 0) return; // chaque saison
+    const pace = rivalPace(this.year(), this.difficulty);
     for (const n of this.neighbors) {
       if (n.annexed) continue;
-      const cap = Math.max(n.homePop || 0, 140 * Math.pow(2.35, this.tierIdx)) * (n.temperament === 'expansionniste' ? 1.5 : 1);
-      n.pop = Math.max(5, Math.min(cap, Math.round(n.pop * (1 + this.rand(-0.008, 0.02)))));
+      const fx = biomeEffects(n, this.planet());
+      // Plafond lui aussi freiné tôt : les grandes villes lointaines
+      // ne figent plus à 4 000 habitants dès l'an 1, elles y arrivent.
+      const capBase = Math.max((n.homePop || 0) * (0.55 + 0.45 * Math.min(1, pace)),
+        140 * Math.pow(2.35, this.tierIdx) * Math.min(1.25, pace));
+      const cap = capBase * (n.temperament === 'expansionniste' ? 1.5 : 1) * (0.9 + fx.growth * 0.1);
+      const seasonal = this.rand(-0.004, 0.024) * pace * fx.growth
+        * (n.temperament === 'expansionniste' ? 1.25 : 1);
+      n.pop = Math.max(5, Math.min(cap, n.pop * (1 + seasonal))); // flottant : l'arrondi figeait les petits villages
+      // Progrès technique rival : ères franchies lentement au départ,
+      // au rythme du joueur ensuite. Visible dans Monde.
+      n.techEra = n.techEra || 0; n.techProgress = n.techProgress || 0;
+      if (n.techEra < 5) {
+        n.techProgress += pace * (0.010 + Math.log10(Math.max(10, n.pop)) * 0.005)
+          * (n.temperament === 'marchand' ? 1.15 : 1);
+        if (n.techProgress >= 1) {
+          n.techProgress = 0; n.techEra++;
+          if (n.overseas && this.has('navigation'))
+            this.pushLog(`📚 ${n.name} entre dans une nouvelle ère technique (${ERA_TIER[n.techEra] || n.techEra}).`, 'info');
+        }
+      }
       let drift = this.rand(-2.2, 2.2)
         + (this.laws.immigration - 50) / 60
         + (n.tradeDeal ? 1.1 : 0)
         + (n.temperament === 'expansionniste' && this.pop > n.pop * 1.6 ? -1.6 : 0)
         + (n.temperament === 'pacifique' ? 0.7 : 0);
       n.relation = Math.max(-100, Math.min(100, n.relation + drift));
-      // accord commercial : revenu saisonnier selon la relation
       if (n.tradeDeal && this.has('monnaie')) {
         this.res.pieces += Math.max(0, (3 + n.relation * 0.09) * (1 + this.tierIdx * 0.35))
-          * (n.allied ? 1.8 : 1) * (n.overseas ? 2.6 : 1); // commerce lointain lucratif
+          * (n.allied ? 1.8 : 1) * (n.overseas ? 2.6 : 1) * fx.trade;
       }
       if (n.allied) this.attractivityBonus = Math.min(14, (this.attractivityBonus || 0) + 0.15);
     }
@@ -2286,20 +2338,27 @@ export class Sim {
     const svcIdx = this.services().index;
     for (const st of this.settlements) {
       st.level = st.level || 1;
-      const cap = this.settlementCap(st);
+      const fx = biomeEffects(st, this.planet());
+      const cap = this.settlementCap(st) * (0.85 + fx.growth * 0.15);
       const growth = (0.0009 + svcIdx * 0.0032 + Math.max(0, (this.avgMood ?? 60) - 55) * 0.00012
-        + (this.attractivityBonus || 0) * 0.001) * this.diff().growth;
+        + (this.attractivityBonus || 0) * 0.001) * this.diff().growth * fx.growth;
       st.pop = Math.max(8, Math.min(cap, st.pop * (1 + growth * this.rand(0.6, 1.4))));
       if (st.pop > cap * 0.9 && st.level < 12) {
         st.level++;
         this.pushLog(`${st.name} grandit : niveau ${st.level}, ${Math.round(st.pop)} habitants.`, 'joie');
       }
       // contributions mensuelles à la capitale, à l'échelle de la ville
-      if (st.type === 'village') this.res.nourriture += st.pop * 0.12;
-      if (st.type === 'port') this.res.pieces += st.pop * 0.04;
-      if (st.type === 'capitale') { this.res.pieces += st.pop * 0.045; this.res.savoir += st.pop * 0.004; }
-      if (st.type === 'colonie') { this.res.pieces += st.pop * 0.06; this.res.savoir += st.pop * 0.003; }
-      this.res.pieces += st.pop * 0.016 * (this.laws.taxes / 10);
+      if (st.type === 'village') this.res.nourriture += st.pop * 0.12 * fx.food;
+      if (st.type === 'port') this.res.pieces += st.pop * 0.04 * fx.trade;
+      if (st.type === 'capitale') { this.res.pieces += st.pop * 0.045 * fx.pieces; this.res.savoir += st.pop * 0.004 * fx.savoir; }
+      if (st.type === 'colonie') {
+        this.res.pieces += st.pop * 0.06 * fx.pieces * fx.trade;
+        this.res.savoir += st.pop * 0.003 * fx.savoir;
+        this.res.nourriture += st.pop * 0.05 * fx.food;
+        this.res.bois += st.pop * 0.018 * fx.wood;
+        this.res.pierre += st.pop * 0.016 * fx.stone;
+      }
+      this.res.pieces += st.pop * 0.016 * (this.laws.taxes / 10) * fx.pieces;
     }
   }
   // ---------- colonisation planétaire (planète jouable) ----------
@@ -2343,7 +2402,7 @@ export class Sim {
     const expedition = {
       name: name || names[(this.settlements.length + (this.expeditions || []).length) % names.length],
       lat, lon, continentId: plan.terrain.continentId,
-      continentName: plan.continent?.name || null,
+      continentName: plan.continent?.name || null, rareBiome: plan.continent?.rareBiome || null,
       departDay: this.day, arriveDay: this.day + plan.days, days: plan.days, km: plan.km,
       pop: 36,
     };
@@ -2370,10 +2429,11 @@ export class Sim {
       const settlement = {
         type: 'colonie', name: e.name, pop: e.pop, level: 1,
         x: local.x, y: local.y, lat: e.lat, lon: e.lon,
-        continentId: e.continentId, continentName: e.continentName,
+        continentId: e.continentId, continentName: e.continentName, rareBiome: e.rareBiome || null,
         overseas: true, foundedDay: this.day,
       };
       this.settlements.push(settlement);
+      this.discoverContinent(e.continentId);
       this.pushLog(`⛵ ${e.name} est fondée sur ${e.continentName || 'un autre continent'} ! La planète devient un pays.`, 'tier');
       recordEvent(this, {
         family: 'colonie-' + e.name, category: 'gouvernance', kind: 'tier', major: true,
@@ -2600,7 +2660,7 @@ export class Sim {
     n.relation = -80; n.tradeDeal = false;
     this.wars = this.wars || [];
     this.wars.push({ neighbor: n.name, startDay: this.day, progress: 0,
-      power: this.militaryPower(), enemyPower: Math.round(n.pop * 0.14 + 40) });
+      power: this.militaryPower(), enemyPower: Math.round(n.pop * 0.14 * (1 + (n.techEra || 0) * 0.16) + 40) });
     this.pushLog(`⚠️ Guerre déclarée à ${n.name}. Campagne longue : surveille nourriture, moral et trésor — une défaite coûtera un territoire, pas la partie.`, 'danger');
     return { ok: true };
   }
@@ -2626,6 +2686,7 @@ export class Sim {
       this.settlements = this.settlements || [];
       this.settlements.push({ type: n.overseas ? 'colonie' : 'village', name: n.name, pop: n.pop,
         x: n.x, y: n.y, lat: n.lat, lon: n.lon, continentId: n.continentId,
+        rareBiome: n.rareBiome || null,
         overseas: !!n.overseas, foundedDay: this.day, annexed: true, level: 1 });
       this.wars.shift();
       this.pushLog(`🏳️ ${n.name} est annexée après ${Math.round((this.day - w.startDay) / 30)} mois de campagne. Son peuple rejoint ton pays.`, 'joie');
@@ -2691,7 +2752,7 @@ export class Sim {
       researchQueue: this.researchQueue || [], roleVacancies: this.roleVacancies || [],
       attractivityBonus: this.attractivityBonus || 0, lawShock: this._lawShock || 0,
       stagnation: this._stagnation || null, seasonalObjective: this.seasonalObjective || null,
-      aggregateMood: this._aggregateMood ?? 62,
+      aggregateMood: this._aggregateMood ?? 62, discoveredContinents: this.discoveredContinents || [],
     });
   }
   static deserialize(json) {
@@ -2778,7 +2839,7 @@ export class Sim {
     s._lastReliefDay = typeof d.lastReliefDay === 'number' ? d.lastReliefDay : -100000;
     s._lastAbove14Day = typeof d.lastAbove14Day === 'number' ? d.lastAbove14Day : (d.day || 0);
     s._accueilTension = 0; s._entretienPaid = false;
-    s.rng = mulberry32(s.seed ?? 424242);
+    s.rng = mulberry32(typeof s.seed === 'string' ? hashSeed(s.seed) : (s.seed ?? 424242));
     if (typeof d.rngState === 'number') s.rng.setState(d.rngState);
     else for (let i = 0; i < ((d.day || 0) % 997); i++) s.rng(); // anciennes sauvegardes : décaler la séquence
     s.researchQueue = Array.isArray(d.researchQueue) ? d.researchQueue : [];
@@ -2788,6 +2849,17 @@ export class Sim {
     s._stagnation = d.stagnation || { pop: s.pop, sinceDay: s.day || 0 };
     s.seasonalObjective = d.seasonalObjective || null;
     s._aggregateMood = typeof d.aggregateMood === 'number' ? d.aggregateMood : 62;
+    s.discoveredContinents = Array.isArray(d.discoveredContinents) ? d.discoveredContinents : [];
+    // Graines/biomes/rivaux : anciennes sauvegardes complétées sans
+    // réduire les populations déjà établies de la partie.
+    for (const n of s.neighbors || []) {
+      n.techEra = n.techEra || 0; n.techProgress = n.techProgress || 0;
+      if (n.rareBiome === undefined)
+        n.rareBiome = s.planet().continents[n.continentId]?.rareBiome || null;
+    }
+    for (const st of s.settlements || [])
+      if (st.rareBiome === undefined)
+        st.rareBiome = s.planet().continents[st.continentId]?.rareBiome || null;
     delete s.rngState; delete s.lawShock; delete s.stagnation; delete s.aggregateMood;
     delete s.miracleCooldowns; delete s.lastReliefDay; delete s.lastAbove14Day;
     nextId = d.nextId || 100000;

@@ -607,3 +607,78 @@ on ne construit pas encore directement dans une colonie visitée
 prouvé par bot (voir chantier 30 points). Prochaines tranches
 possibles : construction locale dans les colonies, notables des
 villes distantes, frontières/politique par continent.
+
+## Journal — 2026-12-31 : graines, biomes rares, rivaux lents
+
+Demandes de Pablo (10 h 45) : choix/partage de graine, biomes ou
+continents plus rares, colonies et pays adverses plus lents au départ.
+
+**Graine de planète.** Champ optionnel à la fondation (texte libre,
+ex. « Kali-42 », borné 48 caractères), bouton 🎲, aperçu vivant :
+mini-carte planétaire + résumé (continents, îlots, civilisations,
+terres rares) sans lancer la partie. Vide = graine lisible tirée au
+hasard (« Brume-777 ») puis affichée. En partie : graine dans Vue
+(carte copiable + partage) et Monde ; lien `?graine=…` préremplit
+l'écran d'accueil sans écraser une sauvegarde (confirmation avant
+nouvelle partie inchangée), `navigator.share` sur mobile sinon copie.
+Même graine = même planète, mêmes continents, biomes et villes
+prouvé par test ; graine texte sauvée/restaurée ; sauvegardes
+existantes intactes.
+
+**10 terres rares** (couche procédurale par graine, RNG séparé pour
+ne pas déplacer la géographie existante ; capitale toujours en biome
+accueillant) : 🌋 Terres de cendre fertile (nourriture/pierre, risque
+éruption), 🏝️ Archipel des marées (commerce ×1,5, tempête),
+🏜️ Désert des oasis d'or (pièces, sécheresse), ⛏️ Toundra des filons
+(pierre/pièces, hiver rude), 🌿 Jungle des remèdes (bois/savoir,
+fièvre), 🌀 Anneau de la mer intérieure (croissance/commerce, marée
+exceptionnelle), 🌫️ Terres de brume savante (savoir ×1,45,
+égarement), 🪨 Canyon des échos (pierre, éboulement), 🌲 Forêt des
+géants (bois ×1,6, incendie), 🌾 Steppe des vents (croissance/
+nourriture, vent sec). Chaque terre rare : terrain spécial visible
+sphère/continent/sol, effets réels sur croissance et contributions
+des colonies/implantations et sur commerce/croissance des voisins,
+famille d'événements procéduraux liée au foyer réel, découverte
+récompensée (+8 faveur, chronique majeure, une seule fois).
+Fréquences mesurées sur 600 graines : 24,1 % des continents
+non-capitale, 2,30 terres rares/planète, 555/600 planètes avec au
+moins une terre rare ; par biome 1,62 % (anneau) à 3,00 %
+(volcanique) des continents.
+
+**Rivaux lents au départ.** Courbe `rivalPace(année, difficulté)` :
+22 % du rythme plein jusqu'à l'an 5, 42 % à 15 ans, 72 % à 30 ans,
+100 % à 50 ans, 118 % à 80 ans, 132 % ensuite ; ×0,72 Paisible,
+×1 Équilibré, ×1,38 Impitoyable. Voisins proches initiaux 10-48 hab.
+(avant 18-90), villes distantes 70-~1 520 hab. (avant jusqu'à
+~5 300), plafond et croissance saisonnière freinés par la courbe,
+ère technique rivale propre (visible dans Monde, puissance de guerre
++16 %/ère). Colonies du joueur non ralenties.
+Mesures bot équilibré, avant → après (médianes) :
+- Graine 42 Équilibré an 5 : joueur 24 ; proches 73 → 31, distants
+  652 → 175 (max 3 901 → 734). An 15 : joueur 135 ; proches 93 → 35,
+  distants 818 → 200. An 30 : joueur 552 ; proches 124 → 55,
+  distants 1 115 → 311. An 50 : joueur 1 713 ; proches 218 → 148,
+  distants 1 778 → 781 (max 1 817, ère technique médiane 3).
+- Graine 2026 an 50 : joueur 1 622, distants médiane 503 → 1 009
+  (max 2 725) ; graine 7 an 50 : joueur 1 138, distants 654.
+- Paisible 42 an 50 : joueur 2 652, distants 482, ère 2.
+  Impitoyable 42 an 50 : joueur 1 428, distants 1 470 (max 2 271),
+  ère 4 — la menace revient en fin de partie, sans game over.
+Le joueur compétent mène les proches dès ~15 ans et la médiane
+distante dès ~30 ans ; les plus grandes villes lointaines restent
+comparables à 50 ans.
+
+Suites : graines-biomes-rivaux (nouvelle, 645 vérifications),
+planète jouable, planète, npm test, gameplay, 30 points, PWA vertes ;
+événements : échec « histoires trop semblables » préexistant (5 textes
+partagés A/D), inchangé. Playtests mobile 390×844 et bureau : lien
+?graine=Kali-42 prérempli, aperçu, 🎲, fondation, copie presse-papier
+vérifiée (« Kali-42 »), Monde biomes/rythme, visite continent rare →
+découverte toast + chronique, zoom sol, sphère bureau. Zéro erreur
+console, 2 boucles de captures.
+
+Limites honnêtes : l'aperçu de graine révèle les terres rares (choix
+assumé pour choisir sa planète) ; forme des continents inchangée
+(anneau/archipel se distinguent par terrain, couleur et effets, pas
+par une géométrie nouvelle, pour ne pas casser les parties) ;
+construction directe en colonie visitée et arc 100 M toujours ouverts.

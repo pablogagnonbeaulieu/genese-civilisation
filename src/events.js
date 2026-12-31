@@ -12,6 +12,8 @@
 // simulation) : testable sous Node, sans DOM. Les effets sont des données
 // sérialisables, jamais des fonctions, pour survivre à la sauvegarde.
 
+import { RARE_BIOMES } from './world.js';
+
 const JOB_LABEL = {
   sans: 'habitante', cueilleur: 'cueilleuse', agriculteur: 'agricultrice',
   bucheron: 'bûcheronne', tailleur: 'tailleuse de pierre', pretre: 'prêtresse',
@@ -377,6 +379,35 @@ function candidates(sim) {
       effects: [{ type: 'res', res: 'nourriture', amount: Math.round(pop * 0.25) }, { type: 'mood', amount: 1.5 }],
     };
   });
+
+  // ----- biomes rares : seulement si le monde joué y a un foyer -----
+  add('biome-rare', 1500, () => 1.5,
+    () => [...(sim.settlements || []), ...(sim.neighbors || []).filter(n => n.tradeDeal || n.allied)]
+      .some(x => x.rareBiome && RARE_BIOMES[x.rareBiome]), () => {
+      const places = [...(sim.settlements || []),
+        ...(sim.neighbors || []).filter(n => n.tradeDeal || n.allied)]
+        .filter(x => x.rareBiome && RARE_BIOMES[x.rareBiome]);
+      const place = sim.pick(places);
+      const biome = RARE_BIOMES[place.rareBiome];
+      const a = pickActor(sim, adults);
+      const fortune = sim.rng() < 0.58;
+      const gainRes = biome.effects.pieces >= 1.2 ? 'pieces'
+        : biome.effects.savoir >= 1.2 ? 'savoir'
+        : biome.effects.stone >= 1.3 ? 'pierre'
+        : biome.effects.wood >= 1.3 ? 'bois' : 'nourriture';
+      const amount = Math.round(sim.rand(18, 55) * scale(sim) * 0.32);
+      return {
+        title: fortune ? `${biome.icon} La fortune de ${place.name}` : `${biome.icon} ${biome.risk[0].toUpperCase() + biome.risk.slice(1)} à ${place.name}`,
+        category: 'exploration', kind: fortune ? 'joie' : 'alerte', major: (place.pop || 0) > 800,
+        text: fortune
+          ? `Des nouvelles arrivent de ${place.name}, au cœur des ${biome.name.toLowerCase()} : la saison y a été généreuse, et un convoi rapporte de quoi remplir les réserves. ${a ? `${describe(sim, a)}, qui avait parié sur cette terre étrange, sourit sans rien dire` : 'Les sceptiques se taisent'}.`
+          : `Un messager arrive de ${place.name} : ${biome.risk} a frappé les ${biome.name.toLowerCase()}. On répare, on rationne, on se relève — c’est le prix connu d’une terre rare, et personne là-bas ne parle de partir.`,
+        actors: a ? [a] : [], place: place.name,
+        effects: fortune
+          ? [{ type: 'res', res: gainRes, amount }, { type: 'mood', amount: 1.5 }]
+          : [{ type: 'res', res: gainRes, amount: -Math.round(amount * 0.55) }, { type: 'moodTemp', amount: -1.5, days: 45 }],
+      };
+    });
 
   // ----- santé -----
   add('epidemie', 1700, () => 0.85 + (housingShort ? 1 : 0) + (hasB(sim, 'aqueduc') ? -0.7 : 0.4),

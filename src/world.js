@@ -122,6 +122,103 @@ const CITY_SUFFIX = [
   'saules', 'cendre', 'aurore', 'vent', 'marée', 'forêt', 'source', 'étoile',
 ];
 
+// ------------------------------------------------------- biomes rares
+// Couche de rareté procédurale (demande Pablo 2026-12-31) : un continent
+// non-capitale peut porter un trait rare, visible sur la sphère et au sol,
+// avec de vrais effets quand on y fonde une colonie ou qu'on y commerce.
+// La capitale reste toujours accueillante. L'affectation utilise un RNG
+// séparé : la géographie des parties existantes ne bouge pas.
+export const RARE_BIOMES = {
+  volcanique: { name: 'Terres de cendre fertile', icon: '🌋', weight: 7, terrain: 'volcan',
+    desc: 'Cendres riches et sources chaudes : récoltes et pierre abondantes, mais la montagne gronde parfois.',
+    effects: { growth: 1.16, food: 1.24, wood: 0.92, stone: 1.38, pieces: 1.06, savoir: 1.04, trade: 1.05 },
+    risk: 'éruption', color: [92, 62, 54] },
+  archipel: { name: 'Archipel des marées', icon: '🏝️', weight: 8, terrain: 'atoll',
+    desc: 'Lagons, poissons et vents porteurs : le commerce y fleurit, les tempêtes aussi.',
+    effects: { growth: 1.1, food: 1.18, wood: 0.9, stone: 0.82, pieces: 1.22, savoir: 1, trade: 1.5 },
+    risk: 'tempête', color: [84, 168, 158] },
+  oasis: { name: 'Désert des oasis d’or', icon: '🏜️', weight: 7, terrain: 'oasis',
+    desc: 'Sable, sel et pierres précieuses autour d’oasis disputées : pauvre en grain, riche en trésor.',
+    effects: { growth: 0.94, food: 0.82, wood: 0.62, stone: 1.18, pieces: 1.45, savoir: 1.12, trade: 1.34 },
+    risk: 'sécheresse', color: [222, 184, 104] },
+  toundraMinerale: { name: 'Toundra des filons', icon: '⛏️', weight: 7, terrain: 'filon',
+    desc: 'Mousses froides sur des filons de métal : croissance lente, pierre et pièces remarquables.',
+    effects: { growth: 0.9, food: 0.86, wood: 0.88, stone: 1.55, pieces: 1.3, savoir: 1.05, trade: 1.12 },
+    risk: 'hiver rude', color: [128, 150, 138] },
+  jungle: { name: 'Jungle des remèdes', icon: '🌿', weight: 7, terrain: 'jungle',
+    desc: 'Bois précieux, plantes médicinales et savoir des guérisseurs, au prix des fièvres.',
+    effects: { growth: 1.05, food: 1.12, wood: 1.45, stone: 0.82, pieces: 1.14, savoir: 1.28, trade: 1.18 },
+    risk: 'fièvre', color: [34, 112, 62] },
+  anneau: { name: 'Anneau de la mer intérieure', icon: '🌀', weight: 4, terrain: 'lagune',
+    desc: 'Un continent en couronne autour d’une mer calme : ports partout, migration facile.',
+    effects: { growth: 1.18, food: 1.16, wood: 1, stone: 0.95, pieces: 1.2, savoir: 1.08, trade: 1.42 },
+    risk: 'marée exceptionnelle', color: [92, 156, 132] },
+  brume: { name: 'Terres de brume savante', icon: '🌫️', weight: 5, terrain: 'brume',
+    desc: 'Brouillards permanents, observatoires et bibliothèques : on y voit loin en pensée, mal en mer.',
+    effects: { growth: 0.98, food: 0.96, wood: 1.05, stone: 0.95, pieces: 1.02, savoir: 1.45, trade: 0.9 },
+    risk: 'égarement', color: [150, 164, 150] },
+  canyon: { name: 'Canyon des échos', icon: '🪨', weight: 5, terrain: 'canyon',
+    desc: 'Falaises rouges et passages défendables : pierre superbe, expansion plus lente.',
+    effects: { growth: 0.96, food: 0.94, wood: 0.8, stone: 1.5, pieces: 1.12, savoir: 1.02, trade: 0.96 },
+    risk: 'éboulement', color: [178, 104, 66] },
+  foretGeante: { name: 'Forêt des géants', icon: '🌲', weight: 5, terrain: 'foret-geante',
+    desc: 'Arbres cathédrales et clairières sacrées : bois immense, moral haut, chantiers patients.',
+    effects: { growth: 1.08, food: 1.06, wood: 1.6, stone: 0.86, pieces: 1.08, savoir: 1.1, trade: 1.05 },
+    risk: 'incendie', color: [42, 96, 54] },
+  steppeVents: { name: 'Steppe des vents', icon: '🌾', weight: 6, terrain: 'steppe',
+    desc: 'Herbes hautes et chevaux sauvages : grain et migration, mais le ciel décide vite.',
+    effects: { growth: 1.2, food: 1.3, wood: 0.72, stone: 0.9, pieces: 1.05, savoir: 0.98, trade: 1.16 },
+    risk: 'vent sec', color: [168, 164, 92] },
+};
+export const RARE_BIOME_CHANCE = 0.24; // par continent non-capitale
+export function rareBiomeOf(continent) {
+  return continent?.rareBiome ? RARE_BIOMES[continent.rareBiome] || null : null;
+}
+export function biomeEffects(continentOrId, planet = null) {
+  const id = typeof continentOrId === 'string' ? continentOrId
+    : continentOrId?.rareBiome || planet?.continents?.[continentOrId?.continentId]?.rareBiome;
+  return RARE_BIOMES[id]?.effects || { growth: 1, food: 1, wood: 1, stone: 1, pieces: 1, savoir: 1, trade: 1 };
+}
+function assignRareBiomes(continents, seedInt) {
+  const rng = makeRng(seedInt ^ 0xB10E5);
+  const entries = Object.entries(RARE_BIOMES);
+  const totalWeight = entries.reduce((s, [, b]) => s + b.weight, 0);
+  for (const c of continents) {
+    c.rareBiome = null;
+    if (c.capital) continue;
+    if (rng() >= RARE_BIOME_CHANCE) continue;
+    let roll = rng() * totalWeight;
+    for (const [id, biome] of entries) {
+      roll -= biome.weight;
+      if (roll <= 0) { c.rareBiome = id; break; }
+    }
+    if (!c.rareBiome) c.rareBiome = entries.at(-1)[0];
+  }
+}
+// Résumé partageable d'une graine, sans lancer la partie (aperçu intro).
+export function planetSummary(seed) {
+  const planet = planetFor(seed);
+  const cities = generateWorldCities(seed, planet);
+  const rare = planet.continents.filter(c => c.rareBiome)
+    .map(c => ({ continent: c.name, biome: RARE_BIOMES[c.rareBiome].name, icon: RARE_BIOMES[c.rareBiome].icon }));
+  return {
+    seed: String(seed),
+    continents: planet.continents.filter(c => !c.isle).length,
+    isles: planet.continents.filter(c => c.isle).length,
+    cities: cities.length,
+    rare,
+    biomes: [...new Set(planet.continents.map(c => c.biome))],
+  };
+}
+// Normalise une graine saisie/partagée : texte libre conservé tel quel
+// (Kali-42), vide = null (aléatoire), longueur bornée, caractères de
+// contrôle retirés. Un lien ?graine=... redonne exactement ce texte.
+export function normalizeSeedInput(raw) {
+  if (raw === null || raw === undefined) return null;
+  const clean = String(raw).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
+  return clean || null;
+}
+
 function biomeOf(lat, moisture) {
   const a = Math.abs(lat);
   if (a > 1.02) return 'polaire';
@@ -194,6 +291,7 @@ export function generatePlanet(seed) {
       capital: !!g.capital, isle: !!g.isle, blobs,
     };
   });
+  assignRareBiomes(continents, seedInt);
   const planet = { seed, seedInt, continents };
   for (const c of continents) {
     const m = moistureAt(planet, c.lat, c.lon);
@@ -263,10 +361,21 @@ export function terrainAtLatLon(planet, lat, lon) {
   else if (absLat < 0.36 && moisture < 0.4) type = 'desert';
   else if (moisture > 0.56) type = 'foret';
   else type = 'plaine';
+  // Trait rare du continent : zones distinctes au sol, déterministes,
+  // sans changer l'élévation ni déplacer les villes existantes.
+  const rare = rareBiomeOf(cont);
+  if (rare && !['eau', 'glace', 'montagne', 'plage'].includes(type)) {
+    const u = (wrapLon(lon) + Math.PI) / TAU;
+    const v = (Math.PI / 2 - lat) / Math.PI;
+    const patch = fbm(u, v, 13, 3, 131, planet.seedInt);
+    if (patch > 0.46) type = rare.terrain;
+  }
   return {
     type, elevation: elev, moisture,
     continentId: cont ? cont.id : -1,
     biome: biomeOf(lat, moisture),
+    rareBiome: cont?.rareBiome || null,
+    rareBiomeName: rare?.name || null,
   };
 }
 
@@ -324,8 +433,11 @@ export function generateWorldCities(seed, planet) {
       if (cities.some(c => angularDistance(c, { lat, lon }) < 0.34)) continue;
       cities.push({
         name: nameFor(), lat, lon, continentId: cont.id,
-        continentName: cont.name, biome: t.biome,
-        pop: Math.round(120 + rng() * rng() * 5200 * (cont.isle ? 0.35 : 1)),
+        continentName: cont.name, biome: t.biome, rareBiome: cont.rareBiome || null,
+        // Avantage joueur au départ (2026-12-31) : les civilisations
+        // lointaines existent, mais ne commencent plus à plusieurs
+        // milliers d'habitants face à une colonie de 3 âmes.
+        pop: Math.round((70 + rng() * rng() * 1450) * (cont.isle ? 0.35 : 1)),
       });
       placed++;
     }

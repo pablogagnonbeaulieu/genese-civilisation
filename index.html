@@ -103,6 +103,15 @@
     <p class="tagline">Trois voyageurs. Un feu. Une rivière.<br>De cette colonie naîtra peut-être un village, une ville, une nation… une planète.</p>
     <p class="how">Une partie longue, à ton rythme : 5 minutes ou 1 heure, ton monde t’attend. Tu places les quartiers, tu nommes les grands personnages, tu influences leurs décisions. On ne perd jamais la partie — on se relève, cicatrisé, après des avertissements clairs.</p>
     <button id="continueBtn" hidden>Continuer la partie sauvegardée</button>
+    <div class="seed-box">
+      <label for="seedInput">🌍 Graine de planète <span class="muted">(optionnel — même graine, même planète)</span></label>
+      <div class="seed-row">
+        <input id="seedInput" maxlength="48" placeholder="Ex. Kali-42 — vide = planète aléatoire" autocomplete="off">
+        <button id="randomSeedBtn" type="button" title="Graine aléatoire">🎲</button>
+      </div>
+      <canvas id="seedPreview" width="360" height="120" aria-label="Aperçu de la planète de cette graine"></canvas>
+      <p id="seedSummary" class="muted"></p>
+    </div>
     <div id="installHelp" class="install-help" hidden></div>
     <p id="saveSummary" class="muted" hidden></p>
     <p id="newGameLabel" class="how" hidden>— ou fonder une nouvelle civilisation —</p>

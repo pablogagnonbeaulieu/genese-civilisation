@@ -117,6 +117,21 @@ export function play({ seed = 42, regime = 'equilibre', difficulty = 'equilibre'
   if (bot === 'equilibre') REGIMES[regime](s);
   const tierYear = { colonie: 1 };
   const snapshots = [];
+  const rivalSnapshots = [];
+  const rivalSnapshot = an => {
+    const near = s.neighbors.filter(n => !n.overseas && !n.annexed);
+    const far = s.neighbors.filter(n => n.overseas && !n.annexed);
+    const stat = list => ({
+      count: list.length,
+      medianPop: list.length ? [...list].sort((a, b) => a.pop - b.pop)[Math.floor(list.length / 2)].pop : 0,
+      maxPop: Math.max(0, ...list.map(n => n.pop)),
+      medianTechEra: list.length ? [...list].sort((a, b) => (a.techEra || 0) - (b.techEra || 0))[Math.floor(list.length / 2)].techEra || 0 : 0,
+      maxTechEra: Math.max(0, ...list.map(n => n.techEra || 0)),
+    });
+    rivalSnapshots.push({ an, joueurPop: s.countryPop(), joueurTechs: s.techs.size,
+      joueurEra: Math.max(...[...s.techs].map(id => TECHS.find(t => t.id === id)?.era || 0)),
+      proches: stat(near), distants: stat(far) });
+  };
   let famineDays = 0, peakPop = 0;
   for (let day = 0; day < 360 * years; day++) {
     if (day % 7 === 0) {
@@ -131,6 +146,7 @@ export function play({ seed = 42, regime = 'equilibre', difficulty = 'equilibre'
     if (s.famine) famineDays++;
     peakPop = Math.max(peakPop, s.pop);
     if (!(s.tier.id in tierYear)) tierYear[s.tier.id] = s.year();
+    if ([5, 15, 30, 50].includes(s.year()) && day % 360 === 359) rivalSnapshot(s.year());
     if (day % (360 * 10) === 359) {
       snapshots.push({ an: s.year(), pop: s.pop, palier: s.tier.name,
         nourriture: Math.round(s.res.nourriture), bois: Math.round(s.res.bois),
@@ -140,7 +156,7 @@ export function play({ seed = 42, regime = 'equilibre', difficulty = 'equilibre'
     }
   }
   return { seed, regime, difficulty, bot, years, pop: s.pop, peakPop, tier: s.tier.name,
-    tierYear, famineDays, moral: Math.round(s.avgMood ?? 0), unrest: Math.round(s.unrest),
+    tierYear, rivalSnapshots, famineDays, moral: Math.round(s.avgMood ?? 0), unrest: Math.round(s.unrest),
     batiments: s.buildings.length, techs: [...s.techs], snapshots,
     res: Object.fromEntries(Object.entries(s.res).map(([k, v]) => [k, Math.round(v)])),
     services: Object.fromEntries(Object.entries(s.services()).map(([k, v]) => [k, +v.toFixed(2)])),
