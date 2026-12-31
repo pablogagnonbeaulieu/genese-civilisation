@@ -128,7 +128,7 @@ function pickPair(sim, filter = () => true) {
 
 const count = (sim, type) => sim.buildings.filter(b => b.type === type).length;
 const hasB = (sim, type) => count(sim, type) > 0;
-const scale = sim => Math.max(1, Math.sqrt(sim.pop)); // échelle des montants
+const scale = sim => Math.max(1, Math.sqrt(sim.pop), sim.pop * 0.045); // échelle proportionnelle tardive (point 17)
 
 // ---------- effets (données sérialisables) ----------
 function applyEffects(sim, effects = [], ctx = {}) {
@@ -202,8 +202,14 @@ function applyEffects(sim, effects = [], ctx = {}) {
       case 'drought': sim.drought = Math.max(sim.drought, e.days || 60); break;
       case 'epidemic': sim.epidemic = Math.max(sim.epidemic, e.days || 45); break;
       case 'removeBuilding': {
-        const idx = sim.buildings.findIndex(b => b.type === e.building);
-        if (idx >= 0) { sim.buildings.splice(idx, 1); sim._buildingVersion = (sim._buildingVersion || 0) + 1; }
+        const count = Math.min(6, 1 + Math.floor(sim.pop / 700));
+        let removed = 0;
+        for (let i = 0; i < count; i++) {
+          const idx = sim.buildings.findIndex(b => b.type === e.building);
+          if (idx < 0) break;
+          sim.buildings.splice(idx, 1); removed++;
+        }
+        if (removed) sim._buildingVersion = (sim._buildingVersion || 0) + 1;
         break;
       }
       case 'neighborRelation': {
@@ -257,7 +263,7 @@ export function recordEvent(sim, spec) {
   if (entry.kind === 'alerte' && entry.major) st.recentCrises.push(sim.day);
   st.recentCrises = st.recentCrises.filter(d => sim.day - d < 240);
   if (mem.signatures.length > 900) mem.signatures.splice(0, mem.signatures.length - 900);
-  st.lastEventDay = sim.day;
+  if (!['bilan-annuel', 'fete-recoltes', 'premier-batiment'].includes(entry.family)) st.lastEventDay = sim.day;
   // Les événements marquants reviennent en anniversaires, des années plus tard.
   const anniversaryWorthy = entry.major
     && !['decision', 'memoire', 'construction'].includes(entry.category)
@@ -1848,11 +1854,13 @@ export function tickEvents(sim) {
   // (catalogue densifié), jamais en rafale ; les dilemmes restent espacés
   // par lastDilemmaDay ci-dessous et le storyteller règle l’intensité.
   if (sim.day - st.lastEventDay < 14) return;
-  const p = 0.009 * (sim.pop < 25 ? 0.4 : sim.pop < 100 ? 0.75 : 1) * (sim.storyteller || 1);
+  const since = sim.day - st.lastEventDay;
+  const scaleBoost = sim.pop < 25 ? 0.55 : sim.pop < 100 ? 0.85 : sim.pop < 600 ? 1.15 : 1.45;
+  const p = Math.min(0.05, 0.009 * scaleBoost * (sim.storyteller || 1) * (1 + Math.max(0, since - 120) / 240));
   if (sim.rng() > p) return;
 
   // 5. Candidats dont les conditions existent dans ce monde, hors cooldown.
-  const dilemmaAllowed = sim.day - st.lastDilemmaDay > 240;
+  const dilemmaAllowed = sim.day - st.lastDilemmaDay > (sim.pop >= 600 ? 150 : sim.pop >= 160 ? 200 : 240);
   // Pitié du directeur : après deux crises rapprochées, le destin souffle.
   const pity = (st.recentCrises || []).length >= 2;
   const pool = candidates(sim).filter(c => {

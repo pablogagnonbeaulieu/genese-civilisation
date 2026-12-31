@@ -287,3 +287,181 @@ empêchait de la pivoter au doigt. Vérifié Playwright : 🌍, badge
 rotation bureau et mobile ; navigation basse 7 domaines (56 px),
 feuille 3 hauteurs, zéro débordement, zéro erreur console.
 npm test + planet + gameplay verts ; sauvegarde non touchée.
+
+### 2026-12-31 matin — Chantier « 30 points » (demande de Pablo)
+
+Pablo : « tester Genèse et trouver 30 points d'amélioration et
+optimisation, les lister et les corriger », ajouts gameplay,
+progression, UX, animations, fonctionnalités et visuels inclus.
+Méthode : audits simulation/UX/visuel en parallèle, playtests bots
+(spam, équilibré multi-graines, arc), Chromium mobile 390×844 et
+bureau. Constats de départ : arc début sain (Village an 5, Bourg
+14-22, Ville 33-35, spam Colonie pop ~120 à 40 ans) mais fin d'arc
+bloquée (120 ans = Ville pop ~1 209, jamais Cité), cohortes sans
+flux au-delà de 1 200 agents, carte capitale plafonnée ~11 300
+logements bruts, re-rendu panneau qui détruit le focus, centre de
+carte sous la feuille mobile, nuit qui oscille toutes les 2 s,
+hitch de saison ~1,2 s de terrain.
+
+Les 30 points, par catégorie (constat → correction) :
+
+**Bugs, optimisation, fiabilité**
+1. RNG non sérialisé (chaque chargement rejoue la même séquence),
+   sauvegarde unique silencieuse, import/nouvelle partie sans
+   confirmation → état RNG sérialisé, double emplacement tournant
+   avec somme de contrôle, échec d'écriture visible, confirmations
+   nommant la partie effacée, copie de secours avant import.
+2. Re-rendu panneau 1,1 s détruit focus/sélection ; changement
+   d'onglet conserve le scroll → restauration du focus, scroll
+   mémorisé par onglet, pas de re-rendu feuille fermée/modale.
+3. CTA « Fonder la colonie » sous le pli mobile (y=843/844) →
+   CTA collant, difficultés compactes, résumé de reprise enrichi.
+4. Placement manuel au doigt : feuille ouverte, construction au
+   pointerdown, fantôme sous le pouce → feuille fermée, aperçu
+   glissé, bouton « Bâtir ici » ≥52 px, nom/coût/raison affichés.
+5. Hitch de saison : 409 600 terrainAt (~1,2 s) + texture planète
+   → champs précalculés une fois par graine, recoloration par
+   palette, caches 4 saisons, fondu d'arrivée de saison.
+6. Budget de frame : mini-carte dessinée masquée, rAF plein pot
+   en pause/intro, allocations par frame → gardes, plafond quand
+   rien ne bouge, caches mesures d'étiquettes et grands cercles.
+7. Chiffres incohérents : descriptions bâtiments +30 % vs
+   serviceCap réel, fmtC « 1 000,0 k », décimales anglaises →
+   descriptions générées depuis les constantes, format français.
+
+**Gameplay**
+8. Cohortes zombies : au-delà de 1 200 agents, production/taxes/
+   recherche = 0 pendant que consommation facture tout → flux
+   agrégés (production, taxes, savoir, moral) proportionnels aux
+   cohortes, notables renouvelés depuis l'agrégat.
+9. Paliers lisent la capitale seule ; implantations plafonnées
+   (6 sites, niveau 5) → population du pays comptée, implantations
+   villes agrégées qui grandissent par niveau, densification
+   verticale des immeubles (niveaux sur la même emprise).
+10. ×100 mensonger (36 max, non dit), 6 chantiers éternels,
+    projets empilables → quantités réelles étalées et annoncées,
+    chantiers proportionnels à la population, file visible et
+    annulable.
+11. Plafonds de stockage non proportionnels : 8-15 jours de
+    nourriture en fin de partie, alertes 60/120 j inatteignables,
+    savoir/pièces absurdes → plafonds suivant population et
+    institutions, seuils d'alerte relatifs au bilan net/saison.
+12. Nomination décorative : rôles sans effet, doublons, pas de
+    succession, partis/élections sans conséquences → effets de
+    rôle selon talent, vacance à la mort avec choix, programme du
+    parti élu qui pousse lois/budget.
+13. Diplomatie : voisins exponentiels (12 284 hab. à 100 ans),
+    guerre sans coût humain, alliance sans effet, annexés comptés
+    dans les relations Planète → voisins bornés par ère, coûts de
+    guerre en population/agitation avec warnings, alliance réelle
+    (commerce/défense/migration), annexés exclus des calculs.
+14. Lois gratuites et instantanées, rationnement sans effet moral
+    annoncé, relèvement seulement pop ≤14 (stagnation 15-25
+    éternelle) → inertie des ruptures, effets réels gradués,
+    relèvement sur stagnation prolongée sous le prochain palier.
+
+**Progression et rythme**
+15. Plateau Ville→Cité : 70 ans sans décision, savoir/pièces
+    morts → objectifs intermédiaires et grands travaux/mécénat/
+    expéditions convertissant les surplus en attractivité.
+16. Recherche : pas de file, pas d'ETA, ère gelée si palier
+    bloqué → file de recherche, durée estimée affichée, savoir
+    stocké consommé à la reprise.
+17. Événements dilués : bilan/fête = ~40 % des entrées et
+    réinitialisent le compteur, dilemmes rares tôt, effets en
+    sqrt(pop) négligeables tard → directeur par session/échelle,
+    calendrier hors compteur, effets proportionnels.
+18. Saisons subies sans prévision → prévision saisonnière et
+    préparation d'hiver (réserves visées), micro-objectifs
+    saisonniers procéduraux dès la colonie.
+19. Reprise de session muette → résumé « pendant ton absence /
+    depuis ta dernière session » (population, événements,
+    chantiers, alertes) pour les sessions de 5 minutes.
+
+**UX mobile et accessibilité**
+20. 9 chips ressources (545 px dans 370), l'essentiel en title
+    inaccessible au tactile → chips prioritaires, nourriture en
+    jours, aria-labels complets, détail dans Vue.
+21. Modales sans focus/piège/Échap, feuille fermée focalisable,
+    états .on visuels seuls → focus géré, inert, Échap global,
+    aria-live, aria-pressed/selected, labels associés, progressbar.
+22. Panneaux fleuves (Bâtir ~17 écrans, 16/22 bâtiments
+    désactivés) → filtre « bâtissables maintenant », recherche,
+    ancres de catégories, cartes compactes, objectif/alertes en
+    tête de Vue.
+23. Top 50 et Chronique d'un bloc, inspecteur passif → filtre
+    par talent + pagination, recherche Chronique, actions
+    d'inspecteur (centrer, améliorer, nommer).
+24. Toast unique 3,4 s qui s'écrase, pas de réglages → file de
+    toasts priorisée, réglages son/animations, retour systématique.
+
+**Animations, effets, nouveaux visuels**
+25. VEDETTE nuit : cycle 2 s même en pause, voile qui éteint les
+    fenêtres → phase du temps de simulation, aube/crépuscule,
+    couche lumières après voile (fenêtres, lampadaires, étoiles,
+    lune), lumières urbaines côté nuit aux grandes échelles.
+26. Terrain plat et flou (640 px étirés) → hillshade, rivages,
+    canopée, parcelles agricoles, résolution supérieure bakée.
+27. Foule vectorielle ~12 chemins/agent, même sous-ensemble,
+    marche à l'arrêt → atlas de sprites, retournement selon
+    direction, échantillon tournant, notables toujours visibles.
+28. Transitions d'échelle brutales, zoom téléporté, pincement
+    non ancré → fondus LOD aux seuils, tween caméra, pincement
+    ancré au point focal.
+29. Sphère floue nearest, sans nuages ni lumières, étiquettes
+    qui se chevauchent → bilinéaire, nuages dérivants, lumières
+    nocturnes, résolution adaptative, étiquettes par priorité,
+    buffers réutilisés.
+30. Météo/eau/profondeur : neige en carrés même en pause, lac/mer
+    inertes, décor toujours derrière → particules poolées
+    pluie/neige/feuilles/pollen selon saison et état, écume et
+    reflets, tri de rendu par y, variantes de décor, flux sur
+    les routes et lampadaires le long des avenues.
+
+
+### Résultats du chantier 30 points — 2026-12-31
+
+Livré sur la branche `ameliorations-30` : les 30 points sont
+implémentés (simulation, événements, planète, interface, visuels),
+avec `tests/ameliorations30.test.mjs` en garde permanente
+(`npm run test:30`).
+
+Chiffres mesurés après corrections :
+
+- Bot équilibré graine 42 : Village an 5, Bourg an 17, Ville
+  an 32, **Cité an 53** (avant : jamais Cité en 120 ans, plateau
+  Ville pop ~1 209). À 60 ans : capitale 1 004 hab., pays au-delà
+  du seuil Cité, 296 bâtiments, 13 technologies, famine 0 jour.
+- Graine 2026, 51 ans : Village an 5, Bourg an 15, Ville an 30,
+  capitale 1 078 hab., famine 0. Graine 7, 40 ans : Bourg an 24,
+  capitale 382 hab. — les graines restent différenciées.
+- Spam logement graine 42, 40 ans : toujours Colonie, pop 120,
+  554 bâtiments, 266 jours de famine — le spam reste puni.
+- Cohortes : sonde agrégat 9 000 hab. → pop 7 977 après 60 jours
+  avec production nourriture/taxes/savoir mesurable et notables
+  renouvelés (3 → 14 agents) ; avant, production/taxes tombaient
+  à 0 et la population s'effondrait sans flux.
+- ×100 réel en file (100 placés, annulable), implantation niveau 9
+  possible (capacité 14 416), voisin borné par ère, file de
+  recherche + ETA, grands travaux/mécénat/expédition actifs.
+- Migration partie géante : 26 494 hab. et 332/332 bâtiments au
+  chargement, résorption graduelle ensuite, aucun crash à 2 ans.
+- Navigateur Chromium mobile 390×844 et bureau 1280×860 : CTA
+  intro visible (y≈705, hauteur 56), placement manuel avec
+  bouton « Bâtir ici » 52 px, sphère planète pivotée au drag,
+  zéro erreur console. Captures `genese-30-*.png` regardées ;
+  correctifs visuels après capture : texte de palier mobile
+  raccourci, parcelles adoucies, nuages/spéculaire planète
+  réduits, étiquettes clampées hors des outils, toast décalé
+  pendant le placement, formule nuit corrigée (le voile suivait
+  le soleil au lieu de la nuit).
+- Planète : rendu sphère 384 médiane ~20,6 ms, texture 720×360
+  ~343 ms (Node, machine partagée — ordre de grandeur).
+
+Limite honnête : Nation (10 000), Planète (35 000) et le mode
+100 000 000 sont désormais architecturés et mécaniquement
+atteignables (cohortes productives, pays compté, implantations
+villes, densification verticale), mais **non prouvés par un bot
+jusqu'au bout** dans ce chantier : le bot équilibré prouve
+Cité an 53, pas encore Nation/Planète. C'est le prochain
+chantier d'équilibre fin d'arc, à mesurer sur 150-250 ans.
