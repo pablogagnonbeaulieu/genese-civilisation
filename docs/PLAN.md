@@ -682,3 +682,32 @@ assumé pour choisir sa planète) ; forme des continents inchangée
 (anneau/archipel se distinguent par terrain, couleur et effets, pas
 par une géométrie nouvelle, pour ne pas casser les parties) ;
 construction directe en colonie visitée et arc 100 M toujours ouverts.
+
+## Journal — 2026-12-31 : correctif safe-area PWA (retour Pablo 11 h 43)
+
+Capture iPhone en app installée : l'en-tête (GENÈSE, pause/lecture/
+vitesses/son) passait sous la barre de statut iOS — heure, signal et
+batterie superposés au titre et aux boutons. Cause : `viewport-fit=cover`
++ `black-translucent` dessinent sous la barre de statut en standalone,
+mais seul `safe-area-inset-bottom` était appliqué (navigation basse) ;
+aucun `safe-area-inset-top` sur l'en-tête.
+
+Correctif (`style.css` seulement) : variables `--safe-top/right/bottom/
+left` alimentées par `env(safe-area-inset-*,0px)`, appliquées à
+l'en-tête (bureau + mobile), aux modales plein écran (padding + hauteur
+max), à la feuille (hauteur pleine et moitié plafonnées en tenant compte
+de l'inset haut — en paysage, la feuille recouvrait les ressources),
+à la navigation basse (encoches latérales), aux éléments ancrés sur la
+carte (boussole, outils, placement, inspecteur) et à la bannière de mise
+à jour. Inset = 0 en navigateur classique et sur bureau : aucun
+changement là.
+
+Vérification : Chromium headless 390×844, inset haut 47 px / bas 34 px
+émulés via les variables + fausse barre de statut dessinée. Avant :
+marque à 22 px, boutons à 26 px (sous l'heure). Après : marque 69 px,
+boutons 73 px, ressources 125 px, feuille pleine collée sous l'en-tête
+(165/166 px), modale et intro sous la barre de statut, paysage
+844×390 encoches 47 px respectées des deux côtés, bureau inchangé
+(en-tête 92 px, padding 8 px). Zéro erreur console, 2 boucles de
+captures. Garde-fou ajouté à `tests/pwa.test.mjs`. Limite honnête :
+le vrai iPhone de Pablo reste la preuve finale.

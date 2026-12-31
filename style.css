@@ -11,6 +11,14 @@
   --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --shadow-card:0 1px 2px rgba(0,0,0,.35);
   --shadow-float:0 18px 50px rgba(0,0,0,.5);
+  /* Zones sûres iPhone (encoche/Dynamic Island, indicateur d'accueil) :
+     viewport-fit=cover + black-translucent dessinent sous la barre de
+     statut en PWA standalone ; sans ces insets, l'en-tête passe dessous.
+     Vaut 0 dans un navigateur classique et sur bureau. */
+  --safe-top:env(safe-area-inset-top,0px);
+  --safe-right:env(safe-area-inset-right,0px);
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+  --safe-left:env(safe-area-inset-left,0px);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
@@ -35,7 +43,8 @@ input,select{font:inherit;background:#0a0f0a;color:var(--ink);border:1px solid v
 input[type=range]{padding:0;accent-color:var(--accent)}
 
 /* ---------- barre du haut ---------- */
-#topbar{display:flex;align-items:center;gap:16px;padding:8px 14px;
+#topbar{display:flex;align-items:center;gap:16px;
+  padding:calc(8px + var(--safe-top)) calc(14px + var(--safe-right)) 8px calc(14px + var(--safe-left));
   background:linear-gradient(180deg,#16200f,var(--panel));
   border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;flex-wrap:wrap}
 .brand{display:flex;gap:11px;align-items:center}
@@ -170,7 +179,8 @@ canvas.chart{width:100%;height:90px;display:block}
 /* ---------- modales : fondation, décision, victoire ---------- */
 #intro,#victory,#dilemma,#tradition{position:fixed;inset:0;z-index:60;
   background:radial-gradient(120% 90% at 50% 0%,rgba(38,53,31,.55),rgba(6,9,5,.86));
-  backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:18px}
+  backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;
+  padding:calc(18px + var(--safe-top)) calc(18px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left))}
 #intro[hidden],#victory[hidden],#dilemma[hidden],#tradition[hidden]{display:none}
 #victory{z-index:70}
 .intro-card{position:relative;background:linear-gradient(180deg,#182215,var(--panel));
@@ -193,7 +203,7 @@ canvas.chart{width:100%;height:90px;display:block}
 .dilemma-card{background:linear-gradient(180deg,#1a2318,var(--panel));
   border:1px solid var(--accent2);border-top:4px solid var(--accent2);
   border-radius:var(--radius-lg);max-width:560px;width:100%;padding:26px;
-  animation:rise .4s ease;max-height:92dvh;overflow-y:auto;box-shadow:var(--shadow-float)}
+  animation:rise .4s ease;max-height:min(92dvh,calc(100dvh - var(--safe-top) - var(--safe-bottom) - 36px));overflow-y:auto;box-shadow:var(--shadow-float)}
 .dilemma-kicker{color:var(--accent2);font-weight:800;letter-spacing:.14em;
   text-transform:uppercase;font-size:12px}
 .dilemma-card h2{font-family:var(--serif);font-size:25px;margin:8px 0;line-height:1.25}
@@ -310,7 +320,7 @@ canvas.chart{width:100%;height:90px;display:block}
 .difficulty-card.on span{color:rgba(20,26,12,.78)}
 #saveSummary{margin:8px 0 0}
 #newGameLabel{margin:16px 0 0}
-.intro-card{max-height:94dvh;overflow-y:auto}
+.intro-card{max-height:min(94dvh,calc(100dvh - var(--safe-top) - var(--safe-bottom) - 36px));overflow-y:auto}
 @media (max-width:860px){
   #tabs{grid-template-columns:repeat(4,1fr);padding:8px 8px 0}
   #tabs button{font-size:12.5px;min-height:44px}
@@ -332,7 +342,7 @@ canvas.chart{width:100%;height:90px;display:block}
 .nowrap{white-space:nowrap}
 #toast{border-radius:18px;line-height:1.4}
 @media (max-width:860px){
-  #topbar{gap:8px;padding:6px 10px}
+  #topbar{gap:8px;padding:calc(6px + var(--safe-top)) calc(10px + var(--safe-right)) 6px calc(10px + var(--safe-left))}
   .brand-mark{width:34px;height:34px;font-size:18px}
   .brand strong{font-size:15px}
   .brand small{font-size:10.5px;max-width:52vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -354,26 +364,26 @@ canvas.chart{width:100%;height:90px;display:block}
   /* carte plein écran derrière la feuille : plus de colonne écrasée */
   main{display:block;position:relative;flex:1;min-height:0}
   #mapwrap{position:absolute;inset:0}
-  #topbar{padding:6px 10px;gap:6px}
+  #topbar{padding:calc(6px + var(--safe-top)) calc(10px + var(--safe-right)) 6px calc(10px + var(--safe-left));gap:6px}
   .speed button{min-width:48px;min-height:48px}
   /* boussole d'échelle et progression en haut, hors de la feuille */
-  #tierProgress{top:8px;bottom:auto;left:8px;right:72px;height:30px}
-  #scaleBadge{top:46px;bottom:auto;left:8px;min-height:48px;max-width:64%}
-  #mapTools{top:8px;right:8px;gap:8px}
+  #tierProgress{top:8px;bottom:auto;left:calc(8px + var(--safe-left));right:calc(72px + var(--safe-right));height:30px}
+  #scaleBadge{top:46px;bottom:auto;left:calc(8px + var(--safe-left));min-height:48px;max-width:64%}
+  #mapTools{top:8px;right:calc(8px + var(--safe-right));gap:8px}
   #mapTools button{width:52px;height:52px;font-size:22px}
   #minimap{display:none!important}
   #toast{top:104px}
   #placing{top:104px}
   /* feuille : 3 hauteurs, poignée au pouce */
-  #panel{position:absolute;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));
+  #panel{position:absolute;left:0;right:0;bottom:calc(64px + var(--safe-bottom));
     z-index:30;border-left:none;border-top:1px solid var(--line);
     border-radius:22px 22px 0 0;box-shadow:0 -14px 44px rgba(0,0,0,.55);
-    height:52dvh;max-height:52dvh;transition:height .28s ease,transform .28s ease;
+    height:52dvh;max-height:min(52dvh,calc(100dvh - 68px - var(--safe-bottom) - var(--safe-top) - 118px));transition:height .28s ease,transform .28s ease;
     background:linear-gradient(180deg,#16200f,var(--panel))}
-  body.sheet-full #panel{height:calc(100dvh - 64px - env(safe-area-inset-bottom) - 118px);
-    max-height:calc(100dvh - 64px - env(safe-area-inset-bottom) - 118px)}
+  body.sheet-full #panel{height:calc(100dvh - 64px - var(--safe-bottom) - var(--safe-top) - 118px);
+    max-height:calc(100dvh - 64px - var(--safe-bottom) - var(--safe-top) - 118px)}
   body.sheet-closed #panel{transform:translateY(calc(100% + 4px));pointer-events:none}
-  #sheetBar{display:flex;align-items:stretch;gap:8px;padding:6px 10px 2px}
+  #sheetBar{display:flex;align-items:stretch;gap:8px;padding:6px calc(10px + var(--safe-right)) 2px calc(10px + var(--safe-left))}
   #sheetHandle{flex:1;min-height:48px;border:none;background:none;display:flex;
     flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:2px}
   #sheetHandle .grab{width:52px;height:5px;border-radius:99px;background:var(--line)}
@@ -382,7 +392,7 @@ canvas.chart{width:100%;height:90px;display:block}
   /* navigation basse fixe, safe-area, cibles larges anti-accrochage */
   #tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;
     display:grid;grid-template-columns:repeat(7,1fr);gap:2px;
-    padding:6px 4px calc(6px + env(safe-area-inset-bottom));
+    padding:6px calc(4px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(4px + var(--safe-left));
     background:rgba(13,18,12,.97);border-top:1px solid var(--line);
     backdrop-filter:blur(10px)}
   #tabs button{flex-direction:column;gap:2px;min-height:56px;padding:6px 1px;
@@ -390,7 +400,7 @@ canvas.chart{width:100%;height:90px;display:block}
   #tabs button.on{background:var(--accent);color:var(--on-accent)}
   .tab-ic{font-size:20px}
   /* contenu feuille : scroll interne contenu, cibles >= 48px */
-  #tabContent{padding:10px 12px 26px;overscroll-behavior:contain;
+  #tabContent{padding:10px calc(12px + var(--safe-right)) 26px calc(12px + var(--safe-left));overscroll-behavior:contain;
     -webkit-overflow-scrolling:touch;touch-action:pan-y}
   #tabContent button{min-height:48px}
   #tabContent .subtabs{position:sticky;top:-10px;z-index:5;padding:10px 0 8px;
@@ -406,7 +416,7 @@ canvas.chart{width:100%;height:90px;display:block}
   input[type=range]{height:48px}
   .switch{min-height:56px}
   /* inspecteur en mini-feuille au-dessus de la navigation */
-  #inspector{left:8px;right:8px;bottom:calc(76px + env(safe-area-inset-bottom));
+  #inspector{left:calc(8px + var(--safe-left));right:calc(8px + var(--safe-right));bottom:calc(76px + var(--safe-bottom));
     max-width:none;max-height:46dvh;z-index:35}
   #inspector .close{min-width:48px;min-height:48px}
   #inspector button{min-height:52px;width:100%}
@@ -466,7 +476,7 @@ canvas.chart{width:100%;height:90px;display:block}
 .pager{align-items:center;justify-content:space-between}
 .build{padding:11px}
 .build .ds{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.intro-card{max-height:94dvh;overflow-y:auto;padding-bottom:18px}
+.intro-card{max-height:min(94dvh,calc(100dvh - var(--safe-top) - var(--safe-bottom) - 36px));overflow-y:auto;padding-bottom:18px}
 #startBtn{position:sticky;bottom:0;z-index:2;box-shadow:0 -12px 28px rgba(12,18,12,.72)}
 .difficulty-grid{grid-template-columns:repeat(3,1fr)}
 .difficulty-card{min-height:76px;padding:10px}
@@ -476,10 +486,10 @@ input,select{font-size:16px}
   #tierText{font-size:12px}
   .tab-lb{font-size:11px;letter-spacing:-.02em}
   #tabs button{font-size:11px;padding-left:0;padding-right:0}
-  #panel{bottom:calc(68px + env(safe-area-inset-bottom))}
-  body.sheet-full #panel{height:calc(100dvh - 68px - env(safe-area-inset-bottom) - 118px);
-    max-height:calc(100dvh - 68px - env(safe-area-inset-bottom) - 118px)}
-  #placing{top:104px;left:8px;right:8px;transform:none;max-width:none}
+  #panel{bottom:calc(68px + var(--safe-bottom))}
+  body.sheet-full #panel{height:calc(100dvh - 68px - var(--safe-bottom) - var(--safe-top) - 118px);
+    max-height:calc(100dvh - 68px - var(--safe-bottom) - var(--safe-top) - 118px)}
+  #placing{top:104px;left:calc(8px + var(--safe-left));right:calc(8px + var(--safe-right));transform:none;max-width:none}
   #toast{top:104px}
   body:has(#placing:not([hidden])) #toast{top:196px}
   .intro-card{padding:24px 18px 14px}
@@ -522,14 +532,14 @@ input,select{font-size:16px}
 .transfer-help{line-height:1.5}
 .intro-import{display:inline-flex;align-items:center;min-height:48px;padding:8px 14px;margin:6px 4px;
   border:1px solid var(--line,#2e3b2a);border-radius:999px;cursor:pointer;font-weight:700}
-#pwaUpdate{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:80;
+#pwaUpdate{position:fixed;left:calc(12px + var(--safe-left));right:calc(12px + var(--safe-right));bottom:calc(76px + var(--safe-bottom));z-index:80;
   display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:16px;
   background:var(--card-raised,#212d1f);border:1px solid var(--gold,#e9b949);
   box-shadow:0 14px 36px rgba(0,0,0,.5);color:var(--ink,#f2efe3)}
 #pwaUpdate[hidden]{display:none}
 #pwaUpdate span{flex:1}
 #pwaUpdate button{min-height:48px}
-@media (min-width:900px){#pwaUpdate{left:auto;right:24px;bottom:24px;max-width:460px}}
+@media (min-width:900px){#pwaUpdate{left:auto;right:calc(24px + var(--safe-right));bottom:calc(24px + var(--safe-bottom));max-width:460px}}
 
 /* ---------- graines, biomes rares, rivaux ---------- */
 .seed-box{text-align:left;margin:4px 0 14px;padding:12px;border:1px solid var(--line,#2e3b2a);border-radius:16px;background:var(--card,#1a2318)}

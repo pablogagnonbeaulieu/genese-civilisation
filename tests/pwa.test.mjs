@@ -58,4 +58,23 @@ for (const needle of ['beforeinstallprompt', 'isStandaloneApp', 'registerService
   assert.ok(main.includes(needle), `main.js contient ${needle}`);
 }
 
-console.log('PWA OK : manifeste, icônes 192/512/maskable/180, SW hors ligne, transfert.');
+// Safe-area iPhone standalone : viewport-fit=cover + black-translucent
+// dessinent sous la barre de statut ; l'en-tête, les modales, la feuille et
+// la navigation doivent appliquer les quatre insets (bug Pablo 2026-12-31 :
+// GENÈSE et les boutons de vitesse sous l'heure et la batterie).
+assert.ok(html.includes('viewport-fit=cover'), 'viewport-fit=cover');
+assert.ok(html.includes('black-translucent'), 'barre de statut translucide');
+const css = read('style.css');
+for (const needle of [
+  '--safe-top:env(safe-area-inset-top,0px)',
+  '--safe-right:env(safe-area-inset-right,0px)',
+  '--safe-bottom:env(safe-area-inset-bottom,0px)',
+  '--safe-left:env(safe-area-inset-left,0px)',
+  'padding:calc(8px + var(--safe-top))',
+  'padding:calc(6px + var(--safe-top))',
+  'calc(18px + var(--safe-top))',
+  'calc(6px + var(--safe-bottom)) calc(4px + var(--safe-left))',
+  '100dvh - 68px - var(--safe-bottom) - var(--safe-top) - 118px',
+]) assert.ok(css.includes(needle), `style.css contient ${needle}`);
+
+console.log('PWA OK : manifeste, icônes 192/512/maskable/180, SW hors ligne, transfert, safe-area.');

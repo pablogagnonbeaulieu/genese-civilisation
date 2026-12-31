@@ -170,3 +170,10 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
 - Courbe rivale `rivalPace` : 22 % → 132 % du rythme plein entre
   l'an 5 et l'an 80+, différenciée par difficulté ; joueur compétent
   devant tôt, rivaux menaçants tard. Mesures dans docs/PLAN.md.
+
+## Safe-area PWA (2026-12-31)
+- `viewport-fit=cover` + `black-translucent` : en app installée, le jeu
+  dessine sous la barre de statut. Tout élément ancré à un bord utilise
+  les variables `--safe-top/right/bottom/left` (`env(safe-area-inset-*)`)
+  de `style.css` — en-tête, modales, feuille, navigation, carte. Ne pas
+  réintroduire de padding/offset fixe sur un bord sans l'inset.
