@@ -36,13 +36,18 @@ for (const seed of [42, 1, 777, 9999, 31337]) {
   const sim = rich(new Sim(42));
   const spot = sim.findBuildSpot('maison');
   const before = { ...sim.res };
+  const cost = sim.costOf('maison'); // coût réel avant construction, croissant ensuite
   let accepted = 0;
   for (let i = 0; i < 100; i++) if (sim.build('maison', spot.x, spot.y)) accepted++;
   check('spam 100× même endroit : 1 seul accepté', accepted === 1, `${accepted}/100`);
-  const cost = BUILDINGS.maison.cost;
   check('aucun coût prélevé pour les 99 refus',
-    sim.res.bois === before.bois - (cost.bois || 0) && sim.res.pierre === before.pierre - (cost.pierre || 0));
+    sim.res.bois === before.bois - (cost.bois || 0) && sim.res.pierre === before.pierre - (cost.pierre || 0),
+    `coût réel ${JSON.stringify(cost)} vs base ${JSON.stringify(BUILDINGS.maison.cost)}`);
   check('raison du refus explicite', sim.placementCheck('maison', spot.x, spot.y).code === 'occupe');
+  // le chantier occupe déjà le sol, même s'il ne loge encore personne
+  const chantier = sim.buildings[sim.buildings.length - 1];
+  check('chantier en cours : emplacement occupé, pas encore compté comme logement',
+    chantier.construction > 0 && sim.countB('maison') === 0 && sim.totalB('maison') === 1);
 }
 
 // --- chevauchement partiel refusé, adjacence avec respiration acceptée ---
@@ -52,7 +57,11 @@ for (const seed of [42, 1, 777, 9999, 31337]) {
   sim.build('maison', spot.x, spot.y);
   const f = footprintOf('maison');
   check('chevauchement partiel refusé', !sim.canPlace('maison', spot.x + f.w * 0.5, spot.y));
-  const adjacent = { x: spot.x + f.w + 0.012, y: spot.y };
+  // respiration logement-logement : 0,017 (plus large que le 0,012 générique,
+  // pour des rues lisibles) — à 0,012 le voisin est encore refusé
+  check('voisin logement à 0,012 refusé (respiration 0,017)',
+    sim.placementCheck('maison', spot.x + f.w + 0.012, spot.y).code === 'occupe');
+  const adjacent = { x: spot.x + f.w + 0.018, y: spot.y };
   if (sim.placementCheck('maison', adjacent.x, adjacent.y).code !== 'terrain')
     check('voisin adjacent (avec respiration) accepté', sim.canPlace('maison', adjacent.x, adjacent.y));
 }

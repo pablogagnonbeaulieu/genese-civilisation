@@ -18,7 +18,8 @@ const JOB_LABEL = {
   enseignant: 'enseignante', soignant: 'soignante', marchand: 'marchande',
   artisan: 'artisane', garde: 'garde', magasinier: 'magasinière',
   ingenieur: 'ingénieure', savant: 'savante', ouvrier: 'ouvrière',
-  enfant: 'enfant', retraite: 'aînée',
+  jardinier: 'jardinière', chercheur: 'chercheuse', artiste: 'artiste',
+  journaliste: 'journaliste', enfant: 'enfant', retraite: 'aînée',
 };
 const JOB_LABEL_M = {
   sans: 'habitant', cueilleur: 'cueilleur', agriculteur: 'agriculteur',
@@ -26,7 +27,8 @@ const JOB_LABEL_M = {
   enseignant: 'enseignant', soignant: 'soignant', marchand: 'marchand',
   artisan: 'artisan', garde: 'garde', magasinier: 'magasinier',
   ingenieur: 'ingénieur', savant: 'savant', ouvrier: 'ouvrier',
-  enfant: 'enfant', retraite: 'aîné',
+  jardinier: 'jardinier', chercheur: 'chercheur', artiste: 'artiste',
+  journaliste: 'journaliste', enfant: 'enfant', retraite: 'aîné',
 };
 const BUILDING_LABEL = {
   hutte: 'les huttes', maison: 'les maisons', immeuble: 'les immeubles',
@@ -34,6 +36,8 @@ const BUILDING_LABEL = {
   temple: 'le temple', ecole: "l'école", clinique: 'la clinique', marche: 'le marché',
   atelier: "l'atelier", garde: 'le poste de garde', grenier: 'le grenier',
   aqueduc: "l'aqueduc", universite: "l'université", usine: "l'usine", spatioport: 'le spatioport',
+  parc: 'le parc', entrepot: "l'entrepôt", laboratoire: 'le laboratoire',
+  theatre: 'le théâtre', television: 'le studio de télévision',
 };
 const TRAIT_PHRASE = {
   travailleur: 'que rien ne rebute au travail', paresseux: 'qui ménage toujours ses efforts',
@@ -1085,6 +1089,689 @@ function candidates(sim) {
       };
     });
 
+  // ----- crises, institutions et vie publique (familles ajoutées) -----
+  // Accès défensifs aux systèmes récents du moteur : services, partis,
+  // prodiges et talents peuvent être absents ou vides selon l’échelle.
+  const svc = (() => { try { return sim.services?.() || null; } catch { return null; } })();
+  const svcIndex = typeof svc?.index === 'number' ? svc.index : 1;
+  const resolvePerson = entry => {
+    if (!entry || typeof entry !== 'object') return null;
+    const cand = entry.agent || entry.habitant || entry.person || entry;
+    if (cand && typeof cand === 'object' && cand.id != null) {
+      const found = sim.agents.find(a => a.id === cand.id);
+      if (found) return found;
+    }
+    const name = (cand && typeof cand === 'object' && cand.name) || entry.name || entry.nom;
+    return name ? sim.agents.find(a => a.name === name) || null : null;
+  };
+  const talentEntry = () => {
+    try {
+      const list = typeof sim.topTalents === 'function' ? sim.topTalents() : null;
+      if (!Array.isArray(list) || !list.length) return null;
+      for (const entry of list.slice(0, 12)) {
+        const agent = resolvePerson(entry);
+        if (agent) return { agent, talent: entry.talent || entry.domaine || entry.label || entry.domain || null };
+      }
+    } catch { /* système de talents indisponible : repli sur un notable */ }
+    return null;
+  };
+  const prodigyEntry = () => {
+    const list = Array.isArray(sim.prodigies) ? sim.prodigies : [];
+    for (const entry of list.slice(0, 12)) {
+      const agent = resolvePerson(entry);
+      if (agent) return { agent, talent: entry.talent || entry.domaine || entry.label || entry.domain || null };
+    }
+    return null;
+  };
+
+  add('guerre-frontiere', 2400, () => 1, () => neighbors.some(n => n.relation <= -25) && pop >= 150, () => {
+    const n = sim.pick(neighbors.filter(x => x.relation <= -25));
+    const a = pickActor(sim, x => x.job === 'garde') || pickActor(sim, adults);
+    const guards = count(sim, 'garde');
+    return {
+      title: `Les tambours de ${n.name}`, category: 'diplomatie', kind: 'alerte', major: true,
+      text: `Les relations avec ${n.name} (${n.relation} sur l’échelle des chancelleries) ont franchi le point de non-retour : ses patrouilles, peuple ${n.temperament} de ${n.pop} âmes à ${n.distance} jour${n.distance > 1 ? 's' : ''} de route, campent désormais sur la lisière. ${a ? `${describe(sim, a)}, ${guards ? `appuyé${a.sex === 'f' ? 'e' : ''} par ${guards} poste${guards > 1 ? 's' : ''} de garde` : 'sans poste de garde digne de ce nom'}, demande des ordres clairs` : 'Le conseil demande des ordres clairs'} : mobiliser, négocier ou céder la bande frontalière et son ${n.specialty}.`,
+      actors: a ? [a] : [], place: 'la frontière',
+      dilemma: true,
+      choices: [
+        { id: 'mobiliser', label: 'Mobiliser la garde et tenir la ligne', hint: `Coûte pièces et nourriture ; ${n.name} recule ou s’enlise.`,
+          outcome: `Les patrouilles de ${n.name} ont tâté la ligne, trouvé des gens résolus, et reculé. La frontière tient, mais les récoltes ont souffert des bras mobilisés et la méfiance durera des années.`,
+          effects: [
+            { type: 'res', res: 'pieces', amount: -Math.round(55 * scale(sim) * 0.5) },
+            { type: 'res', res: 'nourriture', amount: -Math.round(pop * 0.5) },
+            { type: 'neighborRelation', name: n.name, delta: -12 },
+            { type: 'moodTemp', amount: -2, days: 180 },
+            ...(a ? [{ type: 'reputation', id: a.id, delta: 1.5, label: 'a tenu la frontière' }] : []),
+            { type: 'schedule', inDays: 360, kind: 'info', major: true,
+              title: `Un an après les tambours de ${n.name}`,
+              text: `Un an après la mobilisation, la lisière avec ${n.name} est calme mais gardée. Les enfants jouent à la patrouille ; les anciens, eux, comptent encore les provisions qu’il a fallu brûler.`,
+              actors: a ? [a.name] : [], effects: [{ type: 'mood', amount: 1 }] },
+          ] },
+        { id: 'negocier', label: 'Envoyer une ambassade avec des dons', hint: 'Le trésor paie la paix ; l’honneur en prend un coup.',
+          outcome: `L’ambassade est revenue avec un traité de lisière et des serments échangés autour d’un feu. ${n.name} a rangé ses tambours — pour cette génération, du moins.`,
+          effects: [
+            { type: 'res', res: 'pieces', amount: -Math.round(Math.min(sim.res.pieces, 70 * scale(sim) * 0.5)) },
+            { type: 'neighborRelation', name: n.name, delta: 22 },
+            { type: 'mood', amount: 2 },
+          ] },
+        { id: 'ceder', label: 'Céder la bande frontalière', hint: 'Perte de bois et de prestige, paix immédiate.',
+          outcome: `On a reculé les bornes d’une lieue. ${n.name} a coupé, chassé et semé sur la bande cédée. La paix est réelle ; l’amertume des frontaliers aussi, et elle se transmettra.`,
+          effects: [
+            { type: 'res', res: 'bois', amount: -Math.round(60 * scale(sim) * 0.45) },
+            { type: 'neighborRelation', name: n.name, delta: 10 },
+            { type: 'mood', amount: -2.5 }, { type: 'unrestTemp', amount: 4, days: 200 },
+          ] },
+      ],
+      effects: [],
+    };
+  });
+  add('crise-economique', 1600, () => 1 + Math.max(0, (sim.priceIndex || 1) - 1.2),
+    () => hasB(sim, 'marche') && sim.has('monnaie') && pop >= 150
+      && ((sim.priceIndex || 1) >= 1.25 || sim._deficit || sim.res.pieces < pop * 0.35), () => {
+      const a = pickActor(sim, x => x.job === 'marchand') || pickActor(sim, adults);
+      const b = pickActor(sim, x => adults(x) && (!a || x.id !== a.id) && x.children > 0);
+      const prix = Math.round(((sim.priceIndex || 1) - 1) * 100);
+      return {
+        title: 'Le pain trop cher', category: 'economie', kind: 'alerte', major: true,
+        text: `Au marché, les prix ont ${prix > 5 ? `grimpé de ${prix} %` : 'flambé'} et le trésor ne compte plus que ${Math.floor(sim.res.pieces)} pièces pour ${pop} habitants. ${a ? `${describe(sim, a)}, jure que ses marges n’ont pas bougé` : 'Les marchands jurent que leurs marges n’ont pas bougé'}${b ? ` ; ${describe(sim, b)}${familyNote(sim, b)}, répond qu’une famille ne mange pas des serments` : ''}. Taxes à ${L.taxes} %, aide sociale à ${L.aideSociale} % : l’équation ne tient plus.`,
+        actors: [a, b].filter(Boolean), place: 'le marché',
+        dilemma: true,
+        choices: [
+          { id: 'subventionner', label: 'Subventionner le pain et le grain', hint: 'Vide le trésor, remplit les assiettes, calme la rue.',
+            outcome: 'Le pain subventionné a fait retomber la colère en une semaine. Le trésor tousse, mais une cité qui mange est une cité qui tient.',
+            effects: [
+              { type: 'res', res: 'pieces', amount: -Math.round(Math.min(sim.res.pieces, 65 * scale(sim) * 0.55)) },
+              { type: 'mood', amount: 3.5 }, { type: 'unrestTemp', amount: -6, days: 200 },
+              { type: 'schedule', inDays: 270, kind: 'info',
+                title: 'Après la crise des prix',
+                text: 'Neuf mois après la flambée des prix, le marché a retrouvé son calme. On raconte encore les files devant les étals — et le jour où le pain est redevenu abordable.',
+                actors: [], effects: [{ type: 'mood', amount: 1 }] },
+            ] },
+          { id: 'laisser-marche', label: 'Laisser le marché se corriger seul', hint: 'Aucun coût pour le trésor ; la rue paie l’addition.',
+            outcome: 'Les prix ont fini par redescendre, comme promis. Entre-temps, des familles ont vendu leurs outils pour manger, et ce souvenir-là ne se corrige pas tout seul.',
+            effects: [
+              { type: 'mood', amount: -4 }, { type: 'unrestTemp', amount: 8, days: 240 },
+              ...(a ? [{ type: 'actor', id: a.id, wealth: 14 }, { type: 'reputation', id: a.id, delta: -1.5, label: 'a profité de la crise' }] : []),
+            ] },
+          { id: 'taxer-stocks', label: 'Taxer les gros stocks des marchands', hint: 'Le trésor respire ; les marchands crient au vol.',
+            outcome: 'La taxe sur les stocks a renfloué le trésor et financé l’aide aux familles. Les marchands ont payé en jurant — puis rouvert leurs étals, car les affaires restent les affaires.',
+            effects: [
+              { type: 'res', res: 'pieces', amount: Math.round(50 * scale(sim) * 0.5) },
+              { type: 'law', key: 'aideSociale', delta: 8 },
+              { type: 'mood', amount: 1.5 },
+              ...(a && b ? [{ type: 'grudge', a: a.id, b: b.id, reason: 'la taxe sur les stocks pendant la crise des prix', intensity: 1 }] : []),
+            ] },
+        ],
+        effects: [],
+      };
+    });
+  add('schisme-secte', 2000, () => 1, () => !!sim.faith && hasB(sim, 'temple') && pop >= 200
+    && (sim.faith.doctrine.rigueur >= 0.5 || sim.faith.doctrine.proselytisme >= 0.7)
+    && (sim.faithShare || 0) > 0.2 && (sim.faithShare || 0) < 0.9, () => {
+      const a = pickActor(sim, x => x.faith && x.age >= 20 && ['pieux', 'rebelle', 'ambitieux'].includes(x.trait))
+        || pickActor(sim, x => !!x.faith && adults(x));
+      const p = pickActor(sim, x => x.job === 'pretre' && (!a || x.id !== a.id));
+      if (!a) return null;
+      const rite = sim.pick(['célèbre l’aube face à la rivière plutôt qu’au temple', 'refuse tout intermédiaire entre le fidèle et le ciel', 'partage un repas commun chaque semaine, sans distinction de rang', 'lit les textes anciens dans la langue de tous les jours']);
+      return {
+        title: 'Un rite nouveau divise les fidèles', category: 'foi', kind: 'alerte', major: true,
+        text: `${describe(sim, a, true)}${familyNote(sim, a)}, fidèle de ${sim.faith.name}, a fondé un cercle qui ${rite}. ${Math.round((sim.faithShare || 0) * 100)} % de la cité partage la foi, et le cercle y recrute vite. ${p ? `${describe(sim, p)}, dénonce une secte qui déchire la communauté` : 'Le temple dénonce une secte'} ; les disciples répondent qu’ils n’ont fait que revenir à la source.`,
+        actors: p ? [a, p] : [a], place: 'le temple',
+        dilemma: true,
+        choices: [
+          { id: 'reconnaitre', label: 'Reconnaître le nouveau rite', hint: 'Liberté de culte renforcée ; le temple grince.',
+            outcome: 'Le rite nouveau a droit de cité. Le temple a perdu son monopole, pas ses fidèles ; les deux assemblées se regardent en chiens de faïence, mais sans violence.',
+            effects: [
+              { type: 'law', key: 'liberteCulte', set: true },
+              { type: 'mood', filter: 'sceptics', amount: 3 }, { type: 'mood', filter: 'faithful', amount: -1 },
+              { type: 'reputation', id: a.id, delta: 1.5, label: 'fondateur du rite nouveau' },
+            ] },
+          { id: 'reprimer', label: 'Interdire le cercle et disperser ses réunions', hint: 'Cohésion du temple ; martyrs et rancunes.',
+            outcome: 'Les réunions interdites se sont tenues dans les bois, plus ferventes que jamais. Réprimer une foi, c’est souvent la baptiser dans l’épreuve.',
+            effects: [
+              { type: 'res', res: 'foi', amount: Math.round(12 * scale(sim) * 0.3) },
+              { type: 'unrestTemp', amount: 6, days: 240 }, { type: 'mood', amount: -2 },
+              ...(p ? [{ type: 'grudge', a: a.id, b: p.id, reason: 'l’interdiction du rite nouveau', intensity: 2 }] : []),
+              { type: 'schedule', inDays: 720, kind: 'alerte', major: true,
+                title: 'Le rite interdit ressurgit',
+                text: `Deux ans après l’interdiction, le cercle de ${a.name} compte plus de disciples qu’avant la répression. Les idées interdites ont la vie dure, surtout quand elles promettent un ciel plus proche.`,
+                actors: [a.name], effects: [{ type: 'unrestTemp', amount: 4, days: 160 }] },
+            ] },
+          { id: 'integrer', label: 'Intégrer le rite aux fêtes du temple', hint: 'Coûte des pièces ; peut transformer le schisme en richesse.',
+            outcome: 'Le rite nouveau a été accueilli dans le calendrier des fêtes, à côté des anciennes. Certains crient au syncrétisme ; la plupart goûtent simplement une fête de plus.',
+            effects: [
+              { type: 'res', res: 'pieces', amount: -Math.round(25 * scale(sim) * 0.45) },
+              { type: 'mood', amount: 3 }, { type: 'res', res: 'foi', amount: Math.round(10 * scale(sim) * 0.3) },
+              ...(p ? [{ type: 'healGrudge', a: a.id, b: p.id }] : []),
+            ] },
+        ],
+        effects: [],
+      };
+    });
+  add('inondation-riviere', 2000, () => 1.1, () => (season === 'Printemps' || season === 'Automne') && pop >= 100
+    && (hasB(sim, 'maison') || hasB(sim, 'hutte') || hasB(sim, 'immeuble')), () => {
+      const a = pickActor(sim, x => x.job === 'garde' || x.job === 'jardinier') || pickActor(sim, adults);
+      const home = hasB(sim, 'maison') ? 'maison' : hasB(sim, 'hutte') ? 'hutte' : null;
+      const loss = Math.round(sim.rand(25, 70) * scale(sim) * 0.4);
+      return {
+        title: 'La rivière prend les quartiers bas', category: 'climat', kind: 'alerte', major: true,
+        text: `En une nuit de ${season.toLowerCase()}, la rivière est sortie de son lit et a envahi les quartiers bas${hasB(sim, 'parc') ? ', noyant les allées du parc' : ''}${hasB(sim, 'entrepot') ? ' et léchant les quais de l’entrepôt' : ''}. ${a ? `${describe(sim, a)}, a fait sonner l’alerte et réquisitionné toutes les barques` : 'On a réquisitionné toutes les barques'}. L’eau monte encore : évacuer, endiguer ou laisser faire, il faut choisir avant l’aube.`,
+        actors: a ? [a] : [], place: 'la rivière',
+        dilemma: true,
+        choices: [
+          { id: 'evacuer', label: 'Évacuer les quartiers bas', hint: 'Coûte pièces et nourriture ; personne ne se noie.',
+            outcome: 'Les quartiers bas ont été vidés en bon ordre, meubles sur les épaules et enfants sur les barques. L’eau a pris les murs, pas les vies.',
+            effects: [
+              { type: 'res', res: 'pieces', amount: -Math.round(35 * scale(sim) * 0.5) },
+              { type: 'res', res: 'nourriture', amount: -Math.round(pop * 0.35) },
+              { type: 'mood', amount: 1.5 },
+              ...(a ? [{ type: 'reputation', id: a.id, delta: 1.5, label: 'a évacué les quartiers bas' }] : []),
+              { type: 'schedule', inDays: 180, kind: 'joie',
+                title: 'Le retour aux quartiers bas',
+                text: 'Six mois après l’inondation, les familles des quartiers bas ont regagné des maisons relevées sur pilotis. On a appris de la rivière, comme toujours à la dure.',
+                actors: a ? [a.name] : [], effects: [{ type: 'mood', amount: 2 }] },
+            ] },
+          { id: 'digue', label: 'Digue d’urgence, toutes les bras à la tâche', hint: 'Bois et pierre en masse ; si elle tient, tout est sauvé.',
+            outcome: 'La digue de fortune a tenu, de justesse, grâce à une nuit entière de sacs de sable et de jurons. Les quartiers bas sont secs, les bras sont brisés, la fierté est immense.',
+            effects: [
+              { type: 'res', res: 'bois', amount: -Math.round(45 * scale(sim) * 0.45) },
+              { type: 'res', res: 'pierre', amount: -Math.round(30 * scale(sim) * 0.45) },
+              { type: 'mood', amount: 3 },
+              ...(a ? [{ type: 'actor', id: a.id, health: -8 }, { type: 'reputation', id: a.id, delta: 2, label: 'héros de la digue' }] : []),
+            ] },
+          { id: 'laisser-monter', label: 'Laisser l’eau monter et sauver les réserves', hint: home ? 'Des maisons seront perdues ; les stocks sont sauvés.' : 'Les réserves sont sauvées ; les dégâts seront lourds.',
+            outcome: 'On a sauvé les réserves et regardé l’eau prendre les rues basses. Le bilan matériel est lourd, et les sinistrés demandent pourquoi on les a laissés seuls face à la rivière.',
+            effects: [
+              { type: 'res', res: 'nourriture', amount: -loss },
+              ...(home ? [{ type: 'removeBuilding', building: home }] : []),
+              { type: 'mood', amount: -3.5 }, { type: 'unrestTemp', amount: 5, days: 200 },
+            ] },
+        ],
+        effects: [],
+      };
+    });
+  add('incendie-quartier', 2200, () => sim.drought > 0 ? 1.5 : 0.9,
+    () => (season === 'Été' || season === 'Automne') && pop >= 200
+      && (count(sim, 'maison') + count(sim, 'immeuble') >= 6 || housingShort), () => {
+      const a = pickActor(sim, x => x.job === 'garde' || x.job === 'soignant') || pickActor(sim, adults);
+      const home = hasB(sim, 'maison') ? 'maison' : hasB(sim, 'hutte') ? 'hutte' : null;
+      return {
+        title: 'Le feu dans le quartier dense', category: 'climat', kind: 'alerte', major: true,
+        text: `Une lampe renversée, un vent de ${season.toLowerCase()}${sim.drought > 0 ? ', une sécheresse qui a tout rendu inflammable' : ''} : le feu court de toit en toit dans le quartier le plus dense, où ${pop} habitants se serrent. ${a ? `${describe(sim, a)}, organise la chaîne d’eau depuis ${hasB(sim, 'aqueduc') ? 'l’aqueduc' : 'la rivière'}` : 'La chaîne d’eau s’organise'}. Chaque minute compte.`,
+        actors: a ? [a] : [], place: 'les maisons',
+        dilemma: true,
+        choices: [
+          { id: 'pompiers', label: 'Financer brigades, pompes et réservoirs', hint: 'Cher maintenant, vital pour toujours.',
+            outcome: 'Brigades entraînées, pompes à bras et réservoirs aux carrefours : le feu a été contenu, et la cité ne regardera plus jamais une étincelle de la même façon.',
+            effects: [
+              { type: 'res', res: 'pieces', amount: -Math.round(60 * scale(sim) * 0.55) },
+              { type: 'mood', amount: 2.5 },
+              ...(a ? [{ type: 'reputation', id: a.id, delta: 2, label: 'a contenu l’incendie du quartier' }] : []),
+              { type: 'schedule', inDays: 360, kind: 'info',
+                title: 'Un an après l’incendie',
+                text: 'Un an après le feu du quartier dense, les toits relevés sont en tuiles plutôt qu’en chaume, et les enfants récitent les consignes d’évacuation comme une comptine.',
+                actors: [], effects: [{ type: 'mood', amount: 1.5 }] },
+            ] },
+          { id: 'coupe-feu', label: 'Démolir une rangée de maisons en coupe-feu', hint: 'Des foyers sacrifiés pour sauver le quartier.',
+            outcome: 'On a abattu une rangée de maisons sous les yeux de leurs habitants. Le feu s’est arrêté net sur les décombres. Les sacrifiés seront relogés — la promesse est publique, et on s’en souviendra.',
+            effects: [
+              ...(home ? [{ type: 'removeBuilding', building: home }] : []),
+              { type: 'res', res: 'bois', amount: -Math.round(35 * scale(sim) * 0.4) },
+              { type: 'mood', amount: -1.5 }, { type: 'unrestTemp', amount: 3, days: 160 },
+            ] },
+          { id: 'evacuer-feu', label: 'Évacuer et laisser brûler le pâté de maisons', hint: 'Vies sauvées, dégâts maximaux, colère durable.',
+            outcome: 'Tout le monde est sorti vivant, et c’est l’essentiel. Mais le pâté de maisons n’est plus que cendres, et les familles sinistrées campent en demandant des comptes.',
+            effects: [
+              { type: 'res', res: 'bois', amount: -Math.round(70 * scale(sim) * 0.45) },
+              { type: 'res', res: 'nourriture', amount: -Math.round(pop * 0.4) },
+              { type: 'mood', amount: -4 }, { type: 'unrestTemp', amount: 6, days: 240 },
+            ] },
+        ],
+        effects: [],
+      };
+    });
+  add('tempete-devastatrice', 1800, () => 1.1, () => (season === 'Automne' || season === 'Hiver') && pop >= 80, () => {
+    const a = pickActor(sim, x => x.job === 'ingenieur' || x.job === 'artisan') || pickActor(sim, adults);
+    const fragile = hasB(sim, 'television') ? 'l’antenne du studio de télévision a plié comme un roseau'
+      : hasB(sim, 'usine') ? 'les toits en dents de scie de l’usine ont perdu leurs vitres'
+      : hasB(sim, 'aqueduc') ? 'des tuiles ont volé jusque dans le canal de l’aqueduc'
+      : 'des toits de chaume ont été arrachés par plaques entières';
+    return {
+      title: 'La tempête de la décennie', category: 'climat', kind: 'alerte', major: pop >= 400,
+      text: `Le vent de ${season.toLowerCase()} a hurlé toute la nuit : arbres déracinés${hasB(sim, 'parc') ? ' jusque dans le parc' : ''}, ${fragile}. ${a ? `${describe(sim, a)}, a coordonné les réparations dès l’aube` : 'Les réparations ont commencé dès l’aube'}, entre voisins qui se prêtaient échelles et bras.`,
+      actors: a ? [a] : [], place: null,
+      effects: [
+        { type: 'res', res: 'bois', amount: -Math.round(sim.rand(30, 70) * scale(sim) * 0.4) },
+        { type: 'res', res: 'pierre', amount: -Math.round(sim.rand(10, 35) * scale(sim) * 0.35) },
+        { type: 'moodTemp', amount: -2, days: 70 },
+        ...(a ? [{ type: 'reputation', id: a.id, delta: 1, label: 'a relevé les toits après la tempête' }] : []),
+        { type: 'schedule', inDays: 120, kind: 'joie',
+          title: 'Les toits sont relevés',
+          text: 'Quatre mois après la grande tempête, le dernier toit est refermé. On a fêté ça dans la rue, sous des tuiles neuves qui luisaient au soleil.',
+          actors: a ? [a.name] : [], effects: [{ type: 'mood', amount: 2 }] },
+      ],
+    };
+  });
+
+  add('crise-logement-services', 1500, () => 1.2, () => pop >= 250 && svcIndex < 0.58
+    && (count(sim, 'immeuble') >= 2 || housingShort), () => {
+      const labels = { eau: 'l’eau propre', sante: 'la santé', education: 'les écoles', securite: 'la sécurité', commerce: 'les commerces', foi: 'les lieux de culte', vert: 'les espaces verts', culture: 'la culture' };
+      const worst = svc ? Object.entries(svc).filter(([k, val]) => k !== 'index' && typeof val === 'number')
+        .sort((x, y) => x[1] - y[1])[0] : null;
+      const manque = worst ? labels[worst[0]] || worst[0] : 'les services de base';
+      const a = pickActor(sim, x => x.job === 'journaliste' || (adults(x) && x.children >= 2)) || pickActor(sim, adults);
+      return {
+        title: 'La densité sans les services', category: 'gouvernance', kind: 'alerte', major: true,
+        text: `${pop} habitants, ${count(sim, 'immeuble')} immeuble${count(sim, 'immeuble') > 1 ? 's' : ''}, et des services qui ne suivent pas : l’indice global est à ${Math.round(svcIndex * 100)} %, et c’est ${manque} qui manque le plus cruellement${worst ? ` (${Math.round(worst[1] * 100)} % de couverture)` : ''}. ${a ? `${describe(sim, a)}${familyNote(sim, a)}, a compté les files d’attente et les logements surpeuplés` : 'Les files d’attente et les logements surpeuplés parlent d’eux-mêmes'}. Entasser sans servir, c’est fabriquer de la colère à loyer modéré.`,
+        actors: a ? [a] : [], place: count(sim, 'immeuble') ? 'les immeubles' : 'les maisons',
+        dilemma: true,
+        choices: [
+          { id: 'investir-services', label: `Investir massivement dans ${manque}`, hint: 'Très cher ; la ville redevient vivable durablement.',
+            outcome: `Les chantiers de ${manque} ont transformé les quartiers denses en une saison. Les files raccourcissent, les fenêtres s’ouvrent, et l’on reparle de la ville avec fierté.`,
+            effects: [
+              { type: 'res', res: 'pieces', amount: -Math.round(80 * scale(sim) * 0.6) },
+              { type: 'mood', amount: 4 }, { type: 'moodTemp', amount: 2, days: 360 },
+              { type: 'unrestTemp', amount: -6, days: 300 },
+              { type: 'schedule', inDays: 360, kind: 'joie', major: true,
+                title: 'La ville respire de nouveau',
+                text: `Un an après le grand plan pour ${manque}, les quartiers denses ont changé de visage. Ceux qui voulaient partir restent, et des familles reviennent s’installer.`,
+                actors: a ? [a.name] : [], effects: [{ type: 'mood', amount: 2 }] },
+            ] },
+          { id: 'densifier', label: 'Densifier encore, services plus tard', hint: 'Logements vite, colère lentement mais sûrement.',
+            outcome: 'On a bâti plus haut et plus serré. Les toits manquent moins, tout le reste manque davantage, et les escaliers résonnent de disputes de voisinage.',
+            effects: [
+              { type: 'res', res: 'pierre', amount: -Math.round(50 * scale(sim) * 0.5) },
+              { type: 'mood', amount: -2.5 }, { type: 'unrestTemp', amount: 6, days: 300 },
+            ] },
+          { id: 'freiner', label: 'Freiner les arrivées et étaler la ville', hint: 'Immigration réduite ; les marchands protestent.',
+            outcome: 'Les arrivées ont ralenti et de nouveaux quartiers s’étalent vers les champs. La pression retombe, au prix d’une réputation d’accueil écornée.',
+            effects: [
+              { type: 'law', key: 'immigration', delta: -18 },
+              { type: 'mood', amount: 1 }, { type: 'unrestTemp', amount: -3, days: 200 },
+            ] },
+        ],
+        effects: [],
+      };
+    });
+  add('scandale-notable', 1600, () => 1.1, () => pop >= 150
+    && sim.agents.some(x => adults(x) && (x.wealth >= 25 || x.education >= 5)), () => {
+      const talent = talentEntry();
+      const a = talent?.agent || pickActor(sim, x => adults(x) && (x.wealth >= 25 || x.education >= 5 || ['marchand', 'pretre', 'garde', 'savant', 'chercheur', 'journaliste', 'artiste'].includes(x.job)));
+      if (!a) return null;
+      const b = pickActor(sim, x => adults(x) && x.id !== a.id && surname(x) !== surname(a));
+      const faits = {
+        marchand: 'aurait gardé pour lui une part des taxes du marché',
+        artisan: 'aurait livré des ouvrages bâclés en facturant le prix du bel ouvrage',
+        pretre: `aurait détourné les dons des fidèles de ${sim.faith ? sim.faith.name : 'la foi'}`,
+        garde: 'aurait vendu des passe-droits aux portes de la cité',
+        savant: 'aurait signé de son nom les travaux de ses élèves',
+        chercheur: 'aurait falsifié les résultats qui ont fait sa renommée',
+        journaliste: 'aurait inventé de toutes pièces une nouvelle qui a affolé la cité',
+        artiste: 'aurait vendu comme sienne l’œuvre d’un apprenti',
+        enseignant: 'aurait favorisé les enfants des notables contre des cadeaux',
+        soignant: 'aurait réservé les meilleurs remèdes aux familles qui paient',
+      };
+      const fait = faits[a.job] || 'aurait promis le même terrain à trois familles différentes';
+      const talentNote = talent?.talent ? `, figure célébrée pour ${talent.talent}` : '';
+      return {
+        title: `Le scandale ${surname(a)}`, category: 'gouvernance', kind: 'alerte', major: true,
+        text: `${describe(sim, a, true)}${familyNote(sim, a)}${talentNote}, est au centre d’une rumeur qui enfle${hasB(sim, 'television') ? ' jusque sur les écrans du studio de télévision' : hasB(sim, 'theatre') ? ' des coulisses du théâtre aux étals du marché' : ''} : ${pronoun(a)} ${fait}. ${b ? `${describe(sim, b)}, a porté les pièces du dossier au conseil` : 'Des pièces du dossier circulent de main en main'}. Vrai ou faux, la confiance publique est déjà entamée.`,
+        actors: b ? [a, b] : [a], place: hasB(sim, 'marche') ? 'le marché' : null,
+        dilemma: true,
+        choices: [
+          { id: 'enquete', label: 'Enquête publique, pièces sur la table', hint: 'Coûte du temps et des pièces ; la vérité, quelle qu’elle soit.',
+            outcome: `L’enquête a confirmé une partie des faits et lavé ${firstName(a)} du reste. La sanction est proportionnée, la procédure a été vue par tous, et c’est précisément pour cela qu’elle apaise.`,
+            effects: [
+              { type: 'res', res: 'pieces', amount: -Math.round(30 * scale(sim) * 0.45) },
+              { type: 'reputation', id: a.id, delta: -1.5, label: 'entaché par le scandale' },
+              { type: 'actor', id: a.id, wealth: -12, mood: -8 },
+              { type: 'mood', amount: 1.5 }, { type: 'unrestTemp', amount: -4, days: 200 },
+            ] },
+          { id: 'etouffer', label: 'Étouffer l’affaire discrètement', hint: 'Calme immédiat ; les fuites ont la mémoire longue.',
+            outcome: 'Le dossier a été rangé, les témoins priés de se taire. La rue s’est calmée — mais chacun sait désormais qu’il existe des dossiers qu’on range.',
+            effects: [
+              { type: 'unrestTemp', amount: 3, days: 160 },
+              { type: 'schedule', inDays: 540, kind: 'alerte', major: true,
+                title: `Le dossier ${surname(a)} refait surface`,
+                text: `Un an et demi après avoir été étouffé, le scandale impliquant ${a.name} ressort, pièces à l’appui. Cette fois, c’est l’étouffement lui-même qui fait scandale.`,
+                actors: [a.name], effects: [{ type: 'unrestTemp', amount: 7, days: 220 }, { type: 'mood', amount: -3 }] },
+            ] },
+          { id: 'sanction', label: 'Sanction exemplaire et restitution', hint: 'La rue applaudit ; les notables se sentent visés.',
+            outcome: `${firstName(a)} a restitué, payé l’amende et perdu ses charges devant la foule. L’exemple est fait — reste à savoir s’il dissuadera ou s’il apprendra seulement à mieux cacher.`,
+            effects: [
+              { type: 'res', res: 'pieces', amount: Math.round(35 * scale(sim) * 0.45) },
+              { type: 'reputation', id: a.id, delta: -2.5, label: 'sanctionné pour le scandale' },
+              { type: 'actor', id: a.id, wealth: -25, mood: -14 },
+              { type: 'mood', amount: 2.5 },
+              ...(b ? [{ type: 'grudge', a: a.id, b: b.id, reason: 'le scandale et sa dénonciation', intensity: 2 }] : []),
+            ] },
+        ],
+        effects: [],
+      };
+    });
+  add('election-campagne', 1800, () => 1.2, () => Array.isArray(sim.parties) && sim.parties.length >= 2 && pop >= 200, () => {
+    const norm = p => ({
+      name: p?.name || p?.nom || 'un parti sans nom',
+      support: typeof (p?.support ?? p?.soutien ?? p?.share ?? p?.members) === 'number'
+        ? (p.support ?? p.soutien ?? p.share ?? p.members) : null,
+      leader: resolvePerson(p?.leader || p?.chef || p?.candidate || p?.candidat)
+        || (typeof (p?.leader || p?.chef) === 'string' ? sim.agents.find(x => x.name === (p.leader || p.chef)) : null),
+    });
+    const parties = sim.parties.map(norm).sort((x, y) => (y.support ?? 0) - (x.support ?? 0));
+    const [p1, p2] = parties;
+    const enjeu = L.taxes >= 28 ? `les taxes de ${L.taxes} %`
+      : svcIndex < 0.6 ? 'les services qui ne suivent plus la densité'
+      : sim.faith && L.religionEtat ? `la place de ${sim.faith.name} dans l’État`
+      : L.environnement < 35 ? 'la forêt qu’on coupe plus vite qu’elle ne repousse'
+      : 'l’avenir des quartiers et des métiers';
+    const affiche = (p, autre) => `${p.name}${p.leader ? `, mené par ${describe(sim, p.leader)}` : ''}${p.support != null ? ` (environ ${Math.round(p.support)} % des intentions)` : ''}`;
+    return {
+      title: 'La campagne bat son plein', category: 'gouvernance', kind: 'info', major: true,
+      text: `Affiches sur les murs${hasB(sim, 'theatre') ? ', débats au théâtre' : ''}${hasB(sim, 'television') ? ', plateaux en direct au studio de télévision' : ''} : ${affiche(p1)} affronte ${affiche(p2)}, et tout tourne autour de ${enjeu}. ${pop} habitants écoutent, comparent, et se découvrent des opinions tranchées au petit déjeuner.`,
+      actors: [p1.leader, p2.leader].filter(Boolean), place: hasB(sim, 'theatre') ? 'le théâtre' : 'la place commune',
+      dilemma: true,
+      choices: [
+        { id: 'soutenir-1', label: `Soutenir ${p1.name}`, hint: 'Votre prestige pèse ; l’autre camp s’en souviendra.',
+          outcome: `Votre soutien a fait basculer les indécis : ${p1.name} l’emporte et promet de s’attaquer à ${enjeu}. ${p2.name} conteste le ton, pas le résultat — la démocratie tient.`,
+          effects: [
+            { type: 'mood', amount: 2 }, { type: 'unrestTemp', amount: 2, days: 140 },
+            ...(p1.leader ? [{ type: 'reputation', id: p1.leader.id, delta: 1.5, label: 'vainqueur de la campagne' }] : []),
+            { type: 'schedule', inDays: 360, kind: 'info',
+              title: `${p1.name} à l’épreuve du pouvoir`,
+              text: `Un an après sa victoire sur le thème de ${enjeu}, ${p1.name} découvre que gouverner est plus lent que promettre. Les électeurs, eux, ont gardé les affiches.`,
+              actors: p1.leader ? [p1.leader.name] : [], effects: [{ type: 'mood', amount: 0.5 }] },
+          ] },
+        { id: 'soutenir-2', label: `Soutenir ${p2.name}`, hint: 'Le challenger peut créer la surprise ; risque calculé.',
+          outcome: `Contre les pronostics, ${p2.name} a renversé la campagne dans la dernière ligne droite, porté par ${enjeu}. ${p1.name} encaisse et prépare déjà la revanche.`,
+          effects: [
+            { type: 'mood', amount: 2.5 }, { type: 'unrestTemp', amount: 3, days: 140 },
+            ...(p2.leader ? [{ type: 'reputation', id: p2.leader.id, delta: 1.5, label: 'vainqueur surprise de la campagne' }] : []),
+          ] },
+        { id: 'neutralite', label: 'Rester neutre et garantir le scrutin', hint: 'L’institution au-dessus des camps ; les deux camps grognent.',
+          outcome: `Le scrutin s’est déroulé sans incident, sous l’œil de tous. Le vainqueur gouvernera, le vaincu surveillera, et l’institution sort grandie de sa neutralité.`,
+          effects: [
+            { type: 'res', res: 'pieces', amount: -Math.round(20 * scale(sim) * 0.45) },
+            { type: 'mood', amount: 1.5 }, { type: 'unrestTemp', amount: -4, days: 200 },
+          ] },
+      ],
+      effects: [],
+    };
+  });
+  add('prodige-decouverte', 1500, () => 1.2, () => (hasB(sim, 'universite') || hasB(sim, 'laboratoire')) && pop >= 100, () => {
+    const prodige = prodigyEntry();
+    const a = prodige?.agent
+      || pickActor(sim, x => ['chercheur', 'savant', 'ingenieur', 'soignant'].includes(x.job) && (x.education >= 4 || x.trait === 'inventif'))
+      || pickActor(sim, x => ['chercheur', 'savant'].includes(x.job));
+    if (!a) return null;
+    const lieu = hasB(sim, 'laboratoire') ? 'le laboratoire' : "l'université";
+    const decouverte = sim.has('informatique') ? 'un procédé de calcul qui divise par dix le temps des registres'
+      : sim.has('medecineModerne') ? 'une molécule qui fait reculer les fièvres les plus tenaces'
+      : sim.has('electricite') ? 'un accumulateur qui garde la lumière du jour pour la nuit'
+      : hasB(sim, 'laboratoire') ? 'un alliage léger comme le bois et dur comme la pierre'
+      : 'une méthode de conservation des grains qui défie les saisons';
+    const n = neighbors.length ? sim.pick(neighbors) : null;
+    return {
+      title: `La découverte de ${firstName(a)}`, category: 'savoir', kind: 'tech', major: true,
+      text: `${describe(sim, a, true)}${familyNote(sim, a)}${prodige?.talent ? `, prodige reconnu en ${prodige.talent}` : ''}, a présenté à ${lieu} ${decouverte}. Les pairs ont vérifié, revérifié, puis applaudi debout. Reste à décider ce que la cité fera de cette avance : la publier, la vendre, ou l’offrir${n ? ` — ${n.name} a déjà envoyé un émissaire` : ''}.`,
+      actors: [a], place: lieu,
+      dilemma: true,
+      choices: [
+        { id: 'publier', label: 'Publier ouvertement pour tous', hint: 'Savoir immense, prestige durable, aucun monopole.',
+          outcome: `La découverte de ${firstName(a)} circule désormais partout, citée avec son nom. La cité n’en tire pas d’or direct, mais une réputation de phare du savoir qui attire les meilleurs esprits.`,
+          effects: [
+            { type: 'res', res: 'savoir', amount: Math.round(sim.rand(45, 90) * scale(sim) * 0.45) },
+            { type: 'reputation', id: a.id, delta: 2, label: 'découvreur célébré' },
+            { type: 'mood', amount: 2.5 },
+          ] },
+        { id: 'breveter', label: 'Breveter et vendre les licences', hint: 'Des pièces pendant des années ; les savants grimacent.',
+          outcome: 'Les licences se vendent comme des petits pains, et le trésor touche sa part chaque saison. Certains murmurent que le savoir ne devrait pas avoir de prix ; le trésor, lui, ne murmure pas.',
+          effects: [
+            { type: 'res', res: 'pieces', amount: Math.round(60 * scale(sim) * 0.55) },
+            { type: 'res', res: 'savoir', amount: Math.round(18 * scale(sim) * 0.35) },
+            { type: 'actor', id: a.id, wealth: 18 },
+            { type: 'schedule', inDays: 720, kind: 'joie',
+              title: 'Les licences rapportent encore',
+              text: `Deux ans après la découverte de ${a.name}, les licences continuent de remplir le trésor. Un investissement de savoir qui paie comme une mine.`,
+              actors: [a.name], effects: [{ type: 'res', res: 'pieces', amount: Math.round(40 * scale(sim) * 0.45) }] },
+          ] },
+        { id: 'offrir-voisins', label: n ? `Offrir la découverte à ${n.name}` : 'Partager avec les peuples voisins',
+          hint: 'Amitié et influence plutôt qu’or.',
+          outcome: n
+            ? `${n.name} a reçu la découverte comme un trésor et répondu par des dons et des serments d’amitié. La science, parfois, est la meilleure des diplomates.`
+            : 'La découverte partagée a fait de la cité une référence respectée bien au-delà de ses frontières.',
+          effects: [
+            { type: 'res', res: 'savoir', amount: Math.round(25 * scale(sim) * 0.4) },
+            { type: 'mood', amount: 2 },
+            ...(n ? [{ type: 'neighborRelation', name: n.name, delta: 18 }] : []),
+            { type: 'reputation', id: a.id, delta: 1.5, label: 'découvreur généreux' },
+          ] },
+      ],
+      effects: [],
+    };
+  });
+
+  const jobCounts = {};
+  for (const x of sim.agents) jobCounts[x.job] = (jobCounts[x.job] || 0) + 1;
+  const greveJobs = ['agriculteur', 'bucheron', 'tailleur', 'ouvrier', 'artisan', 'marchand',
+    'enseignant', 'soignant', 'garde', 'magasinier', 'jardinier', 'chercheur', 'artiste', 'journaliste'];
+  const greveJob = greveJobs.filter(j => (jobCounts[j] || 0) >= Math.max(6, pop * 0.04))
+    .sort((x, y) => (jobCounts[y] || 0) - (jobCounts[x] || 0))[0] || null;
+  add('greve-metier', 1300, () => 1.1, () => pop >= 120 && !!greveJob
+    && (L.heuresTravail >= 9 || L.taxes >= 22 || sim.unrest >= 18 || L.aideSociale <= 15), () => {
+      const pluriels = {
+        agriculteur: 'Les agriculteurs', bucheron: 'Les bûcherons', tailleur: 'Les tailleurs de pierre',
+        ouvrier: 'Les ouvriers', artisan: 'Les artisans', marchand: 'Les marchands',
+        enseignant: 'Les enseignants', soignant: 'Les soignants', garde: 'Les gardes',
+        magasinier: 'Les magasiniers', jardinier: 'Les jardiniers', chercheur: 'Les chercheurs',
+        artiste: 'Les artistes', journaliste: 'Les journalistes',
+      };
+      const a = pickActor(sim, x => x.job === greveJob && (x.trait === 'rebelle' || x.trait === 'ambitieux'))
+        || pickActor(sim, x => x.job === greveJob);
+      if (!a) return null;
+      const cause = L.heuresTravail >= 10 ? `des journées de ${L.heuresTravail} heures qui ne laissent plus de vie de famille`
+        : L.taxes >= 22 ? `des taxes de ${L.taxes} % qui mangent le fruit du travail`
+        : L.aideSociale <= 15 ? `une aide sociale de ${L.aideSociale} % qui laisse les blessés et les vieux sans filet`
+        : 'des conditions qui se dégradent pendant que la cité s’enrichit';
+      const lieuGreve = { agriculteur: 'les fermes', bucheron: 'la forêt', tailleur: 'la carrière', ouvrier: "l'usine", artisan: "l'atelier", marchand: 'le marché', enseignant: "l'école", soignant: 'la clinique', garde: 'le poste de garde', magasinier: hasB(sim, 'entrepot') ? "l'entrepôt" : 'le grenier', jardinier: 'le parc', chercheur: hasB(sim, 'laboratoire') ? 'le laboratoire' : "l'université", artiste: 'le théâtre', journaliste: 'le studio de télévision' }[greveJob] || null;
+      return {
+        title: `${pluriels[greveJob]} déposent les outils`, category: 'travail', kind: 'alerte', major: true,
+        text: `${pluriels[greveJob]} — ${jobCounts[greveJob]} dans la cité — sont en grève contre ${cause}. ${describe(sim, a, true)}${familyNote(sim, a)}, porte la parole du mouvement, piquet devant ${lieuGreve || 'la place commune'}. La production s’arrête, les regards se tournent vers le pouvoir.`,
+        actors: [a], place: lieuGreve,
+        dilemma: true,
+        choices: [
+          { id: 'ceder-greve', label: L.heuresTravail >= 9 ? 'Réduire la journée de travail d’une heure' : 'Relever l’aide sociale et alléger les taxes du métier',
+            hint: 'Concession durable ; d’autres métiers prendront note.',
+            outcome: `L’accord est signé sous les applaudissements des grévistes. ${pluriels[greveJob]} reprennent le travail la tête haute, et le précédent fera réfléchir tous les métiers.`,
+            effects: L.heuresTravail >= 9
+              ? [{ type: 'law', key: 'heuresTravail', delta: -1 }, { type: 'mood', filter: 'workers', amount: 3 }, { type: 'unrestTemp', amount: -6, days: 240 }]
+              : [{ type: 'law', key: 'aideSociale', delta: 10 }, { type: 'law', key: 'taxes', delta: -4 }, { type: 'mood', filter: 'workers', amount: 3 }, { type: 'unrestTemp', amount: -6, days: 240 }] },
+          { id: 'compromis-greve', label: 'Prime exceptionnelle et négociations datées', hint: 'Coûte des pièces ; le fond du problème attendra.',
+            outcome: 'Une prime, une promesse de négociations datées, et le travail reprend. Tout le monde sait que le rendez-vous devra être tenu, sinon la prochaine grève sera plus dure.',
+            effects: [
+              { type: 'res', res: 'pieces', amount: -Math.round(40 * scale(sim) * 0.5) },
+              { type: 'unrestTemp', amount: -2, days: 140 },
+              { type: 'schedule', inDays: 360, kind: 'alerte',
+                title: 'Les négociations promises arrivent à échéance',
+                text: `Un an après la grève menée par ${a.name}, ${pluriels[greveJob].toLowerCase()} reviennent demander si les promesses tenaient. Les grèves aussi ont une mémoire.`,
+                actors: [a.name], effects: [{ type: 'unrestTemp', amount: 4, days: 120 }] },
+            ] },
+          { id: 'briser-greve', label: 'Réquisitionner et briser la grève', hint: 'Production sauvée ; rancune générationnelle.',
+            outcome: 'La réquisition a remis les outils en marche et les cœurs en colère. On travaille, mais on compte les jours — et les noms de ceux qui ont signé l’ordre.',
+            effects: [
+              { type: 'mood', filter: 'workers', amount: -5 },
+              { type: 'unrestTemp', amount: 9, days: 300 },
+              { type: 'reputation', id: a.id, delta: 1.5, label: 'figure de la grève brisée' },
+            ] },
+        ],
+        effects: [],
+      };
+    });
+  add('vague-refugies', 1700, () => 1, () => pop >= 150 && L.immigration >= 20 && neighbors.length > 0, () => {
+    const n = sim.pick(neighbors);
+    const a = pickActor(sim, x => x.job === 'soignant' || x.job === 'pretre') || pickActor(sim, adults);
+    const nombre = Math.max(4, Math.round(sim.rand(4, 12) * scale(sim) * 0.3));
+    const room = Math.max(0, sim.housing() - pop);
+    const cause = n.temperament === 'expansionniste' ? `les ambitions de leurs propres chefs`
+      : season === 'Hiver' ? 'un hiver qui a gelé leurs réserves'
+      : sim.drought > 0 ? 'la même sécheresse qui vous frappe'
+      : 'une crue qui a emporté leurs villages bas';
+    return {
+      title: `Les réfugiés de ${n.name}`, category: 'gouvernance', kind: 'alerte', major: true,
+      text: `${nombre} personnes venues de ${n.name}, à ${n.distance} jour${n.distance > 1 ? 's' : ''} de route, fuient ${cause} et demandent asile. Il reste ${room} place${room > 1 ? 's' : ''} de logement libre${room > 1 ? 's' : ''} et ${Math.max(0, Math.round(foodDays))} jours de nourriture en réserve. ${a ? `${describe(sim, a)}, a déjà organisé les premiers soins et les soupes` : 'Les premiers soins s’organisent'}. L’ouverture à l’immigration est de ${L.immigration} % : les principes vont rencontrer les chiffres.`,
+      actors: a ? [a] : [], place: null,
+      dilemma: true,
+      choices: [
+        { id: 'accueillir-vague', label: 'Accueillir tout le monde', hint: 'Bras et savoirs nouveaux ; logements et réserves sous tension.',
+          outcome: `Les réfugiés de ${n.name} ont été accueillis, logés tant bien que mal, et mis au travail dès la première semaine. En une saison, on ne dit plus « les réfugiés » mais leurs noms.`,
+          effects: [
+            { type: 'migrants', count: nombre },
+            { type: 'res', res: 'nourriture', amount: -Math.round(pop * 0.3) },
+            { type: 'neighborRelation', name: n.name, delta: 8 },
+            { type: 'mood', amount: 1 },
+            ...(a ? [{ type: 'reputation', id: a.id, delta: 1.5, label: 'a accueilli les réfugiés' }] : []),
+          ] },
+        { id: 'camp-frontiere', label: 'Camp d’accueil à la frontière, aide organisée', hint: 'Coûte pièces et nourriture ; accueil digne mais à distance.',
+          outcome: 'Le camp frontalier, propre et rationné, a tenu le temps que la crise passe chez eux. Beaucoup sont repartis ; certains sont restés, et racontent l’accueil reçu.',
+          effects: [
+            { type: 'res', res: 'pieces', amount: -Math.round(35 * scale(sim) * 0.5) },
+            { type: 'res', res: 'nourriture', amount: -Math.round(pop * 0.25) },
+            { type: 'migrants', count: Math.ceil(nombre / 3) },
+            { type: 'neighborRelation', name: n.name, delta: 12 },
+            { type: 'mood', amount: 1.5 },
+          ] },
+        { id: 'refouler', label: 'Refouler à la frontière', hint: 'Réserves protégées ; honte et relations glaciales.',
+          outcome: `Les colonnes ont été refoulées vers ${n.name}. Les réserves sont intactes, les consciences moins, et la nouvelle de la porte fermée voyagera loin.`,
+          effects: [
+            { type: 'neighborRelation', name: n.name, delta: -18 },
+            { type: 'mood', amount: -3.5 }, { type: 'unrestTemp', amount: 4, days: 180 },
+          ] },
+      ],
+      effects: [],
+    };
+  });
+  add('exode-jeunes', 1700, () => 1, () => pop >= 200 && (svcIndex < 0.55 || sim.unrest >= 25 || (sim.avgMood ?? 50) < 42), () => {
+    const a = pickActor(sim, x => x.age >= 18 && x.age <= 30 && (x.education >= 3 || x.trait === 'ambitieux'))
+      || pickActor(sim, x => x.age >= 18 && x.age <= 30);
+    if (!a) return null;
+    const n = neighbors.length ? neighbors.slice().sort((x, y) => y.relation - x.relation)[0] : null;
+    const raison = svcIndex < 0.55 ? `des services à ${Math.round(svcIndex * 100)} % qui ne suivent plus la densité`
+      : sim.unrest >= 25 ? `une agitation de ${Math.round(sim.unrest)} % qui rend l’avenir illisible`
+      : 'un moral en berne qui éteint les projets';
+    return {
+      title: 'Les jeunes regardent vers la route', category: 'peuple', kind: 'alerte', major: true,
+      text: `${describe(sim, a, true)}${familyNote(sim, a)}, le dit sans détour : à cause de ${raison}, sa génération prépare ses sacs${n ? `, direction ${n.name} où les relations sont bonnes (${n.relation})` : ''}. Quand les jeunes partent, ce n’est pas seulement des bras qu’on perd : c’est l’avenir qui change d’adresse.`,
+      actors: [a], place: null,
+      dilemma: true,
+      choices: [
+        { id: 'investir-jeunesse', label: 'Investir : logements, écoles, premiers emplois', hint: 'Cher ; peut inverser le courant durablement.',
+          outcome: 'Logements pour jeunes couples, bourses, ateliers ouverts aux débutants : la vague de départs s’est inversée, et certains partis reviennent raconter ce qui se construit ici.',
+          effects: [
+            { type: 'res', res: 'pieces', amount: -Math.round(70 * scale(sim) * 0.55) },
+            { type: 'mood', amount: 3.5 }, { type: 'moodTemp', amount: 2, days: 360 },
+            { type: 'reputation', id: a.id, delta: 1, label: 'voix de la jeunesse entendue' },
+            { type: 'schedule', inDays: 720, kind: 'joie',
+              title: 'La génération qui est restée',
+              text: `Deux ans après l’alerte lancée par ${a.name}, la génération qui voulait partir a fondé foyers et ateliers ici. Rester était un pari ; il est en train de payer.`,
+              actors: [a.name], effects: [{ type: 'mood', amount: 2 }] },
+          ] },
+        { id: 'laisser-partir', label: 'Laisser partir, garder les liens', hint: 'Perte de bras ; diaspora amie à l’extérieur.',
+          outcome: 'On a laissé partir en gardant les portes ouvertes et les lettres en circulation. La diaspora envoie des nouvelles, parfois de l’or, et un jour peut-être des retours.',
+          effects: [
+            { type: 'mood', amount: -1.5 },
+            ...(n ? [{ type: 'neighborRelation', name: n.name, delta: 10 }] : []),
+            { type: 'schedule', inDays: 540, kind: 'joie',
+              title: 'Des nouvelles des partis',
+              text: `Les jeunes partis il y a un an et demi écrivent${n ? ` de ${n.name}` : ''} : ils vont bien, ils parlent de la cité avec tendresse, et deux familles annoncent leur retour.`,
+              actors: [a.name], effects: [{ type: 'migrants', count: 3 }, { type: 'mood', amount: 1.5 }] },
+          ] },
+        { id: 'retenir', label: 'Retenir par décret et obligations', hint: 'Les bras restent ; les cœurs partent quand même.',
+          outcome: 'Le décret a retenu les corps et perdu les cœurs. On reste en comptant les jours, et l’agitation monte chez ceux qui se sentent prisonniers de leur propre cité.',
+          effects: [
+            { type: 'mood', amount: -3 }, { type: 'unrestTemp', amount: 7, days: 300 },
+            { type: 'actor', id: a.id, mood: -12 },
+          ] },
+      ],
+      effects: [],
+    };
+  });
+  add('premiere-theatre', 1200, () => 1.4, () => hasB(sim, 'theatre') && pop >= 150, () => {
+    const a = pickActor(sim, x => x.job === 'artiste' || x.trait === 'sociable') || pickActor(sim, adults);
+    if (!a) return null;
+    const n = neighbors.length ? sim.pick(neighbors) : null;
+    const piece = sim.faith ? `« Les Lanternes de ${sim.faith.name} »`
+      : n ? `« La Route de ${n.name} »`
+      : `« La Maison ${surname(a)} »`;
+    const theme = sim.famine || foodDays < 15 ? 'la faim et la dignité, et la salle a pleuré en silence'
+      : L.taxes >= 28 ? `les taxes de ${L.taxes} %, et les rires visaient juste`
+      : 'les fondateurs et la rivière, et les anciens hochaient la tête à chaque scène';
+    return {
+      title: `Première au théâtre : ${piece}`, category: 'culture', kind: 'joie', major: pop >= 600,
+      text: `Rideau rouge, marquee allumée, salle comble : ${describe(sim, a, true)} a présenté ${piece}, une pièce sur ${theme}. Pendant deux heures, ${pop} habitants ont partagé la même émotion — ce ciment-là ne se trouve dans aucun entrepôt.`,
+      actors: [a], place: 'le théâtre',
+      effects: [
+        { type: 'mood', amount: 4 },
+        { type: 'res', res: 'pieces', amount: Math.round(25 * scale(sim) * 0.45) },
+        { type: 'reputation', id: a.id, delta: 1.5, label: 'triomphe au théâtre' },
+        ...(n ? [{ type: 'schedule', inDays: 270, kind: 'joie',
+          title: `La tournée vers ${n.name}`,
+          text: `La pièce de ${a.name} a été jouée à ${n.name}, devant un public d’abord méfiant, puis debout. La culture voyage plus léger que les armées.`,
+          actors: [a.name], effects: [{ type: 'neighborRelation', name: n.name, delta: 8 }, { type: 'mood', amount: 1.5 }] }] : []),
+      ],
+    };
+  });
+  add('direct-television', 1200, () => 1.4, () => hasB(sim, 'television') && pop >= 250, () => {
+    const a = pickActor(sim, x => x.job === 'journaliste' || x.trait === 'sociable') || pickActor(sim, adults);
+    if (!a) return null;
+    const sujet = sim.famine || foodDays < 12 ? 'les réserves de nourriture, chiffres à l’appui, et la cité a regardé en retenant son souffle'
+      : sim.unrest >= 25 ? `l’agitation de ${Math.round(sim.unrest)} %, en donnant la parole aux deux camps`
+      : sim.faith ? `la place de ${sim.faith.name} dans la cité moderne`
+      : neighbors.some(x => x.relation < 0) ? `les tensions avec ${neighbors.filter(x => x.relation < 0)[0].name}`
+      : 'les quartiers qui naissent et les métiers qui changent';
+    return {
+      title: 'Le grand direct du soir', category: 'culture', kind: 'info',
+      text: `Antenne dressée, plateau illuminé : ${describe(sim, a, true)} a animé en direct une émission sur ${sujet}. Le lendemain, tout le monde avait un avis — c’est peut-être ça, une cité qui se regarde penser.`,
+      actors: [a], place: 'le studio de télévision',
+      effects: [
+        { type: 'mood', amount: 2 },
+        { type: 'unrestTemp', amount: sim.unrest >= 25 ? -3 : 1, days: 120 },
+        { type: 'reputation', id: a.id, delta: 1.5, label: 'visage du grand direct' },
+        { type: 'res', res: 'savoir', amount: Math.round(10 * scale(sim) * 0.3) },
+      ],
+    };
+  });
+  add('fete-parc', 1000, () => 1.5, () => hasB(sim, 'parc') && pop >= 120 && (season === 'Printemps' || season === 'Été'), () => {
+    const a = pickActor(sim, x => x.job === 'jardinier') || pickActor(sim, adults);
+    return {
+      title: 'La fête du parc', category: 'culture', kind: 'joie',
+      text: `Allées ratissées, fontaine en fête, ${count(sim, 'parc')} parc${count(sim, 'parc') > 1 ? 's' : ''} pour respirer : ${a ? `${describe(sim, a)}, a ouvert les grilles au lever du soleil` : 'les grilles ont ouvert au lever du soleil'} et la cité entière a déjeuné sur l’herbe. Les espaces verts ne nourrissent pas, mais ils font tenir tout le reste.`,
+      actors: a ? [a] : [], place: 'le parc',
+      effects: [
+        { type: 'mood', amount: 3.5 },
+        { type: 'res', res: 'nourriture', amount: -Math.round(pop * 0.2) },
+        ...(a ? [{ type: 'reputation', id: a.id, delta: 1, label: 'gardien du parc en fête' }] : []),
+      ],
+    };
+  });
+  add('stocks-entrepot', 1100, () => 1.3, () => hasB(sim, 'entrepot') && pop >= 100, () => {
+    const a = pickActor(sim, x => x.job === 'magasinier') || pickActor(sim, adults);
+    const tresor = sim.res.pieces > pop * 1.2;
+    return {
+      title: tresor ? 'Le trésor mieux gardé' : 'L’inventaire surprise de l’entrepôt',
+      category: 'economie', kind: 'joie',
+      text: tresor
+        ? `Avec ${Math.floor(sim.res.pieces)} pièces au trésor, l’entrepôt et ses registres serrés changent la donne : ${a ? `${describe(sim, a)}, a fait compter, sceller et doubler les serrures` : 'on a compté, scellé, doublé les serrures'}. L’or qui dort en sécurité finance les mauvais jours sans attirer les mains longues.`
+        : `${a ? `${describe(sim, a)}, a refait l’inventaire complet de l’entrepôt` : 'L’inventaire complet de l’entrepôt a été refait'} : derrière des caisses oubliées dormaient du bois sec et de la pierre taillée, exactement ce que les chantiers réclamaient.`,
+      actors: a ? [a] : [], place: "l'entrepôt",
+      effects: tresor
+        ? [{ type: 'mood', amount: 1.5 }, ...(a ? [{ type: 'reputation', id: a.id, delta: 1, label: 'gardien du trésor' }] : [])]
+        : [
+            { type: 'res', res: 'bois', amount: Math.round(sim.rand(25, 55) * scale(sim) * 0.4) },
+            { type: 'res', res: 'pierre', amount: Math.round(sim.rand(15, 40) * scale(sim) * 0.4) },
+            ...(a ? [{ type: 'reputation', id: a.id, delta: 1, label: 'inventaire exemplaire' }] : []),
+          ],
+    };
+  });
+
   return list;
 }
 
@@ -1157,9 +1844,11 @@ export function tickEvents(sim) {
   }
   if (st.pending) return;
 
-  // 4. Rythme : environ 2 à 3 événements racontés par an, jamais en rafale.
+  // 4. Rythme : environ 3 événements racontés par an à pleine échelle
+  // (catalogue densifié), jamais en rafale ; les dilemmes restent espacés
+  // par lastDilemmaDay ci-dessous et le storyteller règle l’intensité.
   if (sim.day - st.lastEventDay < 14) return;
-  const p = 0.0075 * (sim.pop < 25 ? 0.4 : sim.pop < 100 ? 0.75 : 1) * (sim.storyteller || 1);
+  const p = 0.009 * (sim.pop < 25 ? 0.4 : sim.pop < 100 ? 0.75 : 1) * (sim.storyteller || 1);
   if (sim.rng() > p) return;
 
   // 5. Candidats dont les conditions existent dans ce monde, hors cooldown.
@@ -1171,7 +1860,7 @@ export function tickEvents(sim) {
     try { return c.when(); } catch { return false; }
   }).map(c => ({ ...c, weight: Math.max(0.01, c.weight()) }));
   if (pity) {
-    const gentle = ['recolte-record', 'migration-animale', 'generosite', 'heros-quotidien', 'mariage-remarque', 'sagesse-ancien', 'fete-foi', 'caravane', 'caravane-voisin', 'remede', 'invention-atelier'];
+    const gentle = ['recolte-record', 'migration-animale', 'generosite', 'heros-quotidien', 'mariage-remarque', 'sagesse-ancien', 'fete-foi', 'caravane', 'caravane-voisin', 'remede', 'invention-atelier', 'premiere-theatre', 'direct-television', 'fete-parc', 'stocks-entrepot', 'fete-voisins'];
     for (const c of pool) c.weight *= gentle.includes(c.family) ? 6 : 0.12;
   }
   if (!pool.length) return;
