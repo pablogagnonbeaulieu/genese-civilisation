@@ -6,6 +6,10 @@
 // planétaire sans faire exploser le coût de simulation).
 
 import { createEventState, tickEvents, resolvePendingEvent, recordEvent, eventModifier } from './events.js';
+import {
+  planetFor, generateWorldCities, worldToLatLon, latLonToWorld,
+  angularDistance, distanceKm, colonySiteCheck, CAPITAL_CENTER, makeRng, hashSeed,
+} from './world.js';
 
 export const MAX_AGENTS = 1200;
 
@@ -39,6 +43,7 @@ export const TECHS = [
   { id: 'medecine', name: 'Médecine', cost: 1050, era: 2, prereq: 'ecriture', desc: 'Clinique débloquée, mortalité réduite.' },
   { id: 'education', name: 'Éducation publique', cost: 1300, era: 2, prereq: 'ecriture', desc: 'Écoles débloquées, savoir par habitant.' },
   { id: 'ingenierie', name: 'Ingénierie', cost: 1850, era: 2, prereq: 'maconnerie', desc: 'Aqueduc et immeubles, chantiers plus rapides.' },
+  { id: 'navigation', name: 'Navigation hauturière', cost: 1500, era: 2, prereq: 'ecriture', desc: 'Navires de haute mer : commerce lointain et colonies sur les autres continents.' },
   { id: 'imprimerie', name: 'Imprimerie', cost: 3400, era: 3, prereq: 'education', desc: 'Savoir ×1,6, diffusion des idées et de la foi.' },
   { id: 'vapeur', name: 'Machine à vapeur', cost: 5600, era: 3, prereq: 'ingenierie', desc: 'Usines débloquées, production renforcée.' },
   { id: 'electricite', name: 'Électricité', cost: 7800, era: 4, prereq: 'vapeur', desc: 'Ville illuminée, productivité +25 %.' },
@@ -136,6 +141,7 @@ export const SETTLEMENT_TYPES = {
   village: { name: 'Village satellite', icon: '🏡', tier: 2, cost: { bois: 260, pierre: 120, pieces: 180 }, desc: 'Un deuxième foyer : nourriture et taxes pour la capitale.' },
   port: { name: 'Port', icon: '⚓', tier: 3, cost: { bois: 420, pierre: 300, pieces: 420 }, desc: 'Commerce fluvial et maritime, relations renforcées.' },
   capitale: { name: 'Nouvelle capitale', icon: '👑', tier: 4, cost: { bois: 900, pierre: 1200, pieces: 1600 }, desc: 'Un second cœur politique pour la nation.' },
+  colonie: { name: 'Colonie outre-mer', icon: '⛵', tier: 3, cost: { bois: 520, pierre: 220, pieces: 700, nourriture: 500 }, desc: 'Une expédition fonde un foyer sur un autre continent : commerce lointain, terres nouvelles.' },
 };
 export const TALENTS = ['genie', 'force', 'politique', 'influence', 'art', 'foi', 'commerce', 'medecine'];
 export const TALENT_NAMES = { genie: 'Génie', force: 'Force', politique: 'Politique', influence: 'Influence',
@@ -282,6 +288,7 @@ export class Sim {
     this.inequality = 0; this.foodRatio = 1; this._tradeCooldown = {};
     this.projects = []; // quartiers et constructions groupées en développement
     this.settlements = []; // implantations secondaires (échelle pays)
+    this.expeditions = []; // colonies outre-mer en traversée (planète jouable)
     this.parties = []; this.prodigies = []; this.awards = []; this.wars = [];
     this._lastAwardYear = 0; this._lastElectionYear = 0;
     this.laws = {
@@ -833,6 +840,7 @@ export class Sim {
     return moved;
   }
 
+  planet() { return planetFor(this.worldSeed ?? this.seed ?? 0); }
   makeNeighbors() {
     const names = ['Valbrume', 'Port-aux-Saules', 'Hauteclaire', 'Rocfendu', 'Belle-Rive', 'Sombreval', 'Clairmont', 'Froidelande'];
     const specialties = ['grain', 'bois', 'pierre', 'étoffes', 'poisson', 'outils', 'herbes médicinales', 'livres'];
@@ -844,21 +852,53 @@ export class Sim {
       let name = this.pick(names);
       while (used.has(name)) name = this.pick(names);
       used.add(name);
+      const ll = worldToLatLon(spots[i].x, spots[i].y);
+      const pop = Math.round(this.rand(18, 90));
       out.push({
         name, specialty: specialties[i % specialties.length],
         temperament: this.pick(temperaments),
-        pop: Math.round(this.rand(18, 90)),
+        pop, homePop: pop,
         relation: Math.round(this.rand(-12, 28)),
-        tradeDeal: false, lastGift: -9999, distance: Math.round(this.rand(1, 4)), x: spots[i].x, y: spots[i].y,
+        tradeDeal: false, lastGift: -9999, distance: Math.round(this.rand(1, 4)),
+        x: spots[i].x, y: spots[i].y, lat: ll.lat, lon: ll.lon,
+        continentId: 0, overseas: false, distanceKm: distanceKm(CAPITAL_CENTER, ll),
+      });
+    }
+    // Civilisations des autres continents : présentes dès la fondation,
+    // visitables en zoomant sur la sphère. RNG séparé : la démographie
+    // et les événements de la capitale ne sont pas perturbés.
+    const rng = makeRng(hashSeed(this.worldSeed ?? this.seed ?? 0) ^ 0x77c1);
+    for (const city of generateWorldCities(this.worldSeed ?? this.seed ?? 0, this.planet())) {
+      if (used.has(city.name)) continue;
+      used.add(city.name);
+      const local = latLonToWorld(city.lat, city.lon);
+      const km = distanceKm(CAPITAL_CENTER, city);
+      out.push({
+        name: city.name,
+        specialty: specialties[Math.floor(rng() * specialties.length)],
+        temperament: temperaments[Math.floor(rng() * temperaments.length)],
+        pop: city.pop, homePop: city.pop,
+        relation: Math.round(-8 + rng() * 34),
+        tradeDeal: false, lastGift: -9999,
+        distance: Math.max(12, Math.round(km / 170)), // jours de traversée
+        x: local.x, y: local.y, lat: city.lat, lon: city.lon,
+        continentId: city.continentId, continentName: city.continentName,
+        biome: city.biome, overseas: true, distanceKm: km,
       });
     }
     return out;
+  }
+  // Contact outre-mer : sans navires de haute mer, on peut regarder
+  // l'autre continent sur la sphère, pas encore y commercer ni guerroyer.
+  overseasBlock(n) {
+    return n?.overseas && !this.has('navigation')
+      ? 'Navigation hauturière requise pour traverser l’océan.' : null;
   }
   neighborTick() {
     if (this.day % 90 !== 0) return; // chaque saison
     for (const n of this.neighbors) {
       if (n.annexed) continue;
-      const cap = 140 * Math.pow(2.35, this.tierIdx) * (n.temperament === 'expansionniste' ? 1.5 : 1);
+      const cap = Math.max(n.homePop || 0, 140 * Math.pow(2.35, this.tierIdx)) * (n.temperament === 'expansionniste' ? 1.5 : 1);
       n.pop = Math.max(5, Math.min(cap, Math.round(n.pop * (1 + this.rand(-0.008, 0.02)))));
       let drift = this.rand(-2.2, 2.2)
         + (this.laws.immigration - 50) / 60
@@ -869,14 +909,14 @@ export class Sim {
       // accord commercial : revenu saisonnier selon la relation
       if (n.tradeDeal && this.has('monnaie')) {
         this.res.pieces += Math.max(0, (3 + n.relation * 0.09) * (1 + this.tierIdx * 0.35))
-          * (n.allied ? 1.8 : 1);
+          * (n.allied ? 1.8 : 1) * (n.overseas ? 2.6 : 1); // commerce lointain lucratif
       }
       if (n.allied) this.attractivityBonus = Math.min(14, (this.attractivityBonus || 0) + 0.15);
     }
   }
   giftToNeighbor(idx) {
     const n = this.neighbors[idx];
-    if (!n || this.day - n.lastGift < 180) return false;
+    if (!n || this.day - n.lastGift < 180 || this.overseasBlock(n)) return false;
     const cost = Math.round(20 + this.pop * 0.08);
     if (this.res.pieces < cost) return false;
     this.res.pieces -= cost;
@@ -887,7 +927,7 @@ export class Sim {
   }
   proposeTrade(idx) {
     const n = this.neighbors[idx];
-    if (!n || n.tradeDeal || !this.has('monnaie') || n.relation < 5) return false;
+    if (!n || n.tradeDeal || !this.has('monnaie') || n.relation < 5 || this.overseasBlock(n)) return false;
     n.tradeDeal = true;
     n.relation = Math.min(100, n.relation + 6);
     this.pushLog(`Accord commercial signé avec ${n.name} (${n.specialty}). Les caravanes vont circuler.`, 'joie');
@@ -1157,7 +1197,7 @@ export class Sim {
   // Commerce de ressources avec un voisin, aux prix du moment.
   tradeResource(idx, res, amount) {
     const n = this.neighbors[idx];
-    if (!n || !['nourriture', 'bois', 'pierre'].includes(res)) return false;
+    if (!n || !['nourriture', 'bois', 'pierre'].includes(res) || this.overseasBlock(n)) return false;
     this._tradeCooldown = this._tradeCooldown || {};
     if (this.day - (this._tradeCooldown[idx] ?? -9999) < 30) return false; // une caravane par mois
     amount = Math.sign(amount) * Math.min(Math.abs(amount), 120 + this.pop * 0.6);
@@ -1442,6 +1482,7 @@ export class Sim {
     this.constructionTick();
     this.projectTick();
     this.settlementTick();
+    this.expeditionTick();
     this.institutionTick();
     this.produce(workers);
     this.consume();
@@ -2210,12 +2251,12 @@ export class Sim {
     return base.filter(spot => !this.settlements.some(st => Math.hypot(st.x - spot.x, st.y - spot.y) < 0.18));
   }
   settlementCap(st) {
-    const mult = st.type === 'capitale' ? 6 : st.type === 'port' ? 3 : 1.8;
+    const mult = st.type === 'capitale' ? 6 : st.type === 'port' || st.type === 'colonie' ? 3 : 1.8;
     return Math.round(95 * Math.pow(st.level || 1, 1.48) * mult);
   }
   canFoundSettlement(type) {
     const def = SETTLEMENT_TYPES[type];
-    if (!def || this.tierIdx < def.tier) return false;
+    if (!def || type === 'colonie' || this.tierIdx < def.tier) return false;
     if (!this.settlementSpots().length) return false;
     return Object.entries(def.cost).every(([r, c]) => this.res[r] >= c);
   }
@@ -2225,8 +2266,10 @@ export class Sim {
     for (const [r, c] of Object.entries(def.cost)) this.res[r] -= c;
     const spot = this.settlementSpots()[0];
     const names = ['Val-des-Brumes', 'Port-Lumière', 'Haute-Rive', 'Clairval', 'Roc-Aube', 'Sableclair'];
+    const ll = worldToLatLon(spot.x, spot.y);
     const settlement = { type, name: name || names[this.settlements.length % names.length],
-      x: spot.x, y: spot.y, pop: 24, foundedDay: this.day, level: 1 };
+      x: spot.x, y: spot.y, lat: ll.lat, lon: ll.lon, continentId: 0, overseas: false,
+      pop: 24, foundedDay: this.day, level: 1 };
     this.settlements.push(settlement);
     this.pushLog(`FONDATION : ${settlement.name} (${def.name.toLowerCase()}) naît au loin. Le pays prend forme.`, 'tier');
     recordEvent(this, {
@@ -2255,7 +2298,90 @@ export class Sim {
       if (st.type === 'village') this.res.nourriture += st.pop * 0.12;
       if (st.type === 'port') this.res.pieces += st.pop * 0.04;
       if (st.type === 'capitale') { this.res.pieces += st.pop * 0.045; this.res.savoir += st.pop * 0.004; }
+      if (st.type === 'colonie') { this.res.pieces += st.pop * 0.06; this.res.savoir += st.pop * 0.003; }
       this.res.pieces += st.pop * 0.016 * (this.laws.taxes / 10);
+    }
+  }
+  // ---------- colonisation planétaire (planète jouable) ----------
+  // Fonder outre-mer se mérite : échelle Ville, navires de haute mer,
+  // vivres et trésor pour la traversée. L'expédition voyage en temps
+  // réel de simulation ; aucun téléport, aucune perte surprise.
+  colonyPlan(lat, lon) {
+    const def = SETTLEMENT_TYPES.colonie;
+    const km = distanceKm(CAPITAL_CENTER, { lat, lon });
+    const days = Math.max(18, Math.round(km / 170));
+    const scale = 1 + km / 9000;
+    const cost = Object.fromEntries(Object.entries(def.cost)
+      .map(([r, c]) => [r, Math.round(c * scale)]));
+    const occupied = [
+      { name: 'la capitale', ...CAPITAL_CENTER },
+      ...(this.neighbors || []), ...(this.settlements || []),
+      ...(this.expeditions || []),
+    ];
+    const site = colonySiteCheck(this.planet(), lat, lon, occupied);
+    const reasons = [];
+    if (this.tierIdx < def.tier) reasons.push(`Échelle ${TIERS[def.tier].name} requise (actuelle : ${this.tier.name}).`);
+    if (!this.has('navigation')) reasons.push('Technologie Navigation hauturière requise (Institutions → Recherche).');
+    if (!site.ok) reasons.push(site.reason);
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${Math.ceil(c - this.res[r])} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    const hostile = (this.neighbors || []).find(n => !n.annexed && n.relation < -45
+      && n.lat !== undefined && angularDistance(n, { lat, lon }) < 0.45);
+    return {
+      ok: reasons.length === 0, reasons, cost, days, km,
+      terrain: site.terrain,
+      continent: this.planet().continents[site.terrain.continentId] || null,
+      warning: hostile ? `⚠️ ${hostile.name} est hostile dans la région : la colonie naîtra sous tension.` : null,
+    };
+  }
+  launchExpedition(lat, lon, name) {
+    const plan = this.colonyPlan(lat, lon);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    const names = ['Nouvelle-Aube', 'Port-Lointain', 'Terre-Promise', 'Rive-Neuve', 'Horizon', 'Première-Marée'];
+    const expedition = {
+      name: name || names[(this.settlements.length + (this.expeditions || []).length) % names.length],
+      lat, lon, continentId: plan.terrain.continentId,
+      continentName: plan.continent?.name || null,
+      departDay: this.day, arriveDay: this.day + plan.days, days: plan.days, km: plan.km,
+      pop: 36,
+    };
+    this.expeditions = this.expeditions || [];
+    this.expeditions.push(expedition);
+    this.pushLog(`⛵ Expédition lancée vers ${expedition.continentName || 'un continent lointain'} : ${expedition.pop} colons, ${plan.km.toLocaleString('fr-CA')} km, arrivée prévue dans ${plan.days} jours.`, 'tier');
+    if (plan.warning) this.pushLog(plan.warning, 'danger');
+    recordEvent(this, {
+      family: 'expedition-' + this.day, category: 'gouvernance', kind: 'tier', major: true,
+      title: `Les voiles vers ${expedition.continentName || 'l’inconnu'}`,
+      text: `Trente-six colons embarquent pour ${expedition.name}, à ${plan.km.toLocaleString('fr-CA')} km de la capitale. La traversée durera environ ${plan.days} jours ; la chronique retiendra leurs noms si la mer les épargne.`,
+      actors: [], place: expedition.name,
+      context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+    });
+    return { ok: true, expedition, plan };
+  }
+  expeditionTick() {
+    if (!this.expeditions?.length) return;
+    const arrived = this.expeditions.filter(e => this.day >= e.arriveDay);
+    if (!arrived.length) return;
+    this.expeditions = this.expeditions.filter(e => this.day < e.arriveDay);
+    for (const e of arrived) {
+      const local = latLonToWorld(e.lat, e.lon);
+      const settlement = {
+        type: 'colonie', name: e.name, pop: e.pop, level: 1,
+        x: local.x, y: local.y, lat: e.lat, lon: e.lon,
+        continentId: e.continentId, continentName: e.continentName,
+        overseas: true, foundedDay: this.day,
+      };
+      this.settlements.push(settlement);
+      this.pushLog(`⛵ ${e.name} est fondée sur ${e.continentName || 'un autre continent'} ! La planète devient un pays.`, 'tier');
+      recordEvent(this, {
+        family: 'colonie-' + e.name, category: 'gouvernance', kind: 'tier', major: true,
+        title: `Fondation de ${e.name}`,
+        text: `Après ${e.days} jours de mer, les colons de ${e.name} plantent leurs tentes sur ${e.continentName || 'une terre nouvelle'}. Le pays compte désormais un foyer sur un autre continent.`,
+        actors: [], place: e.name,
+        context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+      });
     }
   }
   countryPop() { return this.pop + Math.round((this.settlements || []).reduce((sum, st) => sum + st.pop, 0)); }
@@ -2451,7 +2577,7 @@ export class Sim {
   }
   proposeAlliance(idx) {
     const n = this.neighbors[idx];
-    if (!n || n.allied || n.annexed || n.relation < 45 || this.tierIdx < 2) return false;
+    if (!n || n.allied || n.annexed || n.relation < 45 || this.tierIdx < 2 || this.overseasBlock(n)) return false;
     n.allied = true; n.relation = Math.min(100, n.relation + 10);
     this.pushLog(`Alliance scellée avec ${n.name} : commerce, défense mutuelle et fêtes communes.`, 'joie');
     return true;
@@ -2462,6 +2588,7 @@ export class Sim {
     if (n.annexed) return `${n.name} fait déjà partie de ton pays.`;
     if (n.allied) return `${n.name} est ton allié : romps d’abord l’alliance.`;
     if (this.tierIdx < 3) return 'Il faut l’échelle Ville pour lever une armée.';
+    if (this.overseasBlock(n)) return this.overseasBlock(n);
     if ((this.wars || []).length) return 'Une campagne est déjà en cours.';
     if (this.res.nourriture < this.pop * 2) return 'Réserves de nourriture insuffisantes pour une campagne (warning : famine probable).';
     return null;
@@ -2497,7 +2624,9 @@ export class Sim {
     if (w.progress >= 3) {
       n.annexed = true; n.relation = 20;
       this.settlements = this.settlements || [];
-      this.settlements.push({ type: 'village', name: n.name, pop: n.pop, x: n.x, y: n.y, foundedDay: this.day, annexed: true });
+      this.settlements.push({ type: n.overseas ? 'colonie' : 'village', name: n.name, pop: n.pop,
+        x: n.x, y: n.y, lat: n.lat, lon: n.lon, continentId: n.continentId,
+        overseas: !!n.overseas, foundedDay: this.day, annexed: true, level: 1 });
       this.wars.shift();
       this.pushLog(`🏳️ ${n.name} est annexée après ${Math.round((this.day - w.startDay) / 30)} mois de campagne. Son peuple rejoint ton pays.`, 'joie');
     } else if (w.progress <= -3) {
@@ -2552,7 +2681,7 @@ export class Sim {
       difficulty: this.difficulty, researchProgress: this.researchProgress || 0, forest: this.forest,
       inequality: this.inequality || 0, tradeCooldown: this._tradeCooldown || {},
       traditions: this.traditions, pendingTradition: this.pendingTradition,
-      projects: this.projects || [], settlements: this.settlements || [],
+      projects: this.projects || [], settlements: this.settlements || [], expeditions: this.expeditions || [],
       parties: this.parties || [], prodigies: this.prodigies || [], awards: this.awards || [],
       lastAwardYear: this._lastAwardYear || 0, lastElectionYear: this._lastElectionYear || 0, wars: this.wars || [],
       favor: this.favor ?? 35, miracleCooldowns: this._miracleCooldowns || {},
@@ -2613,6 +2742,29 @@ export class Sim {
     s.victory = !!d.victory; s._yearStart = d.yearStart || null; s._civic = d.civic || {};
     s.traditions = d.traditions || []; s.pendingTradition = d.pendingTradition || null;
     s.projects = d.projects || []; s.settlements = d.settlements || [];
+    s.expeditions = Array.isArray(d.expeditions) ? d.expeditions : [];
+    // Planète jouable : les anciennes parties reçoivent leurs coordonnées
+    // planétaires et les civilisations des autres continents, sans rien
+    // perdre de la capitale (bâtiments, population, stocks intacts).
+    for (const n of s.neighbors || []) {
+      if (n.lat === undefined) {
+        const ll = worldToLatLon(n.x ?? 0.42, n.y ?? 0.42);
+        n.lat = ll.lat; n.lon = ll.lon; n.continentId = 0; n.overseas = false;
+        n.distanceKm = distanceKm(CAPITAL_CENTER, ll); n.homePop = n.homePop || n.pop;
+      }
+    }
+    if (!(s.neighbors || []).some(n => n.overseas)) {
+      const known = new Set((s.neighbors || []).map(n => n.name));
+      const fresh = s.makeNeighbors().filter(n => n.overseas && !known.has(n.name));
+      s.neighbors = [...(s.neighbors || []), ...fresh];
+      if (fresh.length) s.pushLog(`🌍 Les cartographes révèlent ${fresh.length} civilisations sur les autres continents. Zoome sur la sphère pour les visiter.`, 'info');
+    }
+    for (const st of s.settlements || []) {
+      if (st.lat === undefined) {
+        const ll = worldToLatLon(st.x ?? 1, st.y ?? 1);
+        st.lat = ll.lat; st.lon = ll.lon; st.continentId = 0; st.overseas = false;
+      }
+    }
     s.parties = d.parties || []; s.prodigies = d.prodigies || []; s.awards = d.awards || [];
     s._lastAwardYear = d.lastAwardYear || 0; s._lastElectionYear = d.lastElectionYear || 0; s.wars = d.wars || [];
     // Faveur / miracles / édits : anciennes sauvegardes sans ces champs ->

@@ -11,7 +11,8 @@
     "test:planet": "node tests/planet.test.mjs",
     "test:gameplay": "node tests/gameplay.test.mjs",
     "test:30": "node tests/ameliorations30.test.mjs",
-    "test:pwa": "node tests/pwa.test.mjs"
+    "test:pwa": "node tests/pwa.test.mjs",
+    "test:planete-jouable": "node tests/planet-playable.test.mjs"
   },
   "license": "MIT"
 }

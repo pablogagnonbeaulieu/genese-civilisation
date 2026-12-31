@@ -7,8 +7,8 @@
 // Conventions :
 // - lat/lon en radians. lat ∈ [-π/2, π/2] (nord positif),
 //   lon ∈ [-π, π] (est positif).
-// - Le monde joué (0..2 × 0..2) est un continent centré sur la capitale
-//   à lat 0.42, lon -0.6.
+// - Géographie : src/world.js (continents, élévation, villes). La
+//   capitale est à lat 0.42, lon -0.6 ; chaque continent est jouable.
 // - projectLatLon : rot tourne la sphère autour de l'axe polaire
 //   (rot = 0.6 met la capitale, lon -0.6, face caméra), tilt incline
 //   autour de l'axe X écran : tilt positif fait basculer le pôle nord
@@ -16,8 +16,8 @@
 //   lon=-rot se retrouve au centre du disque) ; tilt = 0.42 centre
 //   donc la capitale exactement au milieu.
 
-const CAPITAL_LAT = 0.42;
-const CAPITAL_LON = -0.6;
+import { SEA_LEVEL, planetFor, elevationAt, moistureAt, fbm } from './world.js';
+export { worldToLatLon, latLonToWorld } from './world.js';
 const TAU = Math.PI * 2;
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -34,14 +34,6 @@ const mix3 = (out, a, b, t) => {
   return out;
 };
 
-// ---------------------------------------------------------------- monde
-// Monde joué 0..2 → {lat, lon} radians. Centre (1,1) = capitale.
-export function worldToLatLon(x, y) {
-  return {
-    lat: clamp(CAPITAL_LAT - (y - 1) * 0.42, -1.45, 1.45),
-    lon: CAPITAL_LON + (x - 1) * 0.55,
-  };
-}
 
 // ----------------------------------------------------------- projection
 // Projection orthographique unité. Retourne {x, y, z, visible} avec
@@ -75,69 +67,6 @@ export function inverseProject(x, y, rot, tilt) {
   return { lat, lon, z };
 }
 
-// ------------------------------------------------- hasard déterministe
-// Graine nombre ou chaîne → entier 32 bits.
-function hashSeed(seed) {
-  if (typeof seed === 'string') {
-    let h = 2166136261;
-    for (let i = 0; i < seed.length; i++) {
-      h ^= seed.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return h >>> 0;
-  }
-  let h = (seed | 0) >>> 0;
-  h = Math.imul(h ^ (h >>> 16), 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 3266489917);
-  return (h ^ (h >>> 16)) >>> 0;
-}
-
-// PRNG mulberry32 : déterministe, rapide, suffisant pour la géographie.
-function makeRng(seedInt) {
-  let a = seedInt >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// Bruit de valeur sur réseau, périodique en u (longitude) pour une
-// texture sans couture : period = nombre de cellules autour du globe.
-function latticeHash(ix, iy, salt, seedInt) {
-  let h = seedInt ^ Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(salt, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-function valueNoise(u, v, period, salt, seedInt) {
-  const gx = u * period, gy = v * period;
-  const ix = Math.floor(gx), iy = Math.floor(gy);
-  const fx = gx - ix, fy = gy - iy;
-  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-  const x0 = ((ix % period) + period) % period;
-  const x1 = (x0 + 1) % period;
-  const a = latticeHash(x0, iy, salt, seedInt);
-  const b = latticeHash(x1, iy, salt, seedInt);
-  const c = latticeHash(x0, iy + 1, salt, seedInt);
-  const d = latticeHash(x1, iy + 1, salt, seedInt);
-  return lerp(lerp(a, b, sx), lerp(c, d, sx), sy);
-}
-
-// fBm : octaves de bruit de valeur, période doublée à chaque octave.
-function fbm(u, v, basePeriod, octaves, salt, seedInt) {
-  let sum = 0, amp = 0.5, norm = 0, period = basePeriod;
-  for (let o = 0; o < octaves; o++) {
-    sum += amp * valueNoise(u, v, period, salt + o * 101, seedInt);
-    norm += amp;
-    amp *= 0.5;
-    period *= 2;
-  }
-  return sum / norm; // ∈ [0,1]
-}
-
 // ------------------------------------------------------------- texture
 // DA « Chronique vivante » : forêt profonde, parchemin, bleu rivière.
 const COL = {
@@ -162,108 +91,30 @@ const COL = {
   spring: [127, 176, 105],      // sprout-deep #7FB069
 };
 
-// Continents : le principal (monde joué) + 3-5 autres + îlots, tous
-// déterministes par graine. Chaque blob : centre, rayon angulaire,
-// amplitude. L'élévation de base retombe en cosinus de la distance
-// angulaire (1 au centre, 0 au rayon, négative au-delà).
-function makeContinents(rng) {
-  const blobs = [{ lat: CAPITAL_LAT, lon: CAPITAL_LON, r: 0.82, amp: 1.0 }];
-  const dist = (a, b) => Math.acos(clamp(
-    Math.sin(a.lat) * Math.sin(b.lat) +
-    Math.cos(a.lat) * Math.cos(b.lat) * Math.cos(a.lon - b.lon), -1, 1));
-  const nCont = 3 + Math.floor(rng() * 3); // 3..5
-  let guard = 0;
-  while (blobs.length < 1 + nCont && guard++ < 200) {
-    const cand = {
-      lat: -0.95 + rng() * 1.95,
-      lon: -Math.PI + rng() * TAU,
-      r: 0.4 + rng() * 0.3,
-      amp: 0.78 + rng() * 0.2,
-    };
-    // Pas collé au continent principal ni aux autres.
-    if (blobs.every(b => dist(b, cand) > b.r + cand.r * 0.55)) blobs.push(cand);
-  }
-  const nIsles = 4 + Math.floor(rng() * 4); // 4..7 îlots
-  guard = 0;
-  let added = 0;
-  while (added < nIsles && guard++ < 200) {
-    const cand = {
-      lat: -1.05 + rng() * 2.1,
-      lon: -Math.PI + rng() * TAU,
-      r: 0.16 + rng() * 0.16,
-      amp: 0.55 + rng() * 0.2,
-    };
-    if (dist(blobs[0], cand) > 1.15) { blobs.push(cand); added++; }
-  }
-  // Chaque continent devient une grappe : blob principal + satellites
-  // décalés, pour des côtes moins rondes. Le blob de la capitale reste
-  // tel quel (amp 1 au centre) : le monde joué est toujours sur terre.
-  const expanded = [];
-  for (const b of blobs) {
-    expanded.push(b);
-    const nSat = b.r > 0.35 ? 2 + Math.floor(rng() * 2) : 0;
-    for (let k = 0; k < nSat; k++) {
-      const ang = rng() * TAU, off = b.r * (0.3 + rng() * 0.35);
-      expanded.push({
-        lat: clamp(b.lat + Math.sin(ang) * off, -1.25, 1.25),
-        lon: b.lon + Math.cos(ang) * off / Math.max(0.35, Math.cos(b.lat)),
-        r: b.r * (0.4 + rng() * 0.25),
-        amp: b.amp * (0.8 + rng() * 0.15),
-      });
-    }
-  }
-  for (const b of expanded) {
-    b.sinLat = Math.sin(b.lat);
-    b.cosLat = Math.cos(b.lat);
-    b.cosR = Math.cos(b.r);
-  }
-  return expanded;
-}
-
 // Texture équirectangulaire procédurale : lon de -π (gauche) à +π,
 // lat de +π/2 (haut) à -π/2. season ∈ 'Printemps' | 'Été' | 'Automne'
 // | 'Hiver' (autre valeur = rendu neutre type été).
 // Déterministe : même graine + même saison = même texture, octet pour octet.
 export function createPlanetTexture(seed, season, width = 720, height = 360) {
-  const seedInt = hashSeed(seed);
-  const rng = makeRng(seedInt);
-  const blobs = makeContinents(rng);
+  // Le champ d'élévation vient de world.js : ce que la sphère dessine
+  // est exactement le terrain où le joueur atterrit en zoomant.
+  const planet = planetFor(seed);
+  const seedInt = planet.seedInt;
   const data = new Uint8ClampedArray(width * height * 4);
   const winter = season === 'Hiver';
   const autumn = season === 'Automne';
   const spring = season === 'Printemps';
-  const SEA = 0.36; // niveau de la mer dans le champ d'élévation
-
-  // Précalculs par colonne : lon, u, cos(lon - lon_blob) par blob.
-  const colU = new Float64Array(width);
-  const colCosDelta = blobs.map(() => new Float64Array(width));
-  for (let px = 0; px < width; px++) {
-    const lon = -Math.PI + ((px + 0.5) / width) * TAU;
-    colU[px] = (px + 0.5) / width;
-    for (let bi = 0; bi < blobs.length; bi++) {
-      colCosDelta[bi][px] = Math.cos(lon - blobs[bi].lon);
-    }
-  }
+  const SEA = SEA_LEVEL;
 
   const rgb = [0, 0, 0], tmp = [0, 0, 0];
   for (let py = 0; py < height; py++) {
     const v = (py + 0.5) / height;
     const lat = Math.PI / 2 - v * Math.PI;
-    const sinLat = Math.sin(lat), cosLat = Math.cos(lat);
     const absLat = Math.abs(lat);
     for (let px = 0; px < width; px++) {
-      const u = colU[px];
-
-      // Élévation : max des blobs + bruit côtier organique (3 octaves).
-      let base = -1.4;
-      for (let bi = 0; bi < blobs.length; bi++) {
-        const b = blobs[bi];
-        const cosD = sinLat * b.sinLat + cosLat * b.cosLat * colCosDelta[bi][px];
-        const e = b.amp * (cosD - b.cosR) / (1 - b.cosR);
-        if (e > base) base = e;
-      }
-      const coastNoise = fbm(u, v, 5, 4, 11, seedInt);
-      const elev = base + (coastNoise - 0.5) * 0.95;
+      const u = (px + 0.5) / width;
+      const lon = -Math.PI + u * TAU;
+      const elev = elevationAt(planet, lat, lon);
       const detail = fbm(u, v, 24, 2, 47, seedInt);
 
       // Banquise : bord irrégulier vers |lat| ≈ 1.15 (plus bas l'hiver).
@@ -284,7 +135,7 @@ export function createPlanetTexture(seed, season, width = 720, height = 360) {
       } else {
         // Terre.
         const alt = elev - SEA;
-        const moisture = fbm(u, v, 5, 3, 29, seedInt) + (detail - 0.5) * 0.18;
+        const moisture = moistureAt(planet, lat, lon) + (detail - 0.5) * 0.18;
         // Base végétale selon humidité et latitude.
         mix3(rgb, COL.plainDry, COL.plain, smoothstep(0.3, 0.55, moisture));
         mix3(tmp, COL.forestLight, COL.forest, detail);

@@ -549,3 +549,61 @@ Limites honnêtes PWA iOS : pas d'invite d'installation native (étapes
 manuelles Safari), sauvegarde séparée de Safari (d'où l'export/import),
 stockage soumis aux politiques iOS (exporter avant de changer
 d'appareil), pas de notifications push dans ce chantier.
+
+## Journal — planète entière jouable (2026-12-31)
+
+Retour Pablo (10 h 29, screenshots iPhone, partie « Kali ») : rectangle
+de la carte locale visible à l'échelle Pays (« limitation à la
+frontière du village ») et zoom sur un autre continent qui ramenait à
+sa propre ville. Diagnostic confirmé : une seule carte locale 2×2
+simulée, continents de la sphère décoratifs, sortie de sphère toujours
+vers la capitale.
+
+Architecture livrée (branche `planete-jouable`) :
+- `src/world.js` nouveau, source géographique unique : continents
+  nommés + îlots par graine, champ d'élévation/humidité, terrain
+  lat/lon (biomes, côtes, montagnes, rivières/lacs régionaux), villes
+  mondiales. La texture sphère, le sol des régions, les voisins et la
+  colonisation lisent le même champ. Capitale lat 0,42 / lon −0,6,
+  région = carte locale 0..2 centrée sur un point lat/lon.
+- Terrain continu sans rectangle : fond régional étendu échantillonné
+  dans le champ planétaire + cœur détaillé ; cœur historique de la
+  capitale fondu en alpha sur les bords (placement/sauvegarde intacts).
+  Caches LRU bornés, génération paresseuse par région visitée.
+- Zoom focal réel : pincement/molette/boutons/double-tap/tap marqueur
+  descendent vers le point visé (inverseProject), dézoomer rouvre la
+  sphère centrée sur le lieu regardé, ⌂ ramène à la capitale. Deux
+  pièges corrigés au playtest : sortie de sphère dès le seuil Pays
+  (sinon syncCam traversait sans déplacer le focus) et entrée sphère
+  dès le seuil Continent (sinon rotation périmée centrée capitale).
+- Monde habité : 3 voisins proches historiques + villes sur les autres
+  continents dès la fondation (graine 42 : 5 continents majeurs,
+  7 îlots, 13 villes distantes de 120 à ~5 300 hab.), visitables au
+  sol, diplomatie/commerce/alliance/guerre branchés, routes en arcs.
+- Colonisation : technologie Navigation hauturière (ère 2), échelle
+  Ville, coût et durée selon distance (ex. 10 326 km = 61 jours),
+  expédition en transit visible sur la sphère, colonie = vrai lieu
+  zoomable qui grandit en cohorte et contribue au pays. Avant les
+  conditions, l'UI liste honnêtement ce qui manque ; guerre/commerce
+  outre-mer bloqués sans navigation avec raison.
+- Migration sans perte : anciennes parties géoréférencées, villes
+  mondiales ajoutées, bâtiments/population/stocks conservés (testé).
+
+Chiffres : génération planète+villes ~2 ms/graine (4 graines en
+8,3 ms) ; texture sphère 720×360 ~300 ms une fois par saison ;
+frames sphère mobile headless médiane 16,7 ms, p90 16,7 ms.
+Playtests joueur mobile 390×844 et bureau : village → planète →
+pivot autre continent → zoom sol (Port-cendre, 2 457 hab.) → retour
+⌂ ; colonisation complète Solméra/Kharéos jusqu'à la colonie au sol
+et dézoom sphère centrée sur elle. Zéro erreur console, 2 boucles.
+Suites : planète jouable (nouvelle), planète, npm test, gameplay,
+30 points, PWA vertes ; événements : échec « histoires trop
+semblables » préexistant documenté, inchangé.
+
+Limites honnêtes : les régions distantes vivent en cohortes +
+clusters dessinés, pas en agents individuels bâtiment par bâtiment ;
+on ne construit pas encore directement dans une colonie visitée
+(elle grandit et contribue) ; l'arc complet jusqu'à 100 M reste non
+prouvé par bot (voir chantier 30 points). Prochaines tranches
+possibles : construction locale dans les colonies, notables des
+villes distantes, frontières/politique par continent.
