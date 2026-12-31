@@ -2433,14 +2433,16 @@ function viewVue() {
   <div class="card">
     <div class="btn-row">
       <button id="saveBtn">💾 Sauvegarder</button>
-      <button id="exportBtn">Exporter</button>
-      <label class="import-label">Importer<input type="file" id="importFile" accept="application/json" hidden></label>
+      <button id="exportBtn">📤 Exporter la sauvegarde</button>
+      <label class="import-label">📂 Importer une sauvegarde<input type="file" id="importFile" accept="application/json" hidden></label>
       <button id="resetBtn">Nouvelle partie</button>
     </div>
     <p class="muted">Difficulté (modifiable en cours de partie) :</p>
     <div class="segmented">${Object.entries(DIFFICULTIES).map(([id, d]) =>
       `<button data-difficulty="${id}" class="${sim.difficulty === id ? 'on' : ''}">${d.name}</button>`).join('')}</div>
     <p class="muted">Sauvegarde automatique locale régulière, double emplacement avec somme de contrôle. Reprise instantanée à la réouverture, sessions de 5 minutes comme d’1 heure.</p>
+    <p class="muted"><b>Transférer vers l’app installée :</b> ici dans Safari, touche « Exporter la sauvegarde » ; installe GENÈSE sur l’écran d’accueil, ouvre l’app, puis « Importer ma sauvegarde » à l’écran d’accueil (ou ici dans Vue). Ta partie suit, copie de secours conservée.</p>
+    ${installCard()}
     <h3>Réglages</h3>
     <label class="switch"><span><b>🔊 Son</b><br><span class="muted">Ambiance et retours sonores procéduraux.</span></span>
       <input type="checkbox" id="settingSound" ${soundOn ? 'checked' : ''}></label>
@@ -3476,7 +3478,7 @@ function saveSummary() {
   } catch { return null; }
 }
 document.addEventListener('change', e => {
-  if (e.target.id === 'importFile' && e.target.files[0]) {
+  if ((e.target.id === 'importFile' || e.target.id === 'introImportFile') && e.target.files[0]) {
     e.target.files[0].text().then(raw => {
       try {
         const d = unpackSave(raw);
@@ -3492,7 +3494,8 @@ document.addEventListener('change', e => {
         if (existing) localStorage.setItem(SAVE_BACKUP_KEY, existing);
         applyLoadedSave(d);
         save(true); renderHUD(); renderPanel();
-        toast('📂 Partie importée (copie de secours conservée)');
+        if (!started) begin(`📂 Partie importée — reprise de ${colonyName}, an ${sim.year()}.`);
+        else toast('📂 Partie importée (copie de secours conservée)');
       } catch { toast('Fichier de sauvegarde illisible ou somme de contrôle invalide'); sfx.error(); }
     });
   }
@@ -3625,6 +3628,109 @@ function loop(t) {
   }
 }
 
+
+// ---------- PWA installable : aide, invite native, service worker ----------
+let deferredInstallPrompt = null;
+const isStandaloneApp = () =>
+  window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOSDevice = () => /iPad|iPhone|iPod/.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installDismissed = () => localStorage.getItem('genese_install_dismissed') === '1';
+function installStepsHTML() {
+  if (isIOSDevice()) {
+    return `<ol><li>Ouvre GENÈSE dans <b>Safari</b>.</li>
+      <li>Touche <b>Partager</b> (le carré avec une flèche vers le haut).</li>
+      <li>Choisis <b>« Sur l’écran d’accueil »</b>, puis <b>Ajouter</b>.</li></ol>
+      <p class="muted">L’icône GENÈSE vivra avec tes autres apps : plein écran, hors ligne, reprise instantanée.</p>`;
+  }
+  return `<p class="muted">Installe GENÈSE comme une app : plein écran, hors ligne, reprise instantanée, icône sur ton écran d’accueil.</p>`;
+}
+function installCard() {
+  if (isStandaloneApp()) {
+    return `<h3>📱 App installée</h3><p class="muted">Tu joues dans l’app GENÈSE, plein écran et hors ligne. Ta sauvegarde vit ici ; exporte-la avant de changer d’appareil.</p>`;
+  }
+  return `<h3>📱 Installer GENÈSE comme app</h3>${installStepsHTML()}
+    <div class="btn-row"><button id="installBtn">📱 Installer l’app</button></div>`;
+}
+function paintInstallHelp() {
+  const el = $('#installHelp');
+  if (!el) return;
+  if (isStandaloneApp() || installDismissed()) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = `<b>📱 GENÈSE comme vraie app</b>${installStepsHTML()}
+    <div class="btn-row"><button id="installBtnIntro">Installer l’app</button>
+    <button id="installDismiss">Plus tard</button></div>`;
+  const dismiss = $('#installDismiss');
+  if (dismiss) dismiss.onclick = () => {
+    localStorage.setItem('genese_install_dismissed', '1');
+    el.hidden = true;
+  };
+  const btn = $('#installBtnIntro');
+  if (btn) btn.onclick = () => promptInstall();
+}
+async function promptInstall() {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+    deferredInstallPrompt = null;
+    if (choice?.outcome === 'accepted') toast('📱 GENÈSE s’installe sur ton écran d’accueil');
+    paintInstallHelp();
+    return;
+  }
+  // iOS n'expose pas d'invite native : les étapes sont déjà affichées.
+  toast(isIOSDevice()
+    ? '📱 Safari → Partager → « Sur l’écran d’accueil » → Ajouter'
+    : '📱 Menu du navigateur → Installer l’application / Ajouter à l’écran d’accueil', 1);
+  const el = $('#installHelp');
+  if (el && !started) { localStorage.removeItem('genese_install_dismissed'); paintInstallHelp(); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+}
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  paintInstallHelp();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  paintInstallHelp();
+  toast('📱 GENÈSE est installée. Bonne fondation, bâtisseur.');
+});
+document.addEventListener('click', e => {
+  if (e.target.id === 'installBtn') promptInstall();
+});
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const showUpdate = () => {
+      const banner = $('#pwaUpdate');
+      if (banner) banner.hidden = false;
+    };
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdate();
+    reg.addEventListener('updatefound', () => {
+      const worker = reg.installing;
+      if (!worker) return;
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) showUpdate();
+      });
+    });
+    const btn = $('#pwaUpdateBtn');
+    if (btn) btn.onclick = () => {
+      save(true);
+      if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
+      else location.reload();
+    };
+    const later = $('#pwaUpdateLater');
+    if (later) later.onclick = () => { $('#pwaUpdate').hidden = true; };
+  }).catch(() => { /* hors ligne indisponible : le jeu reste jouable en ligne */ });
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return; // première installation : pas de rechargement
+    reloading = true;
+    location.reload();
+  });
+}
+
 // ---------- démarrage : difficulté, reprise instantanée ----------
 function paintDifficulty() {
   $('#difficultyGrid').innerHTML = Object.entries(DIFFICULTIES).map(([id, d]) =>
@@ -3650,6 +3756,8 @@ if (summary) {
   $('#colonyName').value = summary.name;
 }
 paintDifficulty();
+paintInstallHelp();
+registerServiceWorker();
 $('#startBtn').onclick = () => {
   const existing = saveSummary();
   if (existing && !confirm(

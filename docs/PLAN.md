@@ -513,3 +513,39 @@ zoom page = 1, scroll feuille sans pan carte, zéro erreur console.
 Suite événements : échec « histoires trop semblables » préexistant
 sur la branche de base, inchangé par ce chantier (sim/events non
 touchés).
+
+## Journal — PWA installable (2026-12-31)
+
+Choix de Pablo : « Transforme GENÈSE en app installable (PWA) » plutôt
+qu'une app iOS native (TestFlight/App Store = compte développeur Apple
+99 $ US/an + signature ; la PWA donne plein écran, icône, hors ligne,
+gratuitement).
+
+Livré (branche `pwa-installable`) : `manifest.webmanifest` (standalone,
+scope/start_url relatifs corrects en sous-chemin GitHub Pages, fr,
+couleurs Chronique vivante) ; icônes procédurales pousse-sur-planète
+192, 512, maskable 512, apple-touch 180 + SVG source ; `sw.js`
+réseau-d'abord pour pages/code (jamais de vieille version coincée),
+cache d'abord pour les icônes, repli navigation hors ligne, bannière
+de mise à jour, sauvegardes localStorage intactes ; meta
+apple-mobile-web-app + titre d'écran d'accueil ; aide à l'installation
+discrète à l'intro (étapes iPhone Safari → Partager → Sur l'écran
+d'accueil, masquée une fois installé ou refusée) et carte dans Vue,
+invite native `beforeinstallprompt` là où elle existe ; transfert de
+sauvegarde Safari → app : export dans Vue, import dès l'écran
+d'accueil de l'app, aller-retour testé en navigateur.
+
+Particularité d'outillage : le connecteur GitHub de Muse ne pousse
+que des fichiers texte, et l'écriture d'un workflow Actions est
+refusée (403, permission Workflows absente). Les PNG générés par
+`tools/generate-icons.py` sont donc intégrés en data URI base64 dans
+le manifeste et le lien apple-touch-icon (acceptés par Chromium et
+Safari récent) ; le SVG reste en fichier. Si un jour les PNG peuvent
+être poussés en fichiers, les remplacer et alléger le manifeste. Pas d'écrans de démarrage iOS
+par taille d'appareil : `background_color` + icône suffisent, éviter
+l'usine à gaz.
+
+Limites honnêtes PWA iOS : pas d'invite d'installation native (étapes
+manuelles Safari), sauvegarde séparée de Safari (d'où l'export/import),
+stockage soumis aux politiques iOS (exporter avant de changer
+d'appareil), pas de notifications push dans ce chantier.

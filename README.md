@@ -22,6 +22,24 @@ python3 -m http.server 8000
 
 Compatible GitHub Pages tel quel (fichiers statiques, modules ES natifs).
 
+### Installer comme app (PWA)
+
+GENÈSE est une **app installable** : manifeste, icônes, plein écran et
+fonctionnement hors ligne après la première visite.
+
+- **iPhone/iPad** : ouvre le jeu dans **Safari** → **Partager** →
+  **« Sur l'écran d'accueil »** → **Ajouter**.
+- **Android/Chrome** : menu du navigateur → **Installer l'application**
+  (ou le bouton « Installer l'app » dans le jeu quand il est proposé).
+
+La sauvegarde de Safari et celle de l'app installée sont séparées :
+dans Safari, **Vue → Exporter la sauvegarde**, puis dans l'app,
+**Importer ma sauvegarde** à l'écran d'accueil. Les icônes PNG sont
+générées par `tools/generate-icons.py` et intégrées en data URI dans
+le manifeste (le connecteur GitHub ne pousse que du texte et refuse
+les workflows), le service worker `sw.js` sert le jeu hors ligne en
+réseau-d'abord pour ne jamais coincer une vieille version.
+
 ## L'arc de progression
 
 Chaque palier exige **population + institutions + technologies** : spammer du
@@ -242,6 +260,7 @@ node tests/progression.mjs  # arc lent, spam puni, 10 min à ×16 ≠ planète (
 node tests/planet.test.mjs  # projection sphère, texture, terminateur, perf
 node tests/gameplay.test.mjs # faveur/miracles, édits, anti-soft-lock, migration
 node tests/ameliorations30.test.mjs # chantier 30 points : cohortes, pays, file, rôles, saisons
+node tests/pwa.test.mjs     # manifeste, icônes, service worker, transfert de sauvegarde
 ```
 
 Attention aux durées : un run viable de 40 ans coûte ~15-35 s, 80 ans ~45 s et
