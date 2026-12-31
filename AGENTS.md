@@ -159,3 +159,14 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
 - Cœur historique de la capitale fondu en alpha sur fond régional
   planétaire : aucun rectangle de carte locale ne doit réapparaître.
   Tests : `tests/planet-playable.test.mjs`.
+
+## Graines, biomes rares, rivaux (2026-12-31)
+- Graine texte libre (« Kali-42 ») : monde + RNG déterministes, lien
+  `?graine=` préremplit l'accueil sans écraser de sauvegarde.
+- 10 terres rares dans `RARE_BIOMES` (world.js), ~24 % des continents
+  non-capitale, capitale jamais rare, effets gameplay réels +
+  découverte chronique une seule fois. Ne pas régresser les
+  fréquences ni rendre un biome rare purement cosmétique.
+- Courbe rivale `rivalPace` : 22 % → 132 % du rythme plein entre
+  l'an 5 et l'an 80+, différenciée par difficulté ; joueur compétent
+  devant tôt, rivaux menaçants tard. Mesures dans docs/PLAN.md.

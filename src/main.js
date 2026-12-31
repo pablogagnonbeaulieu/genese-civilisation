@@ -6,12 +6,13 @@ import {
   Sim, BUILDINGS, TECHS, TIERS, JOB_NAMES, WONDERS, WORLD_W, WORLD_H,
   WORLD_CENTER, WONDER_FOOTPRINT, footprintOf, riverY,
   DIFFICULTIES, DISTRICT_PROJECTS, SETTLEMENT_TYPES, TALENTS, TALENT_NAMES,
-  QUANTITY_UNLOCK, ERA_TIER, UPGRADES, MIRACLES, EDICTS,
+  QUANTITY_UNLOCK, ERA_TIER, UPGRADES, MIRACLES, EDICTS, rivalPace,
 } from './sim.js';
 import { worldToLatLon, projectLatLon, inverseProject, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
 import {
   CAPITAL_LAT, CAPITAL_LON, CAPITAL_CENTER, planetFor, localToLatLon, latLonToLocal,
   regionTerrainAt, terrainAtLatLon, angularDistance, distanceKm,
+  planetSummary, normalizeSeedInput, RARE_BIOMES,
 } from './world.js';
 import { SPRITE_W, SPRITE_H, SPRITE_GROUND, drawBuildingSprite, drawWonderSprite, drawTreeShape, drawRockShape, drawBushShape, drawAgent } from './sprites.js';
 
@@ -95,6 +96,10 @@ function nearestPlace(lat, lon, maxDist = 0.24) {
   return best;
 }
 function setFocus(place) {
+  if (place.continentId > 0 && started) {
+    const found = sim.discoverContinent(place.continentId);
+    if (found) toast(`${found.icon} Découverte : ${found.name}`);
+  }
   focus = {
     kind: place.kind || 'region', name: place.name || null,
     lat: place.lat, lon: place.lon,
@@ -384,10 +389,10 @@ function updateScaleBadge(force = false) {
 
 // ---------- terrain du monde 0..2 (cache par saison) ----------
 const TERRAIN_COLORS = {
-  Printemps: { eau: [62, 124, 168], plage: [203, 183, 138], plaine: [74, 112, 58], foret: [52, 92, 50], colline: [104, 118, 72], roche: [128, 128, 134], montagne: [150, 152, 160], desert: [205, 172, 108], toundra: [138, 148, 120], glace: [232, 238, 240] },
-  Été: { eau: [52, 116, 166], plage: [214, 192, 142], plaine: [82, 122, 54], foret: [46, 98, 48], colline: [112, 124, 68], roche: [134, 132, 136], montagne: [156, 156, 162], desert: [218, 184, 116], toundra: [142, 152, 122], glace: [232, 238, 240] },
-  Automne: { eau: [58, 110, 150], plage: [196, 170, 126], plaine: [116, 112, 58], foret: [110, 84, 44], colline: [124, 106, 62], roche: [130, 126, 128], montagne: [152, 150, 156], desert: [196, 162, 104], toundra: [132, 140, 112], glace: [232, 238, 240] },
-  Hiver: { eau: [96, 140, 176], plage: [216, 220, 218], plaine: [206, 216, 220], foret: [150, 168, 160], colline: [196, 206, 210], roche: [168, 172, 180], montagne: [228, 234, 240], desert: [210, 196, 168], toundra: [206, 216, 220], glace: [240, 244, 246] },
+  Printemps: { eau: [62, 124, 168], plage: [203, 183, 138], plaine: [74, 112, 58], foret: [52, 92, 50], colline: [104, 118, 72], roche: [128, 128, 134], montagne: [150, 152, 160], desert: [205, 172, 108], toundra: [138, 148, 120], glace: [232, 238, 240], volcan: [96,66,56], atoll: [96,176,158], oasis: [126,176,104], filon: [132,154,140], jungle: [30,104,54], lagune: [96,162,138], brume: [154,168,152], canyon: [182,108,68], 'foret-geante': [36,88,48], steppe: [164,160,88] },
+  Été: { eau: [52, 116, 166], plage: [214, 192, 142], plaine: [82, 122, 54], foret: [46, 98, 48], colline: [112, 124, 68], roche: [134, 132, 136], montagne: [156, 156, 162], desert: [218, 184, 116], toundra: [142, 152, 122], glace: [232, 238, 240], volcan: [104,70,58], atoll: [104,186,164], oasis: [134,186,108], filon: [140,160,146], jungle: [26,112,56], lagune: [102,170,144], brume: [160,174,156], canyon: [192,116,72], 'foret-geante': [32,96,50], steppe: [176,168,92] },
+  Automne: { eau: [58, 110, 150], plage: [196, 170, 126], plaine: [116, 112, 58], foret: [110, 84, 44], colline: [124, 106, 62], roche: [130, 126, 128], montagne: [152, 150, 156], desert: [196, 162, 104], toundra: [132, 140, 112], glace: [232, 238, 240], volcan: [100,64,52], atoll: [92,164,150], oasis: [128,168,96], filon: [134,150,138], jungle: [52,104,52], lagune: [94,152,130], brume: [154,164,148], canyon: [188,108,64], 'foret-geante': [58,92,44], steppe: [172,148,78] },
+  Hiver: { eau: [96, 140, 176], plage: [216, 220, 218], plaine: [206, 216, 220], foret: [150, 168, 160], colline: [196, 206, 210], roche: [168, 172, 180], montagne: [228, 234, 240], desert: [210, 196, 168], toundra: [206, 216, 220], glace: [240, 244, 246], volcan: [112,88,82], atoll: [150,196,190], oasis: [168,196,150], filon: [188,202,196], jungle: [96,140,104], lagune: [150,190,176], brume: [196,206,198], canyon: [196,150,116], 'foret-geante': [104,146,112], steppe: [198,194,160] },
 };
 const terrainCache = new Map();
 const terrainFieldCache = new Map();
@@ -573,10 +578,10 @@ function regionDecor() {
   if (regionDecorCache.has(key)) return regionDecorCache.get(key);
   const out = [];
   const kinds = [
-    ['arbre', 520, t => t === 'foret' || t === 'plaine'],
-    ['pin', 240, t => t === 'foret' || t === 'colline' || t === 'toundra'],
-    ['rocher', 220, t => ['colline', 'roche', 'montagne', 'desert', 'plaine'].includes(t)],
-    ['buisson', 260, t => ['plaine', 'foret', 'colline', 'desert'].includes(t)],
+    ['arbre', 520, t => ['foret','plaine','jungle','foret-geante','brume','oasis','atoll','lagune'].includes(t)],
+    ['pin', 240, t => ['foret','colline','toundra','filon','foret-geante'].includes(t)],
+    ['rocher', 220, t => ['colline','roche','montagne','desert','plaine','volcan','canyon','filon'].includes(t)],
+    ['buisson', 260, t => ['plaine','foret','colline','desert','steppe','jungle','oasis','brume'].includes(t)],
   ];
   for (const [kind, count, accept] of kinds) {
     let placed = 0, guard = 0;
@@ -2660,6 +2665,34 @@ function seasonCard() {
     ${sim.attractivityBonus > 0.5 ? `<p class="muted">Attractivité des grands travaux/mécénat : +${fmtFr(sim.attractivityBonus)} (migrants et implantations en profitent).</p>` : ''}
   </div>`;
 }
+function currentSeedLabel() { return String(sim.worldSeed ?? sim.seed ?? ''); }
+function seedShareUrl() {
+  const url = new URL(location.href);
+  url.search = '';
+  url.searchParams.set('graine', currentSeedLabel());
+  return url.toString();
+}
+async function copyText(text, okMsg) {
+  try { await navigator.clipboard.writeText(text); toast(okMsg); return true; }
+  catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    ta.remove();
+    toast(ok ? okMsg : 'Copie impossible ici — note la graine affichée', ok ? 0 : 1);
+    return ok;
+  }
+}
+function seedCard() {
+  const sum = planetSummary(sim.worldSeed ?? sim.seed ?? 0);
+  return `<div class="card"><div class="obj-kicker">🌍 Graine de cette planète</div>
+    <p class="seed-code">${esc(currentSeedLabel())}</p>
+    <p class="muted">${sum.continents} continents, ${sum.isles} îlots, ${sum.cities} civilisations lointaines${sum.rare.length ? ' · terres rares : ' + sum.rare.map(r => `${r.icon} ${esc(r.biome)}`).join(' · ') : ''}. Même graine = même planète, continents et biomes.</p>
+    <div class="btn-row"><button id="copySeedBtn">📋 Copier la graine</button>
+    <button id="shareSeedBtn">🔗 Partager le lien</button></div></div>`;
+}
 function viewVue() {
   const jobs = {};
   for (const a of sim.agents) jobs[a.job] = (jobs[a.job] || 0) + 1;
@@ -2679,7 +2712,7 @@ function viewVue() {
     <div class="card stat"><div class="v">${fmtC(sim.effectiveHousing())}</div><div class="l">logement effectif</div></div>
     <div class="card stat"><div class="v">${Math.round(sim.unrest)}%</div><div class="l">agitation</div></div>
   </div>
-  ${sessionCard()}${objectiveCard()}${alertsCard()}${seasonCard()}${tierCard()}${favorCard()}
+  ${sessionCard()}${objectiveCard()}${alertsCard()}${seasonCard()}${tierCard()}${favorCard()}${seedCard()}
   ${servicesCard()}${capsCard()}
   <div class="grid2">
     <div class="card stat"><div class="v">${pctOf(sim.inequality || 0)}%</div><div class="l">inégalités</div></div>
@@ -3424,10 +3457,12 @@ function continentsCard() {
     const km = Math.round(distanceKm(CAPITAL_CENTER, cont));
     const name = cont.capital ? `Continent de ${colonyName}` : cont.name;
     const site = cont.capital ? null : bestColonySite(cont);
+    const rare = cont.rareBiome ? RARE_BIOMES[cont.rareBiome] : null;
     return `<div class="neighbor">
       <div class="person"><span><b>${cont.capital ? '👑' : '🧭'} ${esc(name)}</b>
-        <span class="muted">· biome ${cont.biome}${km > 60 ? ` · centre à ${fmtC(km)} km` : ''}</span><br>
-        <span class="muted">${cities.length} civilisation${cities.length > 1 ? 's' : ''} connue${cities.length > 1 ? 's' : ''}${mine.length ? ` · ${mine.length} implantation${mine.length > 1 ? 's' : ''} à toi` : ''} · ~${fmtC(pop)} habitants</span></span></div>
+        <span class="muted">· biome ${cont.biome}${km > 60 ? ` · centre à ${fmtC(km)} km` : ''}</span>
+        ${rare ? `<br><span class="rare-tag">${rare.icon} ${esc(rare.name)}</span> <span class="muted">${esc(rare.desc)} Risque : ${esc(rare.risk)}.</span>` : ''}<br>
+        <span class="muted">${pop >= 1 ? `${cities.length} civilisation${cities.length > 1 ? 's' : ''} connue${cities.length > 1 ? 's' : ''}${mine.length ? ` · ${mine.length} implantation${mine.length > 1 ? 's' : ''} à toi` : ''} · ~${fmtC(pop)} habitants` : 'terres libres, aucune civilisation connue — à coloniser'}</span></span></div>
       <div class="btn-row">
         <button data-visit-continent="${i}">📍 Visiter</button>
         ${site ? `<button data-colonize-continent="${i}">⛵ Coloniser</button>` : ''}
@@ -3461,7 +3496,7 @@ function neighborsCard() {
       : n.allied ? ' · 🤝 alliée' : n.tradeDeal ? ' · accord commercial actif' : '';
     return `<div class="neighbor">
       <div class="person"><span><b>${esc(n.name)}</b> <span class="muted">· ${n.overseas ? `${esc(n.continentName || 'autre continent')} · ${fmtC(n.distanceKm)} km · ${n.distance} j de mer` : `${n.distance} j de route`} · ${esc(n.temperament)}</span><br>
-        <span class="muted">${fmtC(n.pop)} habitants · spécialité : ${esc(n.specialty)}${state}</span><br>
+        <span class="muted">${fmtC(n.pop)} habitants · ère technique ${ERA_TIER[n.techEra || 0] || n.techEra || 0} · spécialité : ${esc(n.specialty)}${n.rareBiome && RARE_BIOMES[n.rareBiome] ? ` · ${RARE_BIOMES[n.rareBiome].icon} ${esc(RARE_BIOMES[n.rareBiome].name)}` : ''}${state}</span><br>
         <span class="relbar"><i style="width:${(n.relation + 100) / 2}%"></i></span>
         <span class="muted">relations ${relLabel(n.relation)} (${Math.round(n.relation)})</span></span></div>
       <div class="btn-row"><button data-visit-name="${esc(n.name)}">📍 Visiter</button></div>
@@ -3531,6 +3566,8 @@ function viewMonde() {
       avantage ${w.progress >= 0 ? 'pour toi' : 'contre toi'} (${fmtFr(w.progress)}).
       Pertes humaines estimées : ${fmtC(w.losses || 0)}. Surveille nourriture, moral et trésor : une défaite coûte un territoire, pas la partie.</p>`).join('')}
   </div>` : ''}
+  <div class="card"><div class="obj-kicker">🐢 Rythme des rivaux</div>
+    <p class="muted">Les civilisations adverses avancent à <b>${Math.round(rivalPace(sim.year(), sim.difficulty) * 100)} %</b> de leur rythme plein en l’an ${sim.year()} (${DIFFICULTIES[sim.difficulty]?.name}) : lents au départ pour te laisser l’avantage, ils rattrapent ensuite. Graine de la planète : <b class="seed-code">${esc(currentSeedLabel())}</b></p></div>
   ${continentsCard()}
   ${settlementsCard()}
   ${neighborsCard()}`;
@@ -3879,6 +3916,12 @@ document.addEventListener('click', e => {
     renderHUD(); renderPanel(true); save();
   }
   if (e.target.id === 'saveBtn') { if (save(true)) toast('💾 Partie sauvegardée (double emplacement)'); }
+  if (e.target.id === 'copySeedBtn') copyText(currentSeedLabel(), '🌍 Graine copiée');
+  if (e.target.id === 'shareSeedBtn') {
+    const url = seedShareUrl();
+    if (navigator.share) navigator.share({ title: 'GENÈSE — ma planète', text: `Graine ${currentSeedLabel()}`, url }).catch(() => {});
+    else copyText(url, '🔗 Lien de planète copié');
+  }
   if (e.target.id === 'exportBtn') {
     save(true);
     const blob = new Blob([readSaveCandidates()[0]?.raw || packSave()], { type: 'application/json' });
@@ -4103,6 +4146,37 @@ function registerServiceWorker() {
   });
 }
 
+// ---------- graine de planète : choix, aperçu, partage ----------
+function randomSeedLabel() {
+  const roots = ['Aube', 'Kali', 'Brume', 'Vent', 'Lune', 'Rive', 'Cendre', 'Émeraude', 'Sable', 'Forêt'];
+  return roots[Math.floor(Math.random() * roots.length)] + '-' + (100 + Math.floor(Math.random() * 9900));
+}
+function paintSeedPreview() {
+  const input = $('#seedInput'), summaryEl = $('#seedSummary'), cv = $('#seedPreview');
+  if (!input || !summaryEl || !cv) return;
+  const fromUrl = normalizeSeedInput(new URLSearchParams(location.search).get('graine'));
+  if (fromUrl && !input.value) input.value = fromUrl;
+  const draw = () => {
+    const seed = normalizeSeedInput(input.value) || 'planète aléatoire à la fondation';
+    const sum = planetSummary(normalizeSeedInput(input.value) || 0);
+    summaryEl.innerHTML = normalizeSeedInput(input.value)
+      ? `<b>${esc(seed)}</b> · ${sum.continents} continents, ${sum.isles} îlots, ${sum.cities} civilisations lointaines` +
+        (sum.rare.length ? `<br>Terres rares : ${sum.rare.map(r => `${r.icon} ${esc(r.biome)} (${esc(r.continent)})`).join(' · ')}`
+          : '<br>Aucun biome rare sur cette planète : un monde classique, à toi de le rendre légendaire.')
+      : 'Vide = une planète aléatoire sera tirée à la fondation, puis affichée et partageable dans Vue et Monde. Écris un mot ou un nombre pour rejouer exactement la même planète.';
+    const tex = createPlanetTexture(normalizeSeedInput(input.value) || 0, 'Été', 360, 180);
+    const off = document.createElement('canvas'); off.width = 360; off.height = 180;
+    off.getContext('2d').putImageData(new ImageData(tex.data, 360, 180), 0, 0);
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.drawImage(off, 0, -30, cv.width, cv.height + 60);
+  };
+  input.addEventListener('input', draw);
+  const btn = $('#randomSeedBtn');
+  if (btn) btn.onclick = () => { input.value = randomSeedLabel(); draw(); sfx.click(); };
+  draw();
+}
+
 // ---------- démarrage : difficulté, reprise instantanée ----------
 function paintDifficulty() {
   $('#difficultyGrid').innerHTML = Object.entries(DIFFICULTIES).map(([id, d]) =>
@@ -4129,6 +4203,7 @@ if (summary) {
 }
 paintDifficulty();
 paintInstallHelp();
+paintSeedPreview();
 registerServiceWorker();
 $('#startBtn').onclick = () => {
   const existing = saveSummary();
@@ -4140,7 +4215,9 @@ $('#startBtn').onclick = () => {
   }
   colonyName = $('#colonyName').value.trim() || 'Aube-Nouvelle';
   for (const key of SAVE_KEYS) localStorage.removeItem(key);
-  sim = new Sim((Math.random() * 1e9) | 0);
+  const chosenSeed = normalizeSeedInput($('#seedInput')?.value);
+  sim = new Sim(chosenSeed || randomSeedLabel());
+  focus = { kind: 'capital', name: null, lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0 };
   sim.setDifficulty(selectedDifficulty);
   history = []; objectivesDone = []; selectedPersonId = null; sessionSummary = null;
   simPhase = 0.32;

@@ -16,7 +16,7 @@
 //   lon=-rot se retrouve au centre du disque) ; tilt = 0.42 centre
 //   donc la capitale exactement au milieu.
 
-import { SEA_LEVEL, planetFor, elevationAt, moistureAt, fbm } from './world.js';
+import { SEA_LEVEL, planetFor, elevationAt, moistureAt, fbm, RARE_BIOMES } from './world.js';
 export { worldToLatLon, latLonToWorld } from './world.js';
 const TAU = Math.PI * 2;
 
@@ -147,6 +147,18 @@ export function createPlanetTexture(seed, season, width = 720, height = 360) {
         mix3(rgb, rgb, tmp, desert);
         // Toundra des hautes latitudes.
         mix3(rgb, rgb, COL.tundra, smoothstep(0.82, 1.08, absLat) * 0.8);
+        // Biomes rares : teinte distincte visible depuis l'orbite.
+        for (const cont of planet.continents) {
+          if (!cont.rareBiome) continue;
+          const dLat = lat - cont.lat;
+          let dLon = lon - cont.lon;
+          if (dLon > Math.PI) dLon -= TAU; else if (dLon < -Math.PI) dLon += TAU;
+          const d = Math.hypot(dLat, dLon * Math.max(0.35, Math.cos(lat)));
+          if (d < cont.r * 1.12 && fbm(u, v, 13, 3, 131, seedInt) > 0.46) {
+            mix3(rgb, rgb, RARE_BIOMES[cont.rareBiome].color, 0.62);
+            break;
+          }
+        }
         // Plage parchemin au ras de l'eau.
         mix3(rgb, COL.beach, rgb, 0.35 + 0.65 * smoothstep(0.0, 0.03, alt));
         // Montagnes grises en altitude, neiges éternelles au sommet.
