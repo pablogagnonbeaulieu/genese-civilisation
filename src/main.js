@@ -8,7 +8,11 @@ import {
   DIFFICULTIES, DISTRICT_PROJECTS, SETTLEMENT_TYPES, TALENTS, TALENT_NAMES,
   QUANTITY_UNLOCK, ERA_TIER, UPGRADES, MIRACLES, EDICTS,
 } from './sim.js';
-import { worldToLatLon, projectLatLon, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
+import { worldToLatLon, projectLatLon, inverseProject, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
+import {
+  CAPITAL_LAT, CAPITAL_LON, CAPITAL_CENTER, planetFor, localToLatLon, latLonToLocal,
+  regionTerrainAt, terrainAtLatLon, angularDistance, distanceKm,
+} from './world.js';
 import { SPRITE_W, SPRITE_H, SPRITE_GROUND, drawBuildingSprite, drawWonderSprite, drawTreeShape, drawRockShape, drawBushShape, drawAgent } from './sprites.js';
 
 const $ = s => document.querySelector(s);
@@ -66,6 +70,50 @@ let gestureActive = false;          // doigt(s) sur la carte
 let placingCandidate = null;
 // Sphère planète : rotation/inclinaison/zoom propres, inertie douce.
 const globe = { rot: 0.6, tilt: 0.38, zoom: 1, vRot: 0, vTilt: 0, intro: 0, selected: null };
+// Planète jouable (retour Pablo 2026-12-31) : le « focus » est le lieu
+// du monde planétaire que la carte locale 0..2 regarde. Capitale par
+// défaut ; zoomer sur un autre continent déplace le focus là-bas, le
+// terrain se continue sans rectangle, ⌂ ramène à la capitale.
+let focus = { kind: 'capital', name: null, lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0 };
+const isCapitalFocus = () => focus.kind === 'capital';
+const focusGeoKey = () => focus.lat.toFixed(3) + ':' + focus.lon.toFixed(3);
+function planet() { return planetFor(sim.worldSeed ?? sim.seed ?? 0); }
+function allPlaces() {
+  return [
+    { kind: 'capital', name: colonyName, pop: sim.pop, lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0, color: '#bfea3c' },
+    ...(sim.settlements || []).map(st => ({ ...st, kind: 'implantation', color: '#e9b949' })),
+    ...(sim.neighbors || []).filter(n => n.lat !== undefined)
+      .map(n => ({ ...n, kind: 'voisin', color: relationColor(n) })),
+  ];
+}
+function nearestPlace(lat, lon, maxDist = 0.24) {
+  let best = null, bestD = maxDist;
+  for (const pl of allPlaces()) {
+    const d = angularDistance(pl, { lat, lon });
+    if (d < bestD) { bestD = d; best = pl; }
+  }
+  return best;
+}
+function setFocus(place) {
+  focus = {
+    kind: place.kind || 'region', name: place.name || null,
+    lat: place.lat, lon: place.lon,
+    continentId: place.continentId ?? -1,
+    pop: place.pop, relation: place.relation,
+    allied: place.allied, annexed: place.annexed, tradeDeal: place.tradeDeal,
+    type: place.type, overseas: place.overseas,
+  };
+  updateScaleBadge(true);
+}
+function goToPlace(place, scaleId = 'pays') {
+  setFocus(place);
+  cam.x = 1; cam.y = 1;
+  cam.zoom = (SCALE_TARGETS[scaleId] || 150) / Math.max(1, unitBase());
+  camTween = null; camVel = { x: 0, y: 0 };
+  clampCam(); updateScaleBadge(true);
+}
+window.__geneseFocus = () => focus;
+window.__geneseGlobe = () => globe;
 const isGlobeLevel = () => ['continent', 'planete'].includes(scaleLevel().id);
 
 // ---------- audio procédural (WebAudio, zéro fichier) ----------
@@ -220,7 +268,9 @@ function viewBounds(margin = 0.12) {
 const ZOOM_MIN = 0.02, ZOOM_MAX = 3.6;
 function clampCam() {
   cam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, cam.zoom));
-  const m = cam.zoom < 0.2 ? 1.7 : cam.zoom < 0.45 ? 1.15 : 0.95;
+  // Le terrain se continue au-delà de la carte locale : on peut paner
+  // dans les régions voisines, sans jamais voir un bord de rectangle.
+  const m = cam.zoom < 0.2 ? 2.6 : cam.zoom < 0.45 ? 2.1 : 1.75;
   cam.x = Math.max(1 - m, Math.min(1 + m, cam.x));
   cam.y = Math.max(1 - m, Math.min(1 + m, cam.y));
 }
@@ -237,14 +287,15 @@ function scaleLevel() {
 const SCALE_TARGETS = { village: 650, ville: 340, pays: 150, continent: 82, planete: 56 };
 function setScaleView(id) {
   const target = SCALE_TARGETS[id] || 650;
+  const home = isCapitalFocus() && (id === 'village' || id === 'ville');
   const to = { zoom: target / Math.max(1, unitBase()),
-    x: (id === 'village' || id === 'ville') ? WORLD_CENTER.x : 1,
-    y: (id === 'village' || id === 'ville') ? WORLD_CENTER.y : 1 };
+    x: home ? WORLD_CENTER.x : 1,
+    y: home ? WORLD_CENTER.y : 1 };
   if (motionScale() && started && !isGlobeLevel() && id !== 'continent' && id !== 'planete') {
     camTween = { from: { ...cam }, to, start: performance.now(), dur: 380 };
   } else { Object.assign(cam, to); camTween = null; }
   if (id === 'continent' || id === 'planete') {
-    globe.rot = 0.6; globe.tilt = 0.38; // recentrer sur la capitale
+    globe.rot = -focus.lon; globe.tilt = Math.max(-1.15, Math.min(1.15, focus.lat)); // centrer le lieu regardé
     globe.zoom = id === 'continent' ? 1.22 : 1;
     globe.intro = reducedMotion ? 1 : 0;
     globe.vRot = globe.vTilt = 0;
@@ -255,7 +306,10 @@ function setScaleView(id) {
   clampCam();
   updateScaleBadge(true);
 }
-function homeCam() { setScaleView(sim.pop >= 600 ? 'ville' : 'village'); }
+function homeCam() {
+  setFocus({ kind: 'capital', name: colonyName, lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0 });
+  setScaleView(sim.pop >= 600 ? 'ville' : 'village');
+}
 // Zoom CONTINU village ↔ planète (retour Pablo 2026-12-31) : dézoomer
 // traverse ville → pays → continent → sphère sans mur ni bouton, zoomer
 // depuis la sphère redescend jusqu'au village. Hystérésis : on entre
@@ -263,6 +317,11 @@ function homeCam() { setScaleView(sim.pop >= 600 ? 'ville' : 'village'); }
 // ne jamais osciller au seuil. La taille de la sphère suit le dézoom.
 function enterGlobeContinuous() {
   const u = unit();
+  // La sphère s'ouvre centrée sur le lieu qu'on regardait, pas toujours
+  // sur la capitale : dézoomer depuis un autre continent y reste.
+  const ll = localToLatLon(focus, cam.x, cam.y);
+  globe.rot = -ll.lon;
+  globe.tilt = Math.max(-1.15, Math.min(1.15, ll.lat));
   globe.zoom = Math.max(0.5, Math.min(1.22, 1.22 * Math.sqrt(u / 105)));
   globe.intro = 1; globe.vRot = globe.vTilt = 0;
   if (matchMedia('(max-width: 860px)').matches) setSheet('closed');
@@ -273,7 +332,39 @@ function syncCamToGlobe() {
   cam.zoom = 105 * Math.pow(globe.zoom / 1.22, 2) / Math.max(1, unitBase());
   clampCam(); updateScaleBadge(true);
 }
-function exitGlobeContinuous() {
+// Zoom focal réel : on descend vers le point visé sur la sphère
+// (pincement, curseur, centre écran), jamais téléporté à la capitale.
+function globeFocal(px, py) {
+  const { cx, cy, R } = globeGeometry();
+  const ll = inverseProject((px - cx) / R, (cy - py) / R, globe.rot, globe.tilt);
+  return ll || { lat: Math.max(-1.2, Math.min(1.2, globe.tilt)), lon: -globe.rot };
+}
+function exitGlobeContinuous(focal) {
+  const ll = focal || { lat: Math.max(-1.2, Math.min(1.2, globe.tilt)), lon: -globe.rot };
+  const place = nearestPlace(ll.lat, ll.lon);
+  if (place) setFocus(place);
+  else {
+    // Zoomer sur l'océan près d'une côte : on atterrit sur la terre
+    // proche plutôt qu'en plein océan (le point visé reste le guide).
+    let t = terrainAtLatLon(planet(), ll.lat, ll.lon);
+    if (t.type === 'eau') {
+      outer: for (let r = 0.06; r <= 0.36; r += 0.06) {
+        for (let a = 0; a < 12; a++) {
+          const lat = ll.lat + Math.sin(a / 12 * Math.PI * 2) * r;
+          const lon = ll.lon + Math.cos(a / 12 * Math.PI * 2) * r;
+          const cand = terrainAtLatLon(planet(), lat, lon);
+          if (cand.type !== 'eau' && cand.type !== 'glace') {
+            ll.lat = lat; ll.lon = lon; t = cand; break outer;
+          }
+        }
+      }
+    }
+    const cont = planet().continents[t.continentId];
+    setFocus({
+      kind: 'region', lat: ll.lat, lon: ll.lon, continentId: t.continentId,
+      name: cont ? (cont.capital ? `Continent de ${colonyName}` : cont.name) : 'Océan',
+    });
+  }
   cam.zoom = 128 / Math.max(1, unitBase());
   cam.x = 1; cam.y = 1; clampCam();
   globe.zoom = 1;
@@ -285,16 +376,18 @@ function updateScaleBadge(force = false) {
   if (!el) return;
   const lvl = scaleLevel();
   const pop = sim.countryPop ? sim.countryPop() : sim.pop;
-  const txt = `🗺️ ${lvl.label} · ${sim.tier.name} · ${fmtC(pop)} hab.`;
+  const txt = isCapitalFocus()
+    ? `🗺️ ${lvl.label} · ${sim.tier.name} · ${fmtC(pop)} hab.`
+    : `🗺️ ${lvl.label} · 📍 ${focus.name || 'Ailleurs'}`;
   if (force || txt !== scaleBadgeText) { scaleBadgeText = txt; el.textContent = txt; }
 }
 
 // ---------- terrain du monde 0..2 (cache par saison) ----------
 const TERRAIN_COLORS = {
-  Printemps: { eau: [62, 124, 168], plage: [203, 183, 138], plaine: [74, 112, 58], foret: [52, 92, 50], colline: [104, 118, 72], roche: [128, 128, 134], montagne: [150, 152, 160] },
-  Été: { eau: [52, 116, 166], plage: [214, 192, 142], plaine: [82, 122, 54], foret: [46, 98, 48], colline: [112, 124, 68], roche: [134, 132, 136], montagne: [156, 156, 162] },
-  Automne: { eau: [58, 110, 150], plage: [196, 170, 126], plaine: [116, 112, 58], foret: [110, 84, 44], colline: [124, 106, 62], roche: [130, 126, 128], montagne: [152, 150, 156] },
-  Hiver: { eau: [96, 140, 176], plage: [216, 220, 218], plaine: [206, 216, 220], foret: [150, 168, 160], colline: [196, 206, 210], roche: [168, 172, 180], montagne: [228, 234, 240] },
+  Printemps: { eau: [62, 124, 168], plage: [203, 183, 138], plaine: [74, 112, 58], foret: [52, 92, 50], colline: [104, 118, 72], roche: [128, 128, 134], montagne: [150, 152, 160], desert: [205, 172, 108], toundra: [138, 148, 120], glace: [232, 238, 240] },
+  Été: { eau: [52, 116, 166], plage: [214, 192, 142], plaine: [82, 122, 54], foret: [46, 98, 48], colline: [112, 124, 68], roche: [134, 132, 136], montagne: [156, 156, 162], desert: [218, 184, 116], toundra: [142, 152, 122], glace: [232, 238, 240] },
+  Automne: { eau: [58, 110, 150], plage: [196, 170, 126], plaine: [116, 112, 58], foret: [110, 84, 44], colline: [124, 106, 62], roche: [130, 126, 128], montagne: [152, 150, 156], desert: [196, 162, 104], toundra: [132, 140, 112], glace: [232, 238, 240] },
+  Hiver: { eau: [96, 140, 176], plage: [216, 220, 218], plaine: [206, 216, 220], foret: [150, 168, 160], colline: [196, 206, 210], roche: [168, 172, 180], montagne: [228, 234, 240], desert: [210, 196, 168], toundra: [206, 216, 220], glace: [240, 244, 246] },
 };
 const terrainCache = new Map();
 const terrainFieldCache = new Map();
@@ -376,72 +469,130 @@ function terrainCanvas(season) {
   return cv;
 }
 
-// ---------- continent procédural autour du monde (pays → planète) ----------
-// Coordonnées étendues -3..5 : le monde joué 0..2 en est le cœur. Le
-// continent est généré une fois par graine/saison, en cache hors écran.
-const EXT = { x0: -3, y0: -3, size: 8 };
-const continentCache = new Map();
-function continentCanvas(season) {
+// ---------- terrain planétaire continu (planète jouable) ----------
+// Plus de rectangle de carte locale posé sur un décor : le terrain de
+// chaque région est échantillonné dans le champ planétaire de world.js
+// et se continue au-delà des bords, dans toutes les directions et sur
+// tous les continents. Deux couches en cache borné : un fond étendu
+// (-2..4) et un cœur détaillé (0..2). Pour la capitale, le cœur reste
+// le terrain historique (placement et sauvegarde intacts), fondu en
+// alpha sur les bords pour ne jamais montrer de couture rectangulaire.
+const EXT = { x0: -2, y0: -2, size: 6 };
+const regionTerrainCache = new Map();
+function sampleRegionType(x, y) {
+  if (isCapitalFocus() && x >= 0 && x <= WORLD_W && y >= 0 && y <= WORLD_H)
+    return sim.terrainAt(x, y);
+  return regionTerrainAt(planet(), focus, x, y);
+}
+function regionTerrainCanvas(season, extended) {
   const seed = sim.worldSeed ?? sim.seed ?? 0;
-  const key = season + ':' + seed;
-  if (continentCache.has(key)) return continentCache.get(key);
-  const S = 768;
-  const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
-  const g = cv.getContext('2d');
-  const img = g.createImageData(S, S);
-  const GS = 72, grid = new Float32Array((GS + 1) * (GS + 1)), grid2 = new Float32Array((GS + 1) * (GS + 1));
-  for (let i = 0; i <= GS; i++) for (let j = 0; j <= GS; j++) {
-    grid[j * (GS + 1) + i] = hash(i * 3.1 + seed % 97, j * 7.7);
-    grid2[j * (GS + 1) + i] = hash(i * 9.3, j * 2.9 + seed % 53);
-  }
-  const sample = (gr, x, y) => {
-    const fx = Math.max(0, Math.min(GS - 0.001, (x - EXT.x0) / EXT.size * GS));
-    const fy = Math.max(0, Math.min(GS - 0.001, (y - EXT.y0) / EXT.size * GS));
-    const ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
-    const a = gr[iy * (GS + 1) + ix], b = gr[iy * (GS + 1) + ix + 1];
-    const c = gr[(iy + 1) * (GS + 1) + ix], d = gr[(iy + 1) * (GS + 1) + ix + 1];
-    return a * (1 - tx) * (1 - ty) + b * tx * (1 - ty) + c * (1 - tx) * ty + d * tx * ty;
-  };
-  const winter = season === 'Hiver', autumn = season === 'Automne';
-  for (let py = 0; py < S; py++) {
-    const y = EXT.y0 + py / S * EXT.size;
-    for (let px = 0; px < S; px++) {
-      const x = EXT.x0 + px / S * EXT.size;
-      const n = sample(grid, x, y) * 0.62 + sample(grid2, x * 1.7, y * 1.7) * 0.38;
-      const dMain = Math.hypot((x - 1) / 2.45, (y - 1) / 2.85);
-      const dNW = Math.hypot((x + 2.1) / 1.15, (y + 1.9) / 0.95);
-      const dSE = Math.hypot((x - 3.9) / 1.35, (y - 3.6) / 1.1);
-      const dNE = Math.hypot((x - 3.7) / 0.95, (y + 2.0) / 0.8);
-      let elev = Math.max(1 - dMain, (1 - dNW) * 0.9, (1 - dSE) * 0.92, (1 - dNE) * 0.85)
-        + (n - 0.5) * 0.52;
-      if (x < 0.12 && Math.abs(y - 1) < 1.75) elev -= (0.12 - x) * 0.55;
-      if (x > 1.6 && Math.abs(y - (1.44 + Math.sin(x * 1.4) * 0.16)) < 0.09) elev -= 0.35;
-      const lat = Math.abs(y - 1);
-      let r, gg, b;
-      if (elev < 0.02) {
-        const depth = Math.min(1, -elev * 1.6);
-        r = 38 - depth * 16; gg = 96 - depth * 34; b = 138 - depth * 30;
-        if (lat > 3.35 + (n - 0.5) * 0.5) { r = 196; gg = 214; b = 224; }
-      } else if (elev < 0.09) { r = 198; gg = 180; b = 132; }
-      else {
-        const moist = sample(grid2, x, y);
-        if (winter || lat > 2.95 + (n - 0.5) * 0.45) { r = 206; gg = 216; b = 220; }
-        else if (elev > 0.62) { r = 148; gg = 150; b = 156; }
-        else if (elev > 0.45) { r = 112; gg = 120; b = 76; }
-        else if (autumn) { r = 118 + moist * 30; gg = 98; b = 52; }
-        else if (moist > 0.55) { r = 50; gg = 90; b = 48; }
-        else { r = 74; gg = 112; b = 58; }
-        const shade = 0.88 + elev * 0.3;
-        r *= shade; gg *= shade; b *= shade;
-      }
-      const i = (py * S + px) * 4;
-      img.data[i] = r; img.data[i + 1] = gg; img.data[i + 2] = b; img.data[i + 3] = 255;
+  const key = [season, seed, focusGeoKey(), extended ? 'ext' : 'core'].join(':');
+  if (regionTerrainCache.has(key)) return regionTerrainCache.get(key);
+  const span = extended ? EXT.size : 2;
+  const origin = extended ? EXT.x0 : 0;
+  const GS = extended ? 256 : 384; // grille d'échantillonnage, lissée à l'affichage
+  const small = document.createElement('canvas'); small.width = GS; small.height = GS;
+  const sg = small.getContext('2d');
+  const img = sg.createImageData(GS, GS);
+  const palette = TERRAIN_COLORS[season];
+  for (let py = 0; py < GS; py++) {
+    const y = origin + (py + 0.5) / GS * span;
+    for (let px = 0; px < GS; px++) {
+      const x = origin + (px + 0.5) / GS * span;
+      const t = sampleRegionType(x, y);
+      const base = palette[t.type] || palette.plaine;
+      const shade = 0.86 + Math.max(-0.25, Math.min(0.5, (t.elevation || 0) - 0.36)) * 0.55
+        + (hash(px * 3, py * 3) - 0.5) * 0.07;
+      const o = (py * GS + px) * 4;
+      img.data[o] = Math.min(255, base[0] * shade);
+      img.data[o + 1] = Math.min(255, base[1] * shade);
+      img.data[o + 2] = Math.min(255, base[2] * shade);
+      img.data[o + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
-  continentCache.set(key, cv);
-  if (continentCache.size > 8) continentCache.delete(continentCache.keys().next().value);
+  sg.putImageData(img, 0, 0);
+  const S = extended ? 768 : 1024;
+  const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+  const g = cv.getContext('2d');
+  g.imageSmoothingEnabled = true;
+  g.drawImage(small, 0, 0, S, S);
+  // Grain fin : herbes, écume, cailloux, comme le cœur historique.
+  for (let i = 0; i < 3600; i++) {
+    const x = origin + hash(i, 3) * span, y = origin + hash(i, 11) * span;
+    const t = sampleRegionType(x, y).type;
+    const px = (x - origin) / span * S, py = (y - origin) / span * S;
+    if (t === 'plaine' || t === 'foret') {
+      g.strokeStyle = season === 'Hiver' ? 'rgba(255,255,255,.4)' : 'rgba(28,58,26,.38)';
+      g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(px, py); g.lineTo(px + 2, py - 5); g.stroke();
+    } else if (t === 'plage' || t === 'eau') {
+      g.fillStyle = 'rgba(235,248,255,.45)';
+      g.fillRect(px, py, 3.2, 1.7);
+    } else {
+      g.fillStyle = 'rgba(0,0,0,.15)';
+      g.fillRect(px, py, 3.6, 2.4);
+    }
+  }
+  regionTerrainCache.set(key, cv);
+  if (regionTerrainCache.size > 10) regionTerrainCache.delete(regionTerrainCache.keys().next().value);
   return cv;
+}
+// Cœur historique de la capitale, bords fondus en alpha : le terrain
+// planétaire en dessous prend le relais sans couture visible.
+const featherCache = new Map();
+function featheredCapitalCanvas(season) {
+  const seed = sim.worldSeed ?? sim.seed ?? 0;
+  const key = season + ':' + seed;
+  if (featherCache.has(key)) return featherCache.get(key);
+  const src = terrainCanvas(season);
+  const S = src.width;
+  const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+  const g = cv.getContext('2d');
+  g.drawImage(src, 0, 0);
+  const fade = Math.round(S * 0.09);
+  g.globalCompositeOperation = 'destination-out';
+  const grad = (x0, y0, x1, y1, rx, ry, rw, rh) => {
+    const gr = g.createLinearGradient(x0, y0, x1, y1);
+    gr.addColorStop(0, 'rgba(0,0,0,1)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(rx, ry, rw, rh);
+  };
+  grad(0, 0, fade, 0, 0, 0, fade, S);
+  grad(S, 0, S - fade, 0, S - fade, 0, fade, S);
+  grad(0, 0, 0, fade, 0, 0, S, fade);
+  grad(0, S, 0, S - fade, 0, S - fade, S, fade);
+  featherCache.set(key, cv);
+  if (featherCache.size > 8) featherCache.delete(featherCache.keys().next().value);
+  return cv;
+}
+// Décor d'une région visitée : arbres/rochers déterministes selon le
+// terrain planétaire local, en cache borné par lieu.
+const regionDecorCache = new Map();
+function regionDecor() {
+  const key = focusGeoKey() + ':' + (sim.worldSeed ?? sim.seed ?? 0);
+  if (regionDecorCache.has(key)) return regionDecorCache.get(key);
+  const out = [];
+  const kinds = [
+    ['arbre', 520, t => t === 'foret' || t === 'plaine'],
+    ['pin', 240, t => t === 'foret' || t === 'colline' || t === 'toundra'],
+    ['rocher', 220, t => ['colline', 'roche', 'montagne', 'desert', 'plaine'].includes(t)],
+    ['buisson', 260, t => ['plaine', 'foret', 'colline', 'desert'].includes(t)],
+  ];
+  for (const [kind, count, accept] of kinds) {
+    let placed = 0, guard = 0;
+    while (placed < count && guard++ < count * 40) {
+      const x = -0.6 + hash(guard, kind.length * 7 + placed) * 3.2;
+      const y = -0.6 + hash(guard, kind.length * 13 + placed) * 3.2;
+      if (!accept(sampleRegionType(x, y).type)) continue;
+      if (Math.hypot(x - 1, y - 1) < 0.14) continue; // place du lieu visité
+      out.push({ kind, x, y, s: 0.62 + hash(guard, 5) * 0.9, variant: Math.floor(hash(guard, 17) * 3), cleared: false });
+      placed++;
+    }
+  }
+  out.sort((a, b) => a.y - b.y);
+  regionDecorCache.set(key, out);
+  if (regionDecorCache.size > 6) regionDecorCache.delete(regionDecorCache.keys().next().value);
+  return out;
 }
 
 // ---------- décor village (forêts, rochers, buissons) ----------
@@ -793,7 +944,7 @@ function drawSettlementMarker(x, y, pop, color, label, sub, below = false, dy = 
 }
 function drawFrontierAndRoutes(level) {
   const own = [{ x: WORLD_CENTER.x, y: WORLD_CENTER.y },
-    ...(sim.settlements || []).map(s => ({ x: s.x, y: s.y }))];
+    ...(sim.settlements || []).filter(s => s.x >= -2 && s.x <= 4 && s.y >= -2 && s.y <= 4).map(s => ({ x: s.x, y: s.y }))];
   // routes inter-villes : capitale → implantations (plein), voisins (pointillé)
   ctx.lineCap = 'round';
   const route = (x1, y1, dashed, color, width) => {
@@ -806,9 +957,9 @@ function drawFrontierAndRoutes(level) {
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(mx, my, b.x, b.y); ctx.stroke();
     ctx.setLineDash([]);
   };
-  for (const s of sim.settlements || []) route(s.x, s.y, false, 'rgba(230,220,196,.55)', 2.4);
+  for (const s of sim.settlements || []) if (s.x >= -2 && s.x <= 4 && s.y >= -2 && s.y <= 4) route(s.x, s.y, false, 'rgba(230,220,196,.55)', 2.4);
   for (const n of sim.neighbors || []) {
-    if (n.x === undefined || n.annexed) continue;
+    if (n.x === undefined || n.annexed || n.x < -2 || n.x > 4 || n.y < -2 || n.y > 4) continue;
     route(n.x, n.y, true, n.allied ? 'rgba(127,200,232,.6)' : 'rgba(230,220,196,.34)', 1.8);
   }
   // caravanes animées le long des routes (commerce vivant)
@@ -825,9 +976,9 @@ function drawFrontierAndRoutes(level) {
       ctx.beginPath(); ctx.arc(px, py, 3.2, 0, 7); ctx.fill();
       ctx.strokeStyle = 'rgba(9,13,8,.7)'; ctx.lineWidth = 1; ctx.stroke();
     };
-    for (const s of sim.settlements || []) dot(s.x, s.y, hash(s.name.length, 3), '#e9b949');
+    for (const s of sim.settlements || []) if (s.x >= -2 && s.x <= 4) dot(s.x, s.y, hash(s.name.length, 3), '#e9b949');
     for (const n of sim.neighbors || []) {
-      if (n.x === undefined || n.annexed || !(n.tradeDeal || n.allied)) continue;
+      if (n.x === undefined || n.annexed || n.x < -2 || n.x > 4 || !(n.tradeDeal || n.allied)) continue;
       dot(n.x, n.y, hash(n.name.length, 9), '#7fc8e8');
     }
   }
@@ -894,10 +1045,22 @@ function sphereCanvas(season, dragging, t = 0) {
   return cv;
 }
 function globeMarkers() {
+  const expeditions = (sim.expeditions || []).map(e => {
+    const f = Math.max(0, Math.min(1, (sim.day - e.departDay) / Math.max(1, e.days)));
+    const pts = greatCirclePoints(CAPITAL_CENTER, e, 40);
+    const at = pts[Math.round(f * (pts.length - 1))];
+    return { name: e.name, pop: e.pop, kind: 'expedition', color: '#f2efe3',
+      lat: at.lat, lon: at.lon, continentName: e.continentName,
+      arriveIn: Math.max(0, Math.ceil(e.arriveDay - sim.day)) };
+  });
   return [
-    { x: WORLD_CENTER.x, y: WORLD_CENTER.y, name: colonyName, pop: sim.pop, kind: 'capitale', color: '#bfea3c' },
-    ...(sim.settlements || []).map(st => ({ ...st, kind: 'implantation', color: '#e9b949' })),
-    ...(sim.neighbors || []).filter(n => n.x !== undefined).map(n => ({ ...n, kind: 'voisin', color: relationColor(n) })),
+    { name: colonyName, pop: sim.pop, kind: 'capital', color: '#bfea3c',
+      lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0 },
+    ...(sim.settlements || []).filter(st => st.lat !== undefined)
+      .map(st => ({ ...st, kind: 'implantation', color: '#e9b949' })),
+    ...(sim.neighbors || []).filter(n => n.lat !== undefined)
+      .map(n => ({ ...n, kind: 'voisin', color: relationColor(n) })),
+    ...expeditions,
   ];
 }
 function globeGeometry() {
@@ -938,7 +1101,7 @@ function drawGlobe(t) {
   ctx.strokeStyle = 'rgba(127,200,232,.5)'; ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
   const proj = m => {
-    const ll = worldToLatLon(m.x, m.y);
+    const ll = { lat: m.lat, lon: m.lon };
     const q = projectLatLon(ll.lat, ll.lon, globe.rot, globe.tilt);
     return { ...q, sx: cx + q.x * R, sy: cy - q.y * R, ll };
   };
@@ -972,7 +1135,7 @@ function drawGlobe(t) {
     }
   }
   // marqueurs + étiquettes par priorité (point 29), masquées au dos
-  const priority = m => m.kind === 'capitale' ? 0 : m.kind === 'implantation' ? 1
+  const priority = m => m.kind === 'capital' ? 0 : m.kind === 'implantation' || m.kind === 'expedition' ? 1
     : m.allied || m.annexed ? 2 : m.relation < -45 ? 3 : 4;
   markers.sort((a, b) => priority(a.m) - priority(b.m) || (b.m.pop || 0) - (a.m.pop || 0));
   let labelsDrawn = 0;
@@ -996,16 +1159,28 @@ function drawGlobe(t) {
       || m.allied || m.annexed || m.relation < -45 || globe.selected === m.name);
     if (showLabel && labelsDrawn < (W < 560 ? 7 : 12)) {
       labelsDrawn++;
-      labelPill(m.kind === 'capitale' ? `👑 ${m.name}` : m.name, p.sx, m.kind === 'voisin' ? p.sy + r + 18 : p.sy - r - 8, { size: 12 });
+      labelPill(m.kind === 'capital' ? `👑 ${m.name}` : m.kind === 'expedition' ? `⛵ ${m.name}` : m.name, p.sx, m.kind === 'voisin' ? p.sy + r + 18 : p.sy - r - 8, { size: 12 });
     }
     ctx.globalAlpha = 1;
+  }
+  // Noms des continents : chaque terre visible est un vrai lieu.
+  ctx.font = 'italic 600 15px Georgia, serif';
+  ctx.textAlign = 'center';
+  for (const cont of planet().continents) {
+    const q = projectLatLon(cont.lat, cont.lon, globe.rot, globe.tilt);
+    if (q.z < 0.58) continue;
+    ctx.fillStyle = `rgba(242,239,227,${0.28 + q.z * 0.42})`;
+    ctx.fillText(cont.capital ? `Continent de ${colonyName}` : cont.name,
+      cx + q.x * R, cy - q.y * R - R * 0.22);
   }
   // légende sobre
   ctx.font = 'italic 700 13px Georgia, serif'; ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(220,238,248,.66)';
   const legendY = Math.min(H - 58, cy + R + 34);
-  ctx.fillText(level.id === 'continent' ? `Continent de ${colonyName} — glisse pour pivoter la planète`
-    : `Planète de ${colonyName} — glisse pour pivoter, pince pour zoomer`, cx, legendY);
+  ctx.fillText(isCapitalFocus()
+    ? (level.id === 'continent' ? `Continent de ${colonyName} — glisse pour pivoter la planète`
+      : `Planète de ${colonyName} — pivote, puis zoome sur n’importe quel continent`)
+    : `📍 ${focus.name || 'Ailleurs'} — zoome pour y descendre, ⌂ pour la capitale`, cx, legendY);
   drawMinimap(t);
   updateScaleBadge();
 }
@@ -1060,7 +1235,7 @@ function drawNightAndWeather(t, season, level, night, dawnDusk) {
     ctx.fillStyle = 'rgba(8,12,38,.88)';
     ctx.beginPath(); ctx.arc(mx + 7, my - 4, 13, 0, 7); ctx.fill();
     // fenêtres et lampadaires après voile : ils brillent vraiment.
-    if (level.id === 'village' || level.id === 'ville') {
+    if ((level.id === 'village' || level.id === 'ville') && isCapitalFocus()) {
       const bounds = viewBounds();
       let drawn = 0;
       for (const b of sim.buildings) {
@@ -1149,58 +1324,30 @@ function drawMap(t) {
   ctx.fillStyle = ocean;
   ctx.fillRect(0, 0, W, H);
   ctx.imageSmoothingEnabled = true;
-  if (far || bounds.x0 < -0.05 || bounds.y0 < -0.05 || bounds.x1 > WORLD_W + 0.05 || bounds.y1 > WORLD_H + 0.05) {
+  // Terrain continu, sans rectangle : fond régional étendu échantillonné
+  // dans le champ planétaire, puis cœur détaillé du lieu regardé.
+  {
     const etl = worldToScreen(EXT.x0, EXT.y0);
     const ebr = worldToScreen(EXT.x0 + EXT.size, EXT.y0 + EXT.size);
-    ctx.drawImage(continentCanvas(season), etl.x, etl.y, ebr.x - etl.x, ebr.y - etl.y);
+    ctx.drawImage(regionTerrainCanvas(season, true), etl.x, etl.y, ebr.x - etl.x, ebr.y - etl.y);
   }
-  // terrain du monde joué
   const tl = worldToScreen(0, 0), br = worldToScreen(WORLD_W, WORLD_H);
-  const beyond = bounds.x0 < -0.02 || bounds.y0 < -0.02 || bounds.x1 > WORLD_W + 0.02 || bounds.y1 > WORLD_H + 0.02;
-  if (far || beyond) {
-    if (!far) { ctx.fillStyle = 'rgba(10,18,10,.16)'; ctx.fillRect(0, 0, W, H); }
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y, Math.min(26, (br.x - tl.x) * 0.06));
-    ctx.clip();
-    ctx.drawImage(terrainCanvas(season), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
-    if (far) { ctx.fillStyle = 'rgba(28,66,34,.14)'; ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y); }
+  if (isCapitalFocus()) {
+    ctx.drawImage(featheredCapitalCanvas(season), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+    if (far) { ctx.fillStyle = 'rgba(28,66,34,.10)'; ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y); }
     if (!far) ctx.drawImage(roadsLayer(t), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(230,220,196,.28)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y, Math.min(26, (br.x - tl.x) * 0.06));
-    ctx.stroke();
   } else {
-    ctx.drawImage(terrainCanvas(season), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
-    ctx.drawImage(roadsLayer(t), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
-  }
-  if (far) {
-    // fondu des bords du continent dans l'océan de fond (4 dégradés linéaires)
-    const etl = worldToScreen(EXT.x0, EXT.y0), ebr = worldToScreen(EXT.x0 + EXT.size, EXT.y0 + EXT.size);
-    const fw = Math.min(150, (ebr.x - etl.x) * 0.22);
-    const edge = (x0, y0, x1, y1, rx, ry, rw, rh) => {
-      const gr = ctx.createLinearGradient(x0, y0, x1, y1);
-      gr.addColorStop(0, 'rgba(30,70,94,1)');
-      gr.addColorStop(1, 'rgba(30,70,94,0)');
-      ctx.fillStyle = gr;
-      ctx.fillRect(rx, ry, rw, rh);
-    };
-    edge(etl.x, 0, etl.x + fw, 0, etl.x, etl.y, fw, ebr.y - etl.y);
-    edge(ebr.x, 0, ebr.x - fw, 0, ebr.x - fw, etl.y, fw, ebr.y - etl.y);
-    edge(0, etl.y, 0, etl.y + fw, etl.x, etl.y, ebr.x - etl.x, fw);
-    edge(0, ebr.y, 0, ebr.y - fw, etl.x, ebr.y - fw, ebr.x - etl.x, fw);
+    ctx.drawImage(regionTerrainCanvas(season, false), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
   }
   if (lastSeasonSeen !== season) {
     if (lastSeasonSeen) { previousSeason = lastSeasonSeen; seasonFade = motionScale() ? 1 : 0; }
     lastSeasonSeen = season;
     // Pré-générer les saisons suivantes pendant les temps morts.
-    setTimeout(() => { try { terrainCanvas(season); continentCanvas(season); planetTexture(season); } catch {} }, 30);
+    setTimeout(() => { try { terrainCanvas(season); regionTerrainCanvas(season, true); planetTexture(season); } catch {} }, 30);
   }
   if (seasonFade > 0 && previousSeason) {
     ctx.globalAlpha = seasonFade * 0.55;
-    ctx.drawImage(terrainCanvas(previousSeason), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+    ctx.drawImage(isCapitalFocus() ? featheredCapitalCanvas(previousSeason) : regionTerrainCanvas(previousSeason, false), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
     ctx.globalAlpha = 1;
     seasonFade = Math.max(0, seasonFade - 0.018);
   }
@@ -1211,7 +1358,9 @@ function drawMap(t) {
 
   const lodFade = Math.min(1, Math.abs(u - 520) / 70, Math.abs(u - 235) / 42, Math.abs(u - 105) / 24);
   if (lodFade < 1) ctx.globalAlpha = 0.72 + lodFade * 0.28;
-  if (level.id === 'village') {
+  if (!isCapitalFocus()) {
+    drawVisitedRegion(level, season, t, inView);
+  } else if (level.id === 'village') {
     // reflets sur l'eau
     ctx.fillStyle = 'rgba(220,242,255,.5)';
     for (let i = 0; i < 42; i++) {
@@ -1231,8 +1380,8 @@ function drawMap(t) {
     }
     for (const w of WONDERS) if (inView(w.x, w.y, 0.2)) renderables.push({ y: w.y, kind: 'wonder', item: w });
     for (const b of sim.buildings) if (inView(b.x, b.y, 0.16)) renderables.push({ y: b.y, kind: 'building', item: b });
-    for (const n of sim.neighbors) if (n.x !== undefined && inView(n.x, n.y, 0.2)) renderables.push({ y: n.y, kind: 'neighbor', item: n });
-    for (const st of sim.settlements || []) if (inView(st.x, st.y, 0.2)) renderables.push({ y: st.y, kind: 'settlement', item: st });
+    for (const n of sim.neighbors) if (n.x !== undefined && n.x >= -1 && n.x <= 3 && inView(n.x, n.y, 0.2)) renderables.push({ y: n.y, kind: 'neighbor', item: n });
+    for (const st of sim.settlements || []) if (st.x >= -1 && st.x <= 3 && inView(st.x, st.y, 0.2)) renderables.push({ y: st.y, kind: 'settlement', item: st });
     renderables.sort((a, b) => a.y - b.y);
     let smokeDrawn = 0;
     for (const r of renderables) {
@@ -1273,8 +1422,8 @@ function drawMap(t) {
     visible.sort((a, b) => a.y - b.y);
     for (const b of visible) drawBuildingLOD(b, season);
     for (const w of WONDERS) if (inView(w.x, w.y, 0.2)) drawWonder(w, season, t, false);
-    for (const n of sim.neighbors) if (n.x !== undefined && inView(n.x, n.y, 0.2)) drawNeighborCluster(n, season, false);
-    for (const s of sim.settlements || []) if (inView(s.x, s.y, 0.2)) drawSettlementCluster(s, season);
+    for (const n of sim.neighbors) if (n.x !== undefined && n.x >= -1 && n.x <= 3 && inView(n.x, n.y, 0.2)) drawNeighborCluster(n, season, false);
+    for (const s of sim.settlements || []) if (s.x >= -1 && s.x <= 3 && inView(s.x, s.y, 0.2)) drawSettlementCluster(s, season);
     // habitants en points sobres (flux de la ville)
     let drawn = 0;
     const maxDots = W < 560 ? 90 : 170;
@@ -1319,10 +1468,11 @@ function drawMap(t) {
     drawSettlementMarker(WORLD_CENTER.x, WORLD_CENTER.y, sim.pop, '#bfea3c',
       colonyName, sober ? null : `${fmtC(sim.pop)} hab.`, false, sober ? -16 : 0);
     for (const s of sim.settlements || []) {
+      if (s.x < -2 || s.x > 4 || s.y < -2 || s.y > 4) continue;
       drawSettlementMarker(s.x, s.y, s.pop, '#e9b949', s.name, sober ? null : `${fmtC(s.pop)} hab.`);
     }
     for (const n of sim.neighbors || []) {
-      if (n.x === undefined) continue;
+      if (n.x === undefined || n.x < -2 || n.x > 4 || n.y < -2 || n.y > 4) continue;
       const tag = n.annexed ? 'annexée' : n.allied ? 'alliée' : `${fmtC(n.pop)} hab.`;
       const showName = level.id !== 'planete' || n.allied || n.annexed || n.relation < -45;
       drawSettlementMarker(n.x, n.y, n.pop, relationColor(n), showName ? n.name : null, sober ? null : tag, level.id !== 'planete');
@@ -1358,7 +1508,7 @@ function drawMap(t) {
   ctx.globalAlpha = 1;
   drawNightAndWeather(t, season, level, night, dawnDusk);
   drawJuice();
-  if (placing && pointerPos) drawGhost(season);
+  if (placing && pointerPos && isCapitalFocus()) drawGhost(season);
   drawMinimap(t);
   updateScaleBadge();
   const dt = performance.now() - frameStart;
@@ -1368,6 +1518,74 @@ function drawMap(t) {
     perf.fps = Math.round(1000 / Math.max(1, perf.frameMs));
     perf.frames = 0; perf.ms = 0; perf.last = t;
   }
+}
+// Rendu d'une région visitée hors capitale : décor du biome, ville ou
+// colonie au centre, lieux voisins convertis en coordonnées locales.
+function drawVisitedRegion(level, season, t, inView) {
+  const u = unit();
+  const far = level.id === 'pays' || level.id === 'continent' || level.id === 'planete';
+  if (!far) {
+    for (const d of regionDecor()) {
+      if (u < 760 && (d.kind === 'buisson' || d.kind === 'rocher')) continue;
+      if (inView(d.x, d.y)) drawDecor(d, season);
+    }
+  }
+  // Lieux du monde projetés dans la région regardée.
+  const locals = [];
+  for (const pl of allPlaces()) {
+    const lp = latLonToLocal(focus, pl.lat, pl.lon);
+    if (lp.x < -2.4 || lp.x > 4.4 || lp.y < -2.4 || lp.y > 4.4) continue;
+    locals.push({ ...pl, lx: lp.x, ly: lp.y });
+  }
+  if (far) {
+    // Routes entre lieux visibles de la région.
+    ctx.strokeStyle = 'rgba(242,239,227,.30)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 5]);
+    for (const pl of locals) {
+      if (Math.hypot(pl.lx - 1, pl.ly - 1) < 0.05 || !inView(pl.lx, pl.ly, 0.25)) continue;
+      const a = worldToScreen(1, 1), b = worldToScreen(pl.lx, pl.ly);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 - 18, b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    for (const pl of locals) {
+      if (!inView(pl.lx, pl.ly, 0.12)) continue;
+      drawSettlementMarker(pl.lx, pl.ly, pl.pop || 100, pl.color,
+        pl.name, pl.kind === 'voisin' ? relationTag(pl) : null, true);
+    }
+    const cont = planet().continents[focus.continentId];
+    const label = focus.name || (cont?.name) || 'Terres lointaines';
+    const p = worldToScreen(1, 0.18);
+    ctx.font = 'italic 600 17px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(242,239,227,.62)';
+    ctx.fillText(cont && !cont.capital ? cont.name : label, p.x, Math.max(70, p.y));
+  } else {
+    // Au sol : le lieu visité devient un vrai village/ville dessiné.
+    if (focus.kind === 'voisin') {
+      drawNeighborCluster({ ...focus, x: 1, y: 1, pop: focus.pop || 300 }, season, level.id === 'village');
+    } else if (focus.kind === 'implantation') {
+      drawSettlementCluster({ ...focus, x: 1, y: 1, pop: focus.pop || 36 }, season);
+    } else {
+      const p = worldToScreen(1, 1);
+      const terr = terrainAtLatLon(planet(), focus.lat, focus.lon);
+      labelPill(terr.type === 'eau' ? '🌊 Plein océan' : `📍 ${focus.name || 'Terres inconnues'} — lieu libre`,
+        p.x, p.y - 30, { size: 12.5, color: '#e9b949' });
+      if (terr.type !== 'eau' && terr.type !== 'glace') {
+        labelPill('Monde → Coloniser ce lieu', p.x, p.y + 4, { size: 11.5 });
+      }
+    }
+    for (const pl of locals) {
+      if (Math.hypot(pl.lx - 1, pl.ly - 1) < 0.08 || !inView(pl.lx, pl.ly, 0.2)) continue;
+      if (pl.kind === 'voisin') drawNeighborCluster({ ...pl, x: pl.lx, y: pl.ly }, season, false);
+      else if (pl.kind === 'implantation') drawSettlementCluster({ ...pl, x: pl.lx, y: pl.ly }, season);
+    }
+  }
+}
+function relationTag(n) {
+  return n.annexed ? 'annexée' : n.allied ? 'alliée 🤝' : n.tradeDeal ? 'commerce ⚖️' : null;
 }
 function drawWonder(w, season, t, detailed) {
   const u = unit();
@@ -1465,10 +1683,20 @@ function drawMinimap(t) {
   minimapAt = t;
   const g = cv.getContext('2d');
   const S = cv.width;
-  g.drawImage(terrainCanvas(sim.season()), 0, 0, S, S);
+  g.drawImage(isCapitalFocus() ? terrainCanvas(sim.season()) : regionTerrainCanvas(sim.season(), false), 0, 0, S, S);
   const px = x => x / WORLD_W * S, py = y => y / WORLD_H * S;
   g.fillStyle = 'rgba(242,239,227,.9)';
   const stride = Math.max(1, Math.floor(sim.buildings.length / 700));
+  if (!isCapitalFocus()) {
+    g.fillStyle = '#e9b949';
+    g.beginPath(); g.arc(S / 2, S / 2, 4.5, 0, 7); g.fill();
+    const b = viewBounds(0);
+    g.strokeStyle = '#bfea3c'; g.lineWidth = 2;
+    const x0 = px(Math.max(0, b.x0)), y0 = py(Math.max(0, b.y0));
+    const x1 = px(Math.min(WORLD_W, b.x1)), y1 = py(Math.min(WORLD_H, b.y1));
+    if (x1 - x0 < S - 2 || y1 - y0 < S - 2) g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    return;
+  }
   for (let i = 0; i < sim.buildings.length; i += stride) {
     const b = sim.buildings[i];
     g.fillRect(px(b.x) - 1, py(b.y) - 1, 2.4, 2.4);
@@ -1478,7 +1706,7 @@ function drawMinimap(t) {
   for (const s of sim.settlements || []) { g.beginPath(); g.arc(px(s.x), py(s.y), 4, 0, 7); g.fill(); }
   g.fillStyle = '#7fc8e8';
   for (const n of sim.neighbors) {
-    if (n.x === undefined) continue;
+    if (n.x === undefined || n.x < 0 || n.x > 2 || n.y < 0 || n.y > 2) continue;
     g.beginPath(); g.arc(px(n.x), py(n.y), 3.4, 0, 7); g.fill();
   }
   const b = viewBounds(0);
@@ -1541,6 +1769,15 @@ function showInspector(html) {
     renderPanel();
     openSheet('half');
   };
+  box.querySelectorAll('[data-visit-name]').forEach(b => b.onclick = () => {
+    const place = allPlaces().find(pl => pl.name === b.dataset.visitName);
+    if (place) { goToPlace(place, 'ville'); box.hidden = true; sfx.click(); toast(`📍 ${place.name} — zoome jusqu’au sol, ⌂ pour la capitale`); }
+  });
+  box.querySelectorAll('[data-colonize]').forEach(b => b.onclick = () => {
+    const [lat, lon] = b.dataset.colonize.split(',').map(Number);
+    box.hidden = true;
+    colonizeAt(lat, lon);
+  });
   const center = box.querySelector('[data-center]');
   if (center) center.onclick = () => {
     const [x, y] = center.dataset.center.split(',').map(Number);
@@ -1594,30 +1831,45 @@ canvas.addEventListener('click', e => {
     const { cx, cy, R } = globeGeometry();
     let best = null, bestD = 52; // cible tactile généreuse
     for (const m of globeMarkers()) {
-      const ll = worldToLatLon(m.x, m.y);
-      const q = projectLatLon(ll.lat, ll.lon, globe.rot, globe.tilt);
+      const q = projectLatLon(m.lat, m.lon, globe.rot, globe.tilt);
       if (q.z <= 0.04) continue;
       const d = Math.hypot(cx + q.x * R - px, cy - q.y * R - py);
       if (d < bestD) { bestD = d; best = m; }
     }
     if (best) {
       globe.selected = best.name;
+      const km = Math.round(distanceKm(CAPITAL_CENTER, best));
       showInspector(`
-        <h4>${best.kind === 'capitale' ? '👑' : best.kind === 'implantation' ? '🏡' : '🌐'} ${esc(best.name)}</h4>
-        <p>${fmtC(best.pop)} habitants${best.kind === 'voisin' ? ` · relations ${Math.round(best.relation)}${best.allied ? ' · alliée 🤝' : ''}${best.annexed ? ' · annexée' : ''}${best.tradeDeal ? ' · accord commercial' : ''}` : ''}</p>
-        <button data-goto="monde">Ouvrir le Monde (diplomatie, implantations)</button>`);
+        <h4>${best.kind === 'capital' ? '👑' : best.kind === 'implantation' ? '🏡' : best.kind === 'expedition' ? '⛵' : '🌐'} ${esc(best.name)}</h4>
+        <p>${fmtC(best.pop)} habitants${best.continentName ? ` · ${esc(best.continentName)}` : ''}${km > 60 ? ` · ${fmtC(km)} km de la capitale` : ''}${best.kind === 'voisin' ? ` · relations ${Math.round(best.relation)}${best.allied ? ' · alliée 🤝' : ''}${best.annexed ? ' · annexée' : ''}${best.tradeDeal ? ' · accord commercial' : ''}` : ''}${best.kind === 'expedition' ? ` · arrivée dans ${best.arriveIn} jours` : ''}</p>
+        ${best.kind !== 'expedition' ? `<button data-visit-name="${esc(best.name)}">📍 Descendre là-bas (zoom jusqu’au sol)</button>` : ''}
+        <button data-goto="monde">Ouvrir le Monde (diplomatie, colonies)</button>`);
       sfx.click();
-    } else { globe.selected = null; $('#inspector').hidden = true; }
+    } else {
+      globe.selected = null;
+      const ll = inverseProject((px - cx) / R, (cy - py) / R, globe.rot, globe.tilt);
+      if (ll) {
+        const terr = terrainAtLatLon(planet(), ll.lat, ll.lon);
+        const cont = planet().continents[terr.continentId];
+        const contName = cont ? (cont.capital ? `Continent de ${colonyName}` : cont.name) : 'Océan';
+        const km = Math.round(distanceKm(CAPITAL_CENTER, ll));
+        showInspector(`
+          <h4>📍 ${esc(contName)}</h4>
+          <p>Terrain : ${terr.type} · biome ${terr.biome} · ${fmtC(km)} km de la capitale.</p>
+          <p class="muted">Zoome ici pour descendre jusqu’au sol de ce continent.</p>
+          ${terr.type !== 'eau' && terr.type !== 'glace' ? `<button data-colonize="${ll.lat},${ll.lon}">⛵ Fonder une colonie ici</button>` : ''}`);
+        sfx.click();
+      } else $('#inspector').hidden = true;
+    }
     return;
   }
   const { x, y } = screenToWorld(e.clientX - r.left, e.clientY - r.top);
   const level = scaleLevel();
   if (level.id === 'pays' || level.id === 'continent' || level.id === 'planete') {
-    const spots = [
-      { x: WORLD_CENTER.x, y: WORLD_CENTER.y, name: colonyName, pop: sim.pop, kind: 'capitale' },
-      ...(sim.settlements || []).map(s => ({ ...s, kind: 'implantation' })),
-      ...(sim.neighbors || []).filter(n => n.x !== undefined).map(n => ({ ...n, kind: 'voisin' })),
-    ];
+    const spots = allPlaces().map(pl => {
+      const lp = latLonToLocal(focus, pl.lat, pl.lon);
+      return { ...pl, x: lp.x, y: lp.y };
+    }).filter(pl => pl.x > -2.4 && pl.x < 4.4 && pl.y > -2.4 && pl.y < 4.4);
     let best = null, bestD = 44 / unit();
     for (const s of spots) {
       const d = Math.hypot(s.x - x, s.y - y);
@@ -1625,10 +1877,20 @@ canvas.addEventListener('click', e => {
     }
     if (best) {
       showInspector(`
-        <h4>${best.kind === 'capitale' ? '👑' : best.kind === 'implantation' ? '🏡' : '🌐'} ${esc(best.name)}</h4>
+        <h4>${best.kind === 'capital' ? '👑' : best.kind === 'implantation' ? '🏡' : '🌐'} ${esc(best.name)}</h4>
         <p>${fmtC(best.pop)} habitants${best.kind === 'voisin' ? ` · relations ${Math.round(best.relation)}${best.allied ? ' · alliée 🤝' : ''}${best.annexed ? ' · annexée' : ''}` : ''}</p>
-        <button data-goto="monde">Ouvrir le Monde (diplomatie, implantations)</button>`);
+        <button data-visit-name="${esc(best.name)}">📍 Descendre là-bas</button>
+        <button data-goto="monde">Ouvrir le Monde (diplomatie, colonies)</button>`);
     } else $('#inspector').hidden = true;
+    return;
+  }
+  if (!isCapitalFocus()) {
+    showInspector(`
+      <h4>📍 ${esc(focus.name || 'Terres inconnues')}</h4>
+      <p>${focus.pop ? fmtC(focus.pop) + ' habitants · ' : ''}${fmtC(Math.round(distanceKm(CAPITAL_CENTER, focus)))} km de la capitale.</p>
+      <p class="muted">${focus.kind === 'voisin' ? 'Civilisation voisine : diplomatie dans Monde.' : focus.kind === 'implantation' ? 'Implantation de ton pays.' : 'Terre libre : une colonie peut y naître.'}</p>
+      ${focus.kind === 'region' ? `<button data-colonize="${focus.lat},${focus.lon}">⛵ Fonder une colonie ici</button>` : ''}
+      <button data-goto="monde">Ouvrir le Monde</button>`);
     return;
   }
   let bestA = null, bestD = 30 / unit();
@@ -1728,8 +1990,8 @@ canvas.addEventListener('pointermove', e => {
     const cx = (p1.x + p2.x) / 2, cy = (p1.y + p2.y) / 2;
     if (isGlobeLevel()) {
       const nz = pinchStart.globeZoom * Math.pow(d / pinchStart.d, 1.35);
-      if (nz > 1.42 && d > pinchStart.d) { exitGlobeContinuous(); }
-      else { globe.zoom = Math.max(0.5, Math.min(1.42, nz)); syncCamToGlobe(); }
+      if (nz > 1.18 && d > pinchStart.d) { exitGlobeContinuous(globeFocal(cx - r.left, cy - r.top)); }
+      else { globe.zoom = Math.max(0.5, Math.min(1.18, nz)); syncCamToGlobe(); }
       // Pivoter en pinçant : le déplacement du centre tourne la sphère.
       const { R } = globeGeometry();
       globe.rot += (cx - pinchStart.cx) / Math.max(80, R) * 1.15;
@@ -1745,7 +2007,7 @@ canvas.addEventListener('pointermove', e => {
       cam.x += anchor.x - now.x - (cx - pinchStart.cx) / unit();
       cam.y += anchor.y - now.y - (cy - pinchStart.cy) / unit();
       clampCam();
-      if (unit() < 100) enterGlobeContinuous();
+      if (unit() < 105) enterGlobeContinuous();
     }
     pinchStart = { ...pinchStart, d, cx, cy, zoom: cam.zoom, globeZoom: globe.zoom };
     dragged = true;
@@ -1802,8 +2064,8 @@ const endPointer = e => {
         lastTap = { t: 0, x: 0, y: 0 };
         const r = canvasRect || refreshCanvasRect();
         if (isGlobeLevel()) {
-          if (globe.zoom * 1.45 > 1.42) exitGlobeContinuous();
-          else { globe.zoom = Math.min(1.42, globe.zoom * 1.45); syncCamToGlobe(); }
+          if (globe.zoom * 1.45 > 1.18) exitGlobeContinuous(globeFocal(e.clientX - r.left, e.clientY - r.top));
+          else { globe.zoom = Math.min(1.18, globe.zoom * 1.45); syncCamToGlobe(); }
         }
         else {
           const anchor = screenToWorld(e.clientX - r.left, e.clientY - r.top);
@@ -1833,12 +2095,13 @@ canvas.addEventListener('wheel', e => {
   const factor = Math.exp(-dy * (e.ctrlKey ? 0.0085 : 0.0016));
   if (isGlobeLevel()) {
     const nz = globe.zoom * factor;
-    if (nz > 1.42 && dy < 0) {
-      exitGlobeContinuous();
-      const r = canvasRect || refreshCanvasRect();
+    if (nz > 1.18 && dy < 0) {
+      const r0 = canvasRect || refreshCanvasRect();
+      exitGlobeContinuous(globeFocal(e.clientX - r0.left, e.clientY - r0.top));
+      const r = r0;
       wheelZoom = { zoom: Math.min(ZOOM_MAX, cam.zoom * factor),
         px: e.clientX - r.left, py: e.clientY - r.top };
-    } else { globe.zoom = Math.max(0.5, Math.min(1.42, nz)); syncCamToGlobe(); }
+    } else { globe.zoom = Math.max(0.5, Math.min(1.18, nz)); syncCamToGlobe(); }
     return;
   }
   // Zoom lissé vers une cible, ancré au curseur à chaque frame (boucle).
@@ -1849,7 +2112,7 @@ canvas.addEventListener('wheel', e => {
   camTween = null; camVel = { x: 0, y: 0 };
 }, { passive: false });
 canvas.addEventListener('dblclick', () => {
-  if (isGlobeLevel()) { globe.rot = 0.6; globe.tilt = 0.38; globe.zoom = scaleLevel().id === 'continent' ? 1.22 : 1; globe.vRot = globe.vTilt = 0; }
+  if (isGlobeLevel()) { globe.rot = -focus.lon; globe.tilt = Math.max(-1.15, Math.min(1.15, focus.lat)); globe.zoom = scaleLevel().id === 'continent' ? 1.22 : 1; globe.vRot = globe.vTilt = 0; }
   else homeCam();
 });
 function updatePlacingBar() {
@@ -1897,13 +2160,13 @@ function tweenZoom(factor) {
 }
 $('#zoomIn').onclick = () => {
   if (isGlobeLevel()) {
-    if (globe.zoom * 1.3 > 1.42) { exitGlobeContinuous(); tweenZoom(1.35); }
-    else { globe.zoom = Math.min(1.42, globe.zoom * 1.3); syncCamToGlobe(); }
+    if (globe.zoom * 1.3 > 1.18) { exitGlobeContinuous(); tweenZoom(1.35); }
+    else { globe.zoom = Math.min(1.18, globe.zoom * 1.3); syncCamToGlobe(); }
   } else tweenZoom(1.35);
 };
 $('#zoomOut').onclick = () => {
   if (isGlobeLevel()) { globe.zoom = Math.max(0.5, globe.zoom / 1.3); syncCamToGlobe(); }
-  else { tweenZoom(1 / 1.35); setTimeout(() => { if (unit() < 100) enterGlobeContinuous(); }, 330); }
+  else { tweenZoom(1 / 1.35); setTimeout(() => { if (unit() < 105) enterGlobeContinuous(); }, 330); }
 };
 $('#zoomHome').onclick = () => homeCam();
 $('#zoomPlanet').onclick = () => setScaleView('planete');
@@ -3104,22 +3367,105 @@ function bindPolitique() {
   };
 }
 
-// ---------- MONDE : échelles, implantations, voisins, diplomatie ----------
+// ---------- MONDE : planète jouable, implantations, voisins ----------
+// Colonisation : confirmation chiffrée, ou raisons honnêtes de ce qui
+// manque (échelle, technologie, ressources, terrain) — jamais de téléport.
+function colonizeAt(lat, lon) {
+  const plan = sim.colonyPlan(lat, lon);
+  const contName = plan.continent
+    ? (plan.continent.capital ? `le continent de ${colonyName}` : plan.continent.name)
+    : 'une terre lointaine';
+  if (!plan.ok) {
+    sfx.error();
+    toast('⛵ Colonie impossible : ' + plan.reasons.join(' '));
+    tab = 'monde'; renderPanel(true); openSheet('half');
+    return false;
+  }
+  const msg = `Fonder une colonie sur ${contName} ?\n\n`
+    + `Traversée : ${fmtC(plan.km)} km, environ ${plan.days} jours de mer, 36 colons.\n`
+    + `Coût : ${costText(plan.cost)}.\n`
+    + (plan.warning ? plan.warning + '\n' : '')
+    + `La colonie deviendra un vrai lieu du pays, zoomable jusqu’au sol.`;
+  if (!confirm(msg)) return false;
+  const res = sim.launchExpedition(lat, lon);
+  if (res.ok) {
+    sfx.tier();
+    toast(`⛵ Expédition vers ${contName} : arrivée dans ${plan.days} jours`);
+    tab = 'monde'; renderHUD(); renderPanel(true); save();
+    return true;
+  }
+  sfx.error(); toast(res.reasons.join(' '));
+  return false;
+}
+// Meilleur site libre d'un continent (grille déterministe autour du centre).
+function bestColonySite(continent) {
+  let best = null;
+  for (let dlat = -0.55; dlat <= 0.55; dlat += 0.07) {
+    for (let dlon = -0.55; dlon <= 0.55; dlon += 0.07) {
+      const lat = continent.lat + dlat, lon = continent.lon + dlon;
+      const plan = sim.colonyPlan(lat, lon);
+      const siteOk = plan.terrain && !['eau', 'glace', 'montagne'].includes(plan.terrain.type)
+        && !plan.reasons.some(r => r.includes('Trop près') || r.includes('Banquise') || r.includes('mer') || r.includes('montagne'));
+      if (!siteOk) continue;
+      const score = (plan.terrain.type === 'plaine' ? 3 : plan.terrain.type === 'foret' ? 2 : 1)
+        - Math.hypot(dlat, dlon);
+      if (!best || score > best.score) best = { lat, lon, plan, score };
+    }
+  }
+  return best;
+}
+function continentsCard() {
+  const pl = planet();
+  const rows = pl.continents.map((cont, i) => {
+    const cities = sim.neighbors.filter(n => n.continentId === i && !n.annexed);
+    const mine = (sim.settlements || []).filter(st => st.continentId === i);
+    const pop = cities.reduce((a, n) => a + n.pop, 0) + mine.reduce((a, st) => a + st.pop, 0)
+      + (cont.capital ? sim.pop : 0);
+    const km = Math.round(distanceKm(CAPITAL_CENTER, cont));
+    const name = cont.capital ? `Continent de ${colonyName}` : cont.name;
+    const site = cont.capital ? null : bestColonySite(cont);
+    return `<div class="neighbor">
+      <div class="person"><span><b>${cont.capital ? '👑' : '🧭'} ${esc(name)}</b>
+        <span class="muted">· biome ${cont.biome}${km > 60 ? ` · centre à ${fmtC(km)} km` : ''}</span><br>
+        <span class="muted">${cities.length} civilisation${cities.length > 1 ? 's' : ''} connue${cities.length > 1 ? 's' : ''}${mine.length ? ` · ${mine.length} implantation${mine.length > 1 ? 's' : ''} à toi` : ''} · ~${fmtC(pop)} habitants</span></span></div>
+      <div class="btn-row">
+        <button data-visit-continent="${i}">📍 Visiter</button>
+        ${site ? `<button data-colonize-continent="${i}">⛵ Coloniser</button>` : ''}
+      </div></div>`;
+  }).join('');
+  const expeditions = (sim.expeditions || []).map(e =>
+    `<div class="person"><span>⛵ <b>${esc(e.name)}</b> <span class="muted">· en route vers ${esc(e.continentName || 'un autre continent')}</span><br>
+     <span class="muted">arrivée dans ${Math.max(0, Math.ceil(e.arriveDay - sim.day))} jours · ${fmtC(e.km)} km de traversée</span></span>
+     <span class="meta">${e.pop} colons</span></div>`).join('');
+  const focusPlan = !isCapitalFocus() && focus.kind === 'region' ? sim.colonyPlan(focus.lat, focus.lon) : null;
+  return `<h3>🌍 La planète — ${pl.continents.filter(c => c.r >= 0.3).length} continents et ${pl.continents.filter(c => c.r < 0.3).length} îlots, tous jouables</h3>
+  <div class="card">${rows}
+    ${expeditions ? `<h4>Expéditions en mer</h4>${expeditions}` : ''}
+    ${focusPlan ? `<p>📍 Tu regardes <b>${esc(focus.name || 'une terre libre')}</b> :
+      ${focusPlan.ok ? `<button data-colonize-focus>⛵ Fonder une colonie ici (${focusPlan.days} j de mer)</button>`
+        : `<span class="blocked">colonie impossible pour le moment — ${esc(focusPlan.reasons.join(' '))}</span>`}</p>` : ''}
+    <p class="muted">Pivote la sphère (échelle Planète), zoome sur n’importe quel continent pour descendre
+    jusqu’à son sol, touche un marqueur pour visiter une ville. Coloniser exige l’échelle Ville,
+    la <b>Navigation hauturière</b> (Institutions → Recherche) et de quoi tenir la traversée.</p>
+  </div>`;
+}
 function neighborsCard() {
   const relLabel = r => r >= 50 ? 'alliés de cœur' : r >= 20 ? 'amis' : r >= 0 ? 'cordiaux' : r >= -30 ? 'froids' : 'hostiles';
   const rows = sim.neighbors.map((n, i) => {
     const giftCost = Math.round(20 + sim.pop * 0.08);
-    const giftReady = sim.day - n.lastGift >= 180 && sim.res.pieces >= giftCost && !n.annexed;
-    const tradeReady = !n.tradeDeal && sim.has('monnaie') && n.relation >= 5 && !n.annexed;
-    const allianceReady = sim.proposeAlliance && !n.allied && !n.annexed && n.relation >= 45 && sim.tierIdx >= 2;
+    const giftReady = sim.day - n.lastGift >= 180 && sim.res.pieces >= giftCost && !n.annexed && !sim.overseasBlock(n);
+    const tradeReady = !n.tradeDeal && sim.has('monnaie') && n.relation >= 5 && !n.annexed && !sim.overseasBlock(n);
+    const allianceReady = sim.proposeAlliance && !n.allied && !n.annexed && n.relation >= 45 && sim.tierIdx >= 2 && !sim.overseasBlock(n);
     const warReason = sim.warBlockReason ? sim.warBlockReason(i) : 'Guerre non disponible';
     const state = n.annexed ? ' · 🏳️ annexée, fait partie du pays'
       : n.allied ? ' · 🤝 alliée' : n.tradeDeal ? ' · accord commercial actif' : '';
     return `<div class="neighbor">
-      <div class="person"><span><b>${esc(n.name)}</b> <span class="muted">· ${n.distance} j de route · ${esc(n.temperament)}</span><br>
+      <div class="person"><span><b>${esc(n.name)}</b> <span class="muted">· ${n.overseas ? `${esc(n.continentName || 'autre continent')} · ${fmtC(n.distanceKm)} km · ${n.distance} j de mer` : `${n.distance} j de route`} · ${esc(n.temperament)}</span><br>
         <span class="muted">${fmtC(n.pop)} habitants · spécialité : ${esc(n.specialty)}${state}</span><br>
         <span class="relbar"><i style="width:${(n.relation + 100) / 2}%"></i></span>
         <span class="muted">relations ${relLabel(n.relation)} (${Math.round(n.relation)})</span></span></div>
+      <div class="btn-row"><button data-visit-name="${esc(n.name)}">📍 Visiter</button></div>
+      ${n.overseas && !sim.has('navigation') && !n.annexed ? '<p class="muted">⛵ Outre-mer : la diplomatie et le commerce attendent la <b>Navigation hauturière</b>. Tu peux déjà zoomer là-bas pour visiter.</p>' : ''}
       ${n.annexed ? '' : `<div class="btn-row">
         <button data-gift="${i}" ${giftReady ? '' : 'disabled'} title="Don de ${giftCost} pièces (tous les 6 mois)">🎁 Don ${fmtC(giftCost)}</button>
         ${n.tradeDeal ? '' : `<button data-trade="${i}" ${tradeReady ? '' : 'disabled'} title="${sim.has('monnaie') ? 'Relations ≥ 5 requises' : 'Technologie Monnaie requise'}">🤝 Accord</button>`}
@@ -3142,8 +3488,8 @@ function settlementsCard() {
     <div class="person"><span>${SETTLEMENT_TYPES[s.type]?.icon || '🏡'} <b>${esc(s.name)}</b>
       <span class="muted">· ${SETTLEMENT_TYPES[s.type]?.name || s.type}${s.annexed ? ' · annexée' : ''} · niveau ${s.level || 1}</span><br>
       <span class="muted">fondée en l’an ${Math.floor((s.foundedDay || 0) / 360) + 1} · capacité ~${fmtC(sim.settlementCap(s))} · contribue à la capitale</span></span>
-      <span class="meta nowrap"><b>${fmtC(s.pop)}</b> hab.</span></div>`).join('');
-  const cards = Object.entries(SETTLEMENT_TYPES).map(([id, def]) => {
+      <span class="meta nowrap"><b>${fmtC(s.pop)}</b> hab.<br><button data-visit-name="${esc(s.name)}">📍 Visiter</button></span></div>`).join('');
+  const cards = Object.entries(SETTLEMENT_TYPES).filter(([id]) => id !== 'colonie').map(([id, def]) => {
     const lockedTier = sim.tierIdx < def.tier;
     const can = sim.canFoundSettlement(id);
     const missing = Object.entries(def.cost).filter(([r, c]) => sim.res[r] < c)
@@ -3185,6 +3531,7 @@ function viewMonde() {
       avantage ${w.progress >= 0 ? 'pour toi' : 'contre toi'} (${fmtFr(w.progress)}).
       Pertes humaines estimées : ${fmtC(w.losses || 0)}. Surveille nourriture, moral et trésor : une défaite coûte un territoire, pas la partie.</p>`).join('')}
   </div>` : ''}
+  ${continentsCard()}
   ${settlementsCard()}
   ${neighborsCard()}`;
 }
@@ -3194,6 +3541,31 @@ function bindMonde() {
     sfx.click();
     renderPanel(true);
   });
+  document.querySelectorAll('[data-visit-name]').forEach(b => b.onclick = () => {
+    const place = allPlaces().find(pl => pl.name === b.dataset.visitName);
+    if (place) {
+      goToPlace(place, 'ville');
+      if (isMobileUI()) setSheet('closed');
+      sfx.click();
+      toast(`📍 ${place.name} — zoome jusqu’au sol, ⌂ pour la capitale`);
+    }
+  });
+  document.querySelectorAll('[data-visit-continent]').forEach(b => b.onclick = () => {
+    const cont = planet().continents[+b.dataset.visitContinent];
+    if (!cont) return;
+    if (cont.capital) { homeCam(); }
+    else goToPlace({ kind: 'region', name: cont.name, lat: cont.lat, lon: cont.lon, continentId: cont.id }, 'pays');
+    if (isMobileUI()) setSheet('closed');
+    sfx.click();
+    toast(cont.capital ? '👑 Retour à la capitale' : `🧭 ${cont.name} — zoome jusqu’au sol`);
+  });
+  document.querySelectorAll('[data-colonize-continent]').forEach(b => b.onclick = () => {
+    const cont = planet().continents[+b.dataset.colonizeContinent];
+    const site = cont && bestColonySite(cont);
+    if (site) colonizeAt(site.lat, site.lon);
+    else { sfx.error(); toast('Aucun site libre trouvé sur ce continent'); }
+  });
+  document.querySelectorAll('[data-colonize-focus]').forEach(b => b.onclick = () => colonizeAt(focus.lat, focus.lon));
   document.querySelectorAll('[data-settlement]').forEach(b => b.onclick = () => {
     const st = sim.foundSettlement(b.dataset.settlement);
     if (st) {
@@ -3550,7 +3922,7 @@ function loop(t) {
     const nowW = screenToWorld(wheelZoom.px, wheelZoom.py);
     cam.x += anchor.x - nowW.x; cam.y += anchor.y - nowW.y;
     clampCam();
-    if (unit() < 100) { enterGlobeContinuous(); wheelZoom = null; }
+    if (unit() < 105) { enterGlobeContinuous(); wheelZoom = null; }
     else if (Math.abs(Math.log(wheelZoom.zoom / cam.zoom)) < 0.002) {
       cam.zoom = wheelZoom.zoom; clampCam(); wheelZoom = null;
     }
@@ -3786,10 +4158,10 @@ function begin(msg) {
   save();
   // pré-générer le continent en arrière-plan : premier dézoom sans à-coup
   setTimeout(() => { try {
-    terrainCanvas(sim.season()); continentCanvas(sim.season()); planetTexture(sim.season());
+    terrainCanvas(sim.season()); regionTerrainCanvas(sim.season(), true); planetTexture(sim.season());
     const seasons = ['Printemps', 'Été', 'Automne', 'Hiver'];
     const next = seasons[(seasons.indexOf(sim.season()) + 1) % 4];
-    setTimeout(() => { try { terrainCanvas(next); continentCanvas(next); planetTexture(next); } catch {} }, 1200);
+    setTimeout(() => { try { terrainCanvas(next); planetTexture(next); } catch {} }, 1200);
   } catch {} }, 900);
   if (isMobileUI()) setSheet('half');
 }

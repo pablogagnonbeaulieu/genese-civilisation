@@ -141,3 +141,21 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
   `tests/gameplay.test.mjs`. Relèvement anti-soft-lock : errants
   rejoignent une colonie étouffée (pop ≤ 14, après 2 ans, recharge
   2 ans) — l'oppression reste punie, jamais éternelle.
+
+## Planète jouable (chantier 2026-12-31)
+
+- **Géographie unique** : `src/world.js` (pur) génère continents,
+  élévation, terrain lat/lon et villes mondiales par graine.
+  `planet.js` (texture sphère), le sol des régions (`main.js`
+  `regionTerrainCanvas`), les voisins distants et la colonisation
+  (`sim.js` `colonyPlan`/`launchExpedition`) lisent ce même champ :
+  ne jamais réintroduire de continent décoratif séparé.
+- **Focus** : `main.js` `focus` = lieu lat/lon regardé par la carte
+  locale 0..2 ; capitale par défaut, ⌂ y ramène. Zoom sphère =
+  focal (`globeFocal`/`exitGlobeContinuous`), dézoom = sphère centrée
+  sur le lieu regardé. Seuils : entrée sphère dès unit < 105, sortie
+  dès que le zoom atteindrait Pays (globe.zoom > 1,18) — sinon le
+  focus ne se déplace pas et on « téléporte » à la capitale.
+- Cœur historique de la capitale fondu en alpha sur fond régional
+  planétaire : aucun rectangle de carte locale ne doit réapparaître.
+  Tests : `tests/planet-playable.test.mjs`.

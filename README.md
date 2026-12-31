@@ -117,11 +117,16 @@ dans le test de migration.
 
 Aux échelles **continent et planète**, la carte devient une **petite sphère 3D**
 qu'on pivote au doigt ou à la souris (inertie douce) et qu'on zoome au pincement,
-à la molette ou aux boutons : continent joué et autres continents procéduraux par
-graine/saison, banquise aux pôles, terminateur jour/nuit, halo atmosphérique,
-marqueurs d'implantations et de voisins masqués au dos, routes commerciales en
-arcs de grand cercle avec caravanes animées. Rendu canvas 2D par projection
-orthographique (`src/planet.js`, pur et testé), zéro dépendance.
+à la molette ou aux boutons. **La planète entière est jouable** : chaque continent
+visible est un vrai lieu du monde simulé (`src/world.js`, coordonnées
+latitude/longitude uniques entre sphère et sol), habité dès la fondation par des
+civilisations voisines nommées. Zoomer sur n'importe quel continent descend vers
+**ce** continent jusqu'au sol — jamais téléporté à la capitale — et le terrain se
+continue sans rectangle au-delà du village. Dès l'échelle Ville et la technologie
+**Navigation hauturière**, on fonde des **colonies outre-mer** : expédition en
+temps de traversée réel, puis un vrai foyer zoomable qui grandit et contribue au
+pays. Rendu canvas 2D par projection orthographique (`src/planet.js`, pur et
+testé), zéro dépendance.
 
 Sur **iPhone**, les menus vivent en **navigation basse fixe** (7 domaines au
 pouce, safe-area) avec panneau en **feuille glissante** à trois hauteurs
@@ -236,6 +241,8 @@ AGENTS.md       notes pour les agents qui travaillent sur le dépôt
 style.css       interface, implémentation des tokens de DESIGN.md
 src/sim.js      moteur de simulation pur, déterministe et seedable (testable sous Node)
 src/events.js   moteur d'événements procédural contextuel (mémoire du monde, dilemmes)
+src/world.js    géographie planétaire : continents, terrain lat/lon, villes mondiales
+src/planet.js   sphère 3D : projection, texture procédurale (lit world.js)
 src/sprites.js  assets procéduraux : bâtiments, merveilles, décor, habitants
 src/main.js     rendu canvas + interface (aucun framework)
 tests/          tests d'équilibre, de carte, d'événements et playtests automatisés
@@ -261,6 +268,7 @@ node tests/planet.test.mjs  # projection sphère, texture, terminateur, perf
 node tests/gameplay.test.mjs # faveur/miracles, édits, anti-soft-lock, migration
 node tests/ameliorations30.test.mjs # chantier 30 points : cohortes, pays, file, rôles, saisons
 node tests/pwa.test.mjs     # manifeste, icônes, service worker, transfert de sauvegarde
+node tests/planet-playable.test.mjs # planète jouable : focal, colonisation, migration
 ```
 
 Attention aux durées : un run viable de 40 ans coûte ~15-35 s, 80 ans ~45 s et
