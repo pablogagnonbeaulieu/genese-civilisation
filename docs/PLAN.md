@@ -536,9 +536,12 @@ sauvegarde Safari → app : export dans Vue, import dès l'écran
 d'accueil de l'app, aller-retour testé en navigateur.
 
 Particularité d'outillage : le connecteur GitHub de Muse ne pousse
-que des fichiers texte. Les PNG sont donc générés dans le dépôt par
-`tools/generate-icons.py` + workflow « Icônes PWA » (commit bot),
-déclenché quand le générateur change. Pas d'écrans de démarrage iOS
+que des fichiers texte, et l'écriture d'un workflow Actions est
+refusée (403, permission Workflows absente). Les PNG générés par
+`tools/generate-icons.py` sont donc intégrés en data URI base64 dans
+le manifeste et le lien apple-touch-icon (acceptés par Chromium et
+Safari récent) ; le SVG reste en fichier. Si un jour les PNG peuvent
+être poussés en fichiers, les remplacer et alléger le manifeste. Pas d'écrans de démarrage iOS
 par taille d'appareil : `background_color` + icône suffisent, éviter
 l'usine à gaz.
 

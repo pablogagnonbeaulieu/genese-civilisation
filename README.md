@@ -35,8 +35,9 @@ fonctionnement hors ligne après la première visite.
 La sauvegarde de Safari et celle de l'app installée sont séparées :
 dans Safari, **Vue → Exporter la sauvegarde**, puis dans l'app,
 **Importer ma sauvegarde** à l'écran d'accueil. Les icônes PNG sont
-générées par `tools/generate-icons.py` (workflow GitHub Actions
-« Icônes PWA »), le service worker `sw.js` sert le jeu hors ligne en
+générées par `tools/generate-icons.py` et intégrées en data URI dans
+le manifeste (le connecteur GitHub ne pousse que du texte et refuse
+les workflows), le service worker `sw.js` sert le jeu hors ligne en
 réseau-d'abord pour ne jamais coincer une vieille version.
 
 ## L'arc de progression
