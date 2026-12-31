@@ -465,3 +465,51 @@ villes, densification verticale), mais **non prouvés par un bot
 jusqu'au bout** dans ce chantier : le bot équilibré prouve
 Cité an 53, pas encore Nation/Planète. C'est le prochain
 chantier d'équilibre fin d'arc, à mesurer sur 150-250 ans.
+
+## Journal — navigation fluide et zoom continu (2026-12-31)
+
+Retours de Pablo après test iPhone de la version 30 points :
+« Je trouve encore imparfait la navigation, parfois on dézoome et
+c'est la page complète qui dezoome, ou l'inverse. On dirait
+également que ce n'est pas hyper fluide. » Puis : « Aussi c'est
+impossible de dézoomer du village jusqu'à la vue de la planète ni
+l'inverse, donc si possible corriger celle ».
+
+Causes trouvées : seul le canvas avait `touch-action:none` (un
+pincement commencé sur un bouton/badge/feuille zoomait la page sur
+iOS Safari, `gesturestart` non bloqué) ; pincement ancré au centre
+initial sans suivre les deux doigts ; lever un doigt après un
+pincement tuait le pan du doigt restant ; zoom sphère plafonné sans
+redescente possible vers pays/ville/village ; aucun lissage/inertie
+pan ; re-rendu du panneau toutes les 1,1 s même pendant un geste ;
+`getBoundingClientRect` à chaque pointermove ; sphère recalculée
+en pleine résolution à chaque frame de pivot.
+
+Correctifs (branche `navigation-fluide`) : `touch-action` sur toute
+la zone carte et ses contrôles, `manipulation` sur le reste (anti
+double-tap zoom), `overscroll-behavior:none`, blocage
+`gesturestart/change/end` hors champs de saisie, filet touchmove
+multi-doigts sur la carte, scroll de la feuille préservé
+(`pan-y` + contain) ; pincement ancré au centre courant des deux
+doigts avec pan du centre, bascule 2→1 doigt sans saut, inertie pan
+avec freinage, double-tap zoom vers le point, molette/trackpad
+lissés vers une cible ancrée au curseur (deltaMode + ctrl pincement
+gérés) ; **zoom continu village ↔ planète** au pincement, à la
+molette et aux boutons, hystérésis aux seuils (entrée sphère sous
+100 px/unité, sortie à 128), taille de sphère synchronisée à
+l'échelle continent/planète ; aucun re-rendu DOM ni mini-carte
+pendant un geste, rect canvas mis en cache, sphère en résolution
+réduite pendant le pivot (nette au repos).
+
+Mesures headless (390×844 DSF3 / 1280×860, gestes synthétiques
+1,6 s — ordres de grandeur, pas un iPhone réel) : pan mobile
+max 66,7 → 33,4 ms, p95 49,9 → 33,4 ms ; sphère mobile frames
+47 → 62 sur la même durée, médiane 33,3 → 16,8 ms ; sphère bureau
+médiane 33,3 → 16,7 ms ; bascule 2→1 doigt : pan après levée
+0 → 0,057 unité ; inertie : dérive après relâchement 0 → 0,11
+unité. Tests Playwright : pincement continu village→planète et
+planète→village (mobile), molette continue aller-retour (bureau),
+zoom page = 1, scroll feuille sans pan carte, zéro erreur console.
+Suite événements : échec « histoires trop semblables » préexistant
+sur la branche de base, inchangé par ce chantier (sim/events non
+touchés).
