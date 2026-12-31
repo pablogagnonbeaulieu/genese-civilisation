@@ -7,7 +7,9 @@
   "scripts": {
     "start": "python3 -m http.server 8000",
     "test": "node tests/sim.test.mjs && node tests/map.test.mjs && node tests/playtest.mjs",
-    "test:events": "node tests/events.test.mjs"
+    "test:events": "node tests/events.test.mjs",
+    "test:planet": "node tests/planet.test.mjs",
+    "test:gameplay": "node tests/gameplay.test.mjs"
   },
   "license": "MIT"
 }

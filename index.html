@@ -43,14 +43,19 @@
   </section>
 
   <aside id="panel">
+    <div id="sheetBar">
+      <button id="sheetHandle" aria-label="Agrandir ou réduire le panneau"><span class="grab"></span><span id="sheetTitle">Vue</span></button>
+      <button id="sheetToggle" aria-label="Plein écran du panneau">⤢</button>
+      <button id="sheetClose" aria-label="Fermer le panneau">✕</button>
+    </div>
     <nav id="tabs" role="tablist" aria-label="Domaines">
-      <button data-tab="vue" class="on">Vue</button>
-      <button data-tab="construire">Construire</button>
-      <button data-tab="peuple">Peuple</button>
-      <button data-tab="institutions">Institutions</button>
-      <button data-tab="politique">Politique</button>
-      <button data-tab="monde">Monde</button>
-      <button data-tab="chronique">Chronique</button>
+      <button data-tab="vue" class="on"><span class="tab-ic">🧭</span><span class="tab-lb">Vue</span></button>
+      <button data-tab="construire"><span class="tab-ic">🏗️</span><span class="tab-lb">Bâtir</span></button>
+      <button data-tab="peuple"><span class="tab-ic">⭐</span><span class="tab-lb">Peuple</span></button>
+      <button data-tab="institutions"><span class="tab-ic">🎓</span><span class="tab-lb">Instit.</span></button>
+      <button data-tab="politique"><span class="tab-ic">⚖️</span><span class="tab-lb">Politique</span></button>
+      <button data-tab="monde"><span class="tab-ic">🌍</span><span class="tab-lb">Monde</span></button>
+      <button data-tab="chronique"><span class="tab-ic">📜</span><span class="tab-lb">Chronique</span></button>
     </nav>
     <div id="tabContent"></div>
   </aside>

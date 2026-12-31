@@ -369,3 +369,29 @@ lisible à toutes les échelles :
 - Aucun chiffre absurde sans explication : si un stock dépasse son plafond de
   100× après une migration de sauvegarde, l'interface le montre en résorption
   (« retour graduel aux plafonds »), elle ne le tronque pas en silence.
+
+## 15. Sphère planète et menus au pouce (retour joueur 2026-12-30)
+
+- **Planète = petite sphère 3D** : aux échelles continent/planète, la
+  carte plate laisse place à une sphère pivotable au doigt (drag avec
+  inertie), zoomable (pincement, molette, boutons), rendue en canvas 2D
+  par projection orthographique (`src/planet.js`), texture
+  équirectangulaire procédurale par graine/saison. Terminateur
+  jour/nuit doux, halo bleu rivière, étoiles sobres, banquise aux
+  pôles. Marqueurs et étiquettes disparaissent au dos ; un tap
+  sélectionne (cible ≥ 48 px). Le dézoom pays → continent « sort »
+  vers la sphère (intro douce, coupée si `prefers-reduced-motion`) ;
+  dézoomer au minimum de la sphère revient à l'échelle pays.
+  Routes commerciales = arcs de grand cercle avec caravanes animées.
+- **Menus iPhone au pouce** : navigation basse fixe (7 domaines,
+  icône + libellé, cibles ≥ 56 px, `safe-area-inset-bottom`), panneau
+  en feuille glissante à 3 hauteurs (fermée / moitié / pleine,
+  poignée draggable, boutons agrandir/fermer ≥ 48 px). Re-toucher le
+  domaine actif agrandit puis ferme ; toucher un autre domaine ouvre
+  à moitié. Carte plein écran derrière la feuille, boussole d'échelle
+  et progression en haut, outils carte 52 px, mini-carte masquée sur
+  mobile (source d'accrochage), inspecteur en mini-feuille.
+  Sous-onglets collants dans la feuille, cibles ≥ 48 px partout,
+  scroll interne contenu (`overscroll-behavior: contain`) sans
+  conflit avec le pan/zoom de la carte. Chaque écran principal est
+  accessible en ≤ 2 taps depuis la carte.

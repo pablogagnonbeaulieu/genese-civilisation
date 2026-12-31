@@ -97,6 +97,36 @@ consommation agrégées à grande échelle) reste à faire : à 26 494 habitants
 nourriture produite par les seuls agents ne suffit pas, d'où le reflux mesuré
 dans le test de migration.
 
+Aux échelles **continent et planète**, la carte devient une **petite sphère 3D**
+qu'on pivote au doigt ou à la souris (inertie douce) et qu'on zoome au pincement,
+à la molette ou aux boutons : continent joué et autres continents procéduraux par
+graine/saison, banquise aux pôles, terminateur jour/nuit, halo atmosphérique,
+marqueurs d'implantations et de voisins masqués au dos, routes commerciales en
+arcs de grand cercle avec caravanes animées. Rendu canvas 2D par projection
+orthographique (`src/planet.js`, pur et testé), zéro dépendance.
+
+Sur **iPhone**, les menus vivent en **navigation basse fixe** (7 domaines au
+pouce, safe-area) avec panneau en **feuille glissante** à trois hauteurs
+(fermée / moitié / pleine) : la carte reste plein écran derrière, les cibles
+font ≥ 48 px, les sous-onglets sont collants et chaque écran principal est à
+≤ 2 taps.
+
+## Faveur, miracles et édits
+
+- **Faveur divine** : elle grandit avec la foi, les temples et le moral, et se
+  dépense en **miracles** rechargeables — pluie fertile, inspiration, apaisement,
+  caravane providentielle — mis à l'échelle de la population et bornés par les
+  plafonds de stockage. Le dieu aide, il ne triche pas en permanence.
+- **Édits du règne** : automatisations à contrepartie (terre d'accueil,
+  rationnement automatique selon les réserves, entretien prioritaire payé par
+  le trésor), pensées pour les sessions de 5 minutes.
+- **Alertes actionnables en un tap** (rationner, bâtir la ferme, lancer la
+  recherche conseillée, baisser les taxes), **routes commerciales animées** et
+  **journal de règne exportable** en Markdown depuis la Chronique.
+- **On se relève toujours** : une colonie étouffée par un régime extrême reçoit
+  des errants qui demandent asile — l'oppression reste punie, le soft-lock
+  éternel ne l'est plus.
+
 ## Institutions et personnages d'exception
 
 - **22 bâtiments**, dont parc, entrepôt, laboratoire, théâtre et télévision :
@@ -209,6 +239,8 @@ node tests/map.test.mjs     # terrain, anti-superposition (spam 100×), migratio
 node tests/events.test.mjs  # événements : 4 gouvernements × 30 ans (~30 s)
 node tests/balance.mjs 20   # équilibre : 2 graines × 4 régimes × 20 ans
 node tests/progression.mjs  # arc lent, spam puni, 10 min à ×16 ≠ planète (long)
+node tests/planet.test.mjs  # projection sphère, texture, terminateur, perf
+node tests/gameplay.test.mjs # faveur/miracles, édits, anti-soft-lock, migration
 ```
 
 Attention aux durées : un run viable de 40 ans coûte ~15-35 s, 80 ans ~45 s et

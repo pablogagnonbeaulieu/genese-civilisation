@@ -220,3 +220,52 @@ performance, documentation (README, AGENTS.md, DESIGN.md, ce plan).
 - Reste honnête : conquête/diplomatie côté UI à vérifier en jeu
   réel ; équilibrage Cité→Planète ; planètes multiples (futur,
   architecture prête) ; aucun push tant que Pages n'est pas confirmé.
+
+### 2026-12-30 20 h 01 — Retour de joueur n°2, chantier « planète 3D + mobile »
+Pablo, après avoir joué la refonte en ligne : « Ça me semble déjà
+vraiment mieux, j'imaginais par contre vraiment la planète avec petite
+sphère en 3D qu'on peut pivoter et zoomer. Aussi, les menus sur mobile
+ne sont pas hyper accessibles, on doit scroller beaucoup et parfois on
+accroche d'autres boutons. Peut-être vérifier pour des menus plus
+accessibles en mode iPhone. Fais également quelques ajouts de ta part
+pour améliorer le gameplay global. »
+
+Décisions du chantier (branche `planete-3d-mobile`) :
+1. **Sphère 3D** aux échelles continent/planète : canvas 2D,
+   projection orthographique propre (`src/planet.js`, pur et testé),
+   texture équirectangulaire procédurale par graine/saison (continent
+   joué + autres continents, banquise), terminateur jour/nuit doux,
+   halo atmosphérique DA Chronique vivante. Drag = pivoter avec
+   inertie, pincement/molette/boutons = zoomer, marqueurs
+   implantations/voisins masqués au dos, tap = sélectionner.
+   Zéro dépendance (pas de WebGL : plus robuste sur iPhone, rendu
+   pixel en résolution réduite avec cache, throttlé).
+2. **Menus iPhone au pouce** : navigation basse fixe (7 domaines,
+   icônes + libellés, cibles ≥ 52 px, safe-area), panneaux en feuille
+   glissante à 3 hauteurs (fermée / moitié / pleine) avec poignée,
+   actions principales visibles sans scroller, sous-onglets collants,
+   cibles ≥ 48 px et espacements anti-accrochage, carte plein écran
+   derrière la feuille, gestes carte/menus sans conflit.
+3. **Ajouts gameplay** : faveur divine + 4 miracles (pluie,
+   inspiration, apaisement, caravane) rechargeables ; édits du règne
+   (accueil, rationnement automatique, entretien prioritaire) à
+   contreparties ; routes commerciales animées sur pays/planète ;
+   journal de règne exportable ; alertes actionnables en un tap ;
+   relèvement anti-soft-lock (errants qui rejoignent une colonie
+   étouffée : on se relève toujours, mais l'oppression reste punie).
+Critères : npm test + events + nouveaux tests planet/gameplay verts,
+captures bureau/mobile 2 boucles, migration sans perte, critères
+d'équilibre inchangés (spam plafonne, arc 5/14/35, 10 min ≠ Planète).
+
+Résultats mesurés du chantier : sphère rendue en ~7 ms (384 px, Node),
+texture 720×360 précalculée par saison ; rotation drag souris et
+tactile vérifiée (inertie plafonnée), zoom boutons/molette/pincement,
+marqueurs masqués au dos ; feuille mobile 3 hauteurs, nav 56 px,
+zéro débordement horizontal 390×844, zéro erreur console (Playwright,
+2 boucles de captures corrigées : nav prisonnière du transform de la
+feuille fermée, barre du haut écrasée, étiquettes superposées).
+Gameplay : faveur/miracles/édits testés ; régime extrême 35 ans :
+pop 17 et croissante (avant : 5 figée), 6 relèvements, toujours
+Colonie — puni mais plus éternel ; spam 20 ans toujours Colonie.
+npm test, events (100 % textes uniques), planet (30 vérifications),
+gameplay : verts. Migration ancienne sauvegarde sans perte vérifiée.
