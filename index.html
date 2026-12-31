@@ -6,8 +6,14 @@
 <title>GENÈSE — De trois âmes à une planète</title>
 <meta name="description" content="Simulation de civilisation par agents : fonde une colonie de 3 habitants et guide-la jusqu'à l'échelle planétaire. Taxes, lois, religion, métiers, technologies.">
 <meta name="theme-color" content="#0c120c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="GENÈSE">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌱</text></svg>">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 </head>
 <body>
 <header id="topbar">
@@ -97,6 +103,7 @@
     <p class="tagline">Trois voyageurs. Un feu. Une rivière.<br>De cette colonie naîtra peut-être un village, une ville, une nation… une planète.</p>
     <p class="how">Une partie longue, à ton rythme : 5 minutes ou 1 heure, ton monde t’attend. Tu places les quartiers, tu nommes les grands personnages, tu influences leurs décisions. On ne perd jamais la partie — on se relève, cicatrisé, après des avertissements clairs.</p>
     <button id="continueBtn" hidden>Continuer la partie sauvegardée</button>
+    <div id="installHelp" class="install-help" hidden></div>
     <p id="saveSummary" class="muted" hidden></p>
     <p id="newGameLabel" class="how" hidden>— ou fonder une nouvelle civilisation —</p>
     <label for="colonyName">Nom de ta colonie <input id="colonyName" value="Aube-Nouvelle" maxlength="28"></label>
@@ -105,9 +112,17 @@
       <div class="difficulty-grid" id="difficultyGrid"></div>
     </div>
     <button id="startBtn">Fonder la colonie</button>
+    <p class="how transfer-help">Tu jouais dans Safari et tu viens d'installer l'app ?
+      <label class="import-label intro-import">📂 Importer ma sauvegarde<input type="file" id="introImportFile" accept="application/json" hidden></label>
+      <span class="muted">Dans Safari : Vue → Exporter la sauvegarde, puis importe le fichier ici.</span></p>
   </div>
 </div>
 
+<div id="pwaUpdate" hidden role="status">
+  <span>🌱 Une nouvelle version de GENÈSE est prête.</span>
+  <button id="pwaUpdateBtn">Mettre à jour</button>
+  <button id="pwaUpdateLater" aria-label="Plus tard">✕</button>
+</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

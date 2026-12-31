@@ -511,3 +511,22 @@ input,select{font-size:16px}
 #tabContent{overscroll-behavior:contain}
 #inspector{overscroll-behavior:contain;touch-action:pan-y}
 .dilemma-card,.intro-card{overscroll-behavior:contain;touch-action:pan-y}
+
+/* ---------- PWA installable ---------- */
+.install-help{margin:14px 0;padding:14px;border:1px solid var(--line,#2e3b2a);border-radius:16px;
+  background:var(--card,#1a2318);text-align:left}
+.install-help b{color:var(--sprout,#bfea3c)}
+.install-help ol{margin:8px 0 10px;padding-left:22px;line-height:1.55}
+.install-help .btn-row{display:flex;gap:8px;flex-wrap:wrap}
+.install-help button{min-height:48px}
+.transfer-help{line-height:1.5}
+.intro-import{display:inline-flex;align-items:center;min-height:48px;padding:8px 14px;margin:6px 4px;
+  border:1px solid var(--line,#2e3b2a);border-radius:999px;cursor:pointer;font-weight:700}
+#pwaUpdate{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:80;
+  display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:16px;
+  background:var(--card-raised,#212d1f);border:1px solid var(--gold,#e9b949);
+  box-shadow:0 14px 36px rgba(0,0,0,.5);color:var(--ink,#f2efe3)}
+#pwaUpdate[hidden]{display:none}
+#pwaUpdate span{flex:1}
+#pwaUpdate button{min-height:48px}
+@media (min-width:900px){#pwaUpdate{left:auto;right:24px;bottom:24px;max-width:460px}}
