@@ -121,3 +121,23 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
   sous les nouvelles emprises (ville géante : 271/332 gardés). Une ville de
   294 immeubles + institutions tient à peine, au packing optimal, sur la
   carte 2×2 : la grande carte et les cohortes sont la vraie réponse.
+
+## Planète 3D, mobile au pouce, faveur (chantier 2026-12-30 soir)
+
+- **Sphère** : `src/planet.js` est pur (aucun DOM) : projection
+  orthographique, texture équirectangulaire procédurale, rendu pixel
+  avec terminateur. `main.js` cache la texture par graine/saison et le
+  rendu sphère par rotation arrondie (300 px en drag, 400 px au repos).
+  Capital à lat 0,42 / lon −0,6 ; `globe.rot = 0,6` la centre.
+  Échelles continent/planète = sphère ; dézoomer au minimum revient
+  au pays. Tests : `tests/planet.test.mjs`.
+- **Mobile** : navigation basse fixe + feuille à 3 hauteurs
+  (`body.sheet-closed/full`, `setSheet`). Ne pas réintroduire de
+  panneau en colonne sur mobile ni de mini-carte (accrochages).
+  Cibles ≥ 48 px, safe-area respectée, sous-onglets collants.
+- **Faveur/miracles/édits** : `MIRACLES`, `EDICTS`, `castMiracle`,
+  `setEdict` dans `sim.js`, sérialisés avec défauts pour anciennes
+  sauvegardes. Gains bornés par les plafonds. Tests :
+  `tests/gameplay.test.mjs`. Relèvement anti-soft-lock : errants
+  rejoignent une colonie étouffée (pop ≤ 14, après 2 ans, recharge
+  2 ans) — l'oppression reste punie, jamais éternelle.

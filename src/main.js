@@ -6,8 +6,9 @@ import {
   Sim, BUILDINGS, TECHS, TIERS, JOB_NAMES, WONDERS, WORLD_W, WORLD_H,
   WORLD_CENTER, WONDER_FOOTPRINT, footprintOf, riverY,
   DIFFICULTIES, DISTRICT_PROJECTS, SETTLEMENT_TYPES, TALENTS, TALENT_NAMES,
-  QUANTITY_UNLOCK, ERA_TIER, UPGRADES,
+  QUANTITY_UNLOCK, ERA_TIER, UPGRADES, MIRACLES, EDICTS,
 } from './sim.js';
+import { worldToLatLon, projectLatLon, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
 import { SPRITE_W, SPRITE_H, SPRITE_GROUND, drawBuildingSprite, drawWonderSprite, drawTreeShape, drawRockShape, drawBushShape, drawAgent } from './sprites.js';
 
 const $ = s => document.querySelector(s);
@@ -46,6 +47,9 @@ let talentFilter = 'tout';
 let selectedPersonId = null;
 let selectedDifficulty = 'equilibre';
 let inspectedBuilding = null;
+// Sphère planète : rotation/inclinaison/zoom propres, inertie douce.
+const globe = { rot: 0.6, tilt: 0.38, zoom: 1, vRot: 0, vTilt: 0, intro: 0, selected: null };
+const isGlobeLevel = () => ['continent', 'planete'].includes(scaleLevel().id);
 
 // ---------- audio procédural (WebAudio, zéro fichier) ----------
 let audioCtx = null, masterGain = null;
@@ -206,6 +210,12 @@ function setScaleView(id) {
   cam.zoom = target / Math.max(1, unitBase());
   if (id === 'village' || id === 'ville') { cam.x = WORLD_CENTER.x; cam.y = WORLD_CENTER.y; }
   else { cam.x = 1; cam.y = 1; }
+  if (id === 'continent' || id === 'planete') {
+    globe.rot = 0.6; globe.tilt = 0.38; // recentrer sur la capitale
+    globe.zoom = id === 'continent' ? 1.22 : 1;
+    globe.intro = reducedMotion ? 1 : 0;
+    globe.vRot = globe.vTilt = 0;
+  }
   clampCam();
   updateScaleBadge(true);
 }
@@ -693,6 +703,26 @@ function drawFrontierAndRoutes(level) {
     if (n.x === undefined || n.annexed) continue;
     route(n.x, n.y, true, n.allied ? 'rgba(127,200,232,.6)' : 'rgba(230,220,196,.34)', 1.8);
   }
+  // caravanes animées le long des routes (commerce vivant)
+  if (!reducedMotion) {
+    const tNow = performance.now();
+    const dot = (x1, y1, seedOff, color) => {
+      const a = worldToScreen(WORLD_CENTER.x, WORLD_CENTER.y);
+      const b = worldToScreen(x1, y1);
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - Math.hypot(b.x - a.x, b.y - a.y) * 0.08;
+      const f = ((tNow / 6000) + seedOff) % 1;
+      const px = (1 - f) * (1 - f) * a.x + 2 * (1 - f) * f * mx + f * f * b.x;
+      const py = (1 - f) * (1 - f) * a.y + 2 * (1 - f) * f * my + f * f * b.y;
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(px, py, 3.2, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(9,13,8,.7)'; ctx.lineWidth = 1; ctx.stroke();
+    };
+    for (const s of sim.settlements || []) dot(s.x, s.y, hash(s.name.length, 3), '#e9b949');
+    for (const n of sim.neighbors || []) {
+      if (n.x === undefined || n.annexed || !(n.tradeDeal || n.allied)) continue;
+      dot(n.x, n.y, hash(n.name.length, 9), '#7fc8e8');
+    }
+  }
   // frontière : enveloppe sobre autour du territoire propre
   if (own.length > 1 || sim.tierIdx >= 3) {
     const cx = own.reduce((s, p) => s + p.x, 0) / own.length;
@@ -719,10 +749,156 @@ function districtRows() {
   return districtCache.rows;
 }
 
+
+// ---------- sphère planète 3D (projection orthographique, zéro dépendance) ----------
+const planetTexCache = new Map();
+function planetTexture(season) {
+  const seed = sim.worldSeed ?? sim.seed ?? 0;
+  const key = season + ':' + seed;
+  if (!planetTexCache.has(key)) {
+    planetTexCache.set(key, createPlanetTexture(seed, season, 720, 360));
+    if (planetTexCache.size > 3) planetTexCache.delete(planetTexCache.keys().next().value);
+  }
+  return planetTexCache.get(key);
+}
+let sphereCache = { key: '', cv: null };
+function sphereCanvas(season, dragging) {
+  const size = dragging ? 300 : 400;
+  const key = [season, sim.worldSeed ?? sim.seed ?? 0, size,
+    Math.round(globe.rot * 400), Math.round(globe.tilt * 400)].join(':');
+  if (sphereCache.key === key && sphereCache.cv) return sphereCache.cv;
+  const px = renderSpherePixels(planetTexture(season), size, globe.rot, globe.tilt);
+  const cv = sphereCache.cv && sphereCache.cv.width === size ? sphereCache.cv : document.createElement('canvas');
+  cv.width = size; cv.height = size;
+  cv.getContext('2d').putImageData(new ImageData(px.data, size, size), 0, 0);
+  sphereCache = { key, cv };
+  return cv;
+}
+function globeMarkers() {
+  return [
+    { x: WORLD_CENTER.x, y: WORLD_CENTER.y, name: colonyName, pop: sim.pop, kind: 'capitale', color: '#bfea3c' },
+    ...(sim.settlements || []).map(st => ({ ...st, kind: 'implantation', color: '#e9b949' })),
+    ...(sim.neighbors || []).filter(n => n.x !== undefined).map(n => ({ ...n, kind: 'voisin', color: relationColor(n) })),
+  ];
+}
+function globeGeometry() {
+  const level = scaleLevel();
+  const base = Math.min(W, H) * (level.id === 'continent' ? 0.42 : 0.40);
+  const intro = 0.72 + 0.28 * globe.intro;
+  const R = Math.max(60, base * globe.zoom * intro);
+  const cy = W <= 860 ? H * 0.42 : H * 0.5;
+  return { cx: W / 2, cy, R, level };
+}
+function drawGlobe(t) {
+  const season = sim.season();
+  const { cx, cy, R, level } = globeGeometry();
+  // espace : nuit profonde + étoiles déterministes
+  const bg = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, Math.max(W, H) * 0.75);
+  bg.addColorStop(0, '#16283a'); bg.addColorStop(0.55, '#0d1a26'); bg.addColorStop(1, '#070d12');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 150; i++) {
+    const sx = hash(i, 71) * W, sy = hash(i, 97) * H;
+    const tw = reducedMotion ? 0.7 : 0.45 + 0.4 * Math.sin(t / 900 + i * 1.7);
+    ctx.fillStyle = `rgba(230,238,248,${0.25 + tw * 0.5})`;
+    ctx.fillRect(sx, sy, hash(i, 5) > 0.85 ? 2.2 : 1.3, hash(i, 5) > 0.85 ? 2.2 : 1.3);
+  }
+  // halo atmosphérique (bleu rivière, DA Chronique vivante)
+  const halo = ctx.createRadialGradient(cx, cy, R * 0.96, cx, cy, R * 1.16);
+  halo.addColorStop(0, 'rgba(127,200,232,.34)');
+  halo.addColorStop(0.55, 'rgba(127,200,232,.13)');
+  halo.addColorStop(1, 'rgba(127,200,232,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(cx, cy, R * 1.16, 0, 7); ctx.fill();
+  // la sphère
+  const dragging = activePointers.size > 0;
+  const img = sphereCanvas(season, dragging);
+  ctx.save();
+  ctx.globalAlpha = 0.25 + 0.75 * globe.intro;
+  ctx.drawImage(img, cx - R, cy - R, R * 2, R * 2);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(127,200,232,.5)'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
+  const proj = m => {
+    const ll = worldToLatLon(m.x, m.y);
+    const q = projectLatLon(ll.lat, ll.lon, globe.rot, globe.tilt);
+    return { ...q, sx: cx + q.x * R, sy: cy - q.y * R, ll };
+  };
+  const markers = globeMarkers().map(m => ({ m, p: proj(m) }));
+  const cap = markers[0];
+  // routes commerciales animées (grands cercles, points qui voyagent)
+  ctx.lineCap = 'round';
+  for (const { m, p } of markers.slice(1)) {
+    const trade = m.kind === 'implantation' || m.tradeDeal || m.allied || m.annexed;
+    if (!trade) continue;
+    const pts = greatCirclePoints(cap.p.ll, p.ll, 28)
+      .map(ll => projectLatLon(ll.lat, ll.lon, globe.rot, globe.tilt));
+    ctx.strokeStyle = m.kind === 'implantation' ? 'rgba(233,185,73,.55)' : 'rgba(127,200,232,.5)';
+    ctx.lineWidth = 1.8; ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    let pen = false;
+    for (const q of pts) {
+      if (q.z <= 0.02) { pen = false; continue; }
+      const sx = cx + q.x * R, sy = cy - q.y * R;
+      if (!pen) { ctx.moveTo(sx, sy); pen = true; } else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+    if (!reducedMotion) {
+      const frac = ((t / 5200) + hash(m.name.length, m.pop || 1)) % 1;
+      const q = pts[Math.floor(frac * (pts.length - 1))];
+      if (q && q.z > 0.05) {
+        ctx.fillStyle = '#f2efe3';
+        ctx.beginPath(); ctx.arc(cx + q.x * R, cy - q.y * R, 3, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(9,13,8,.7)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+  }
+  // marqueurs + étiquettes (masquées au dos de la sphère)
+  for (const { m, p } of markers) {
+    if (p.z <= 0.04) continue;
+    const fade = Math.min(1, p.z * 3);
+    const r = Math.max(4.5, Math.min(13, 4 + Math.sqrt(Math.max(1, m.pop)) * 0.05));
+    ctx.globalAlpha = fade;
+    if (globe.selected === m.name) {
+      ctx.strokeStyle = '#e9b949'; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(p.sx, p.sy, r + 6 + (reducedMotion ? 0 : Math.sin(t / 300) * 1.6), 0, 7); ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(9,13,8,.5)';
+    ctx.beginPath(); ctx.arc(p.sx + 1.5, p.sy + 2, r, 0, 7); ctx.fill();
+    ctx.fillStyle = m.color;
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(9,13,8,.85)'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.fillStyle = '#141a0c';
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, Math.max(1.7, r * 0.34), 0, 7); ctx.fill();
+    const showLabel = p.z > 0.3 && (level.id === 'continent' || m.kind !== 'voisin'
+      || m.allied || m.annexed || m.relation < -45 || globe.selected === m.name);
+    if (showLabel) labelPill(m.kind === 'capitale' ? `👑 ${m.name}` : m.name, p.sx, m.kind === 'voisin' ? p.sy + r + 18 : p.sy - r - 8, { size: 12 });
+    ctx.globalAlpha = 1;
+  }
+  // légende sobre
+  ctx.font = 'italic 700 13px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(220,238,248,.66)';
+  const legendY = Math.min(H - 58, cy + R + 34);
+  ctx.fillText(level.id === 'continent' ? `Continent de ${colonyName} — glisse pour pivoter la planète`
+    : `Planète de ${colonyName} — glisse pour pivoter, pince pour zoomer`, cx, legendY);
+  drawMinimap(t);
+  updateScaleBadge();
+}
+
 // ---------- rendu principal, par échelle ----------
 function drawMap(t) {
   if (!W) resize();
   const frameStart = performance.now();
+  if (isGlobeLevel()) {
+    drawGlobe(t);
+    const dt0 = performance.now() - frameStart;
+    perf.frames++; perf.ms += dt0;
+    if (t - perf.last > 500) {
+      perf.frameMs = perf.ms / Math.max(1, perf.frames);
+      perf.fps = Math.round(1000 / Math.max(1, perf.frameMs));
+      perf.frames = 0; perf.ms = 0; perf.last = t;
+    }
+    return;
+  }
   const season = sim.season();
   const u = unit();
   const level = scaleLevel();
@@ -1080,7 +1256,9 @@ function showInspector(html) {
   box.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => {
     tab = b.dataset.goto;
     if (b.dataset.sub) subTab[tab] = b.dataset.sub;
+    box.hidden = true;
     renderPanel();
+    openSheet('half');
   });
   const up = box.querySelector('[data-upgrade]');
   if (up) up.onclick = () => {
@@ -1139,6 +1317,27 @@ function inspectBuilding(b) {
 canvas.addEventListener('click', e => {
   if (placing || dragged) { dragged = false; return; }
   const r = canvas.getBoundingClientRect();
+  if (isGlobeLevel()) {
+    const px = e.clientX - r.left, py = e.clientY - r.top;
+    const { cx, cy, R } = globeGeometry();
+    let best = null, bestD = 52; // cible tactile généreuse
+    for (const m of globeMarkers()) {
+      const ll = worldToLatLon(m.x, m.y);
+      const q = projectLatLon(ll.lat, ll.lon, globe.rot, globe.tilt);
+      if (q.z <= 0.04) continue;
+      const d = Math.hypot(cx + q.x * R - px, cy - q.y * R - py);
+      if (d < bestD) { bestD = d; best = m; }
+    }
+    if (best) {
+      globe.selected = best.name;
+      showInspector(`
+        <h4>${best.kind === 'capitale' ? '👑' : best.kind === 'implantation' ? '🏡' : '🌐'} ${esc(best.name)}</h4>
+        <p>${fmtC(best.pop)} habitants${best.kind === 'voisin' ? ` · relations ${Math.round(best.relation)}${best.allied ? ' · alliée 🤝' : ''}${best.annexed ? ' · annexée' : ''}${best.tradeDeal ? ' · accord commercial' : ''}` : ''}</p>
+        <button data-goto="monde">Ouvrir le Monde (diplomatie, implantations)</button>`);
+      sfx.click();
+    } else { globe.selected = null; $('#inspector').hidden = true; }
+    return;
+  }
   const { x, y } = screenToWorld(e.clientX - r.left, e.clientY - r.top);
   const level = scaleLevel();
   if (level.id === 'pays' || level.id === 'continent' || level.id === 'planete') {
@@ -1174,11 +1373,15 @@ const activePointers = new Map();
 let dragStart = null, pinchStart = null, dragged = false;
 canvas.addEventListener('pointerdown', e => {
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
   if (activePointers.size === 2) {
     const [p1, p2] = [...activePointers.values()];
-    pinchStart = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y), zoom: cam.zoom };
+    pinchStart = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y), zoom: cam.zoom, globeZoom: globe.zoom };
+    dragStart = null;
   } else if (!placing) {
-    dragStart = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y };
+    dragStart = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y,
+      rot: globe.rot, tilt: globe.tilt, lastX: e.clientX, lastY: e.clientY, lastT: performance.now() };
+    globe.vRot = globe.vTilt = 0;
     dragged = false;
   }
 });
@@ -1189,13 +1392,31 @@ canvas.addEventListener('pointermove', e => {
   if (pinchStart && activePointers.size === 2) {
     const [p1, p2] = [...activePointers.values()];
     const d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
-    cam.zoom = pinchStart.zoom * d / Math.max(1, pinchStart.d); clampCam();
+    const ratio = d / Math.max(1, pinchStart.d);
+    if (isGlobeLevel()) {
+      globe.zoom = Math.max(0.55, Math.min(2.6, pinchStart.globeZoom * ratio));
+      if (globe.zoom <= 0.56 && ratio < 0.92) setScaleView('pays'); // dézoomer sort de la sphère
+    } else {
+      cam.zoom = pinchStart.zoom * ratio; clampCam();
+      if (isGlobeLevel()) { globe.intro = reducedMotion ? 1 : 0; globe.zoom = 1; }
+    }
+    dragged = true;
   } else if (dragStart && !placing) {
     const dx = e.clientX - dragStart.x, dy = e.clientY - dragStart.y;
     if (Math.hypot(dx, dy) > 7) dragged = true;
-    cam.x = dragStart.camX - dx / unit();
-    cam.y = dragStart.camY - dy / unit();
-    clampCam();
+    if (isGlobeLevel()) {
+      const { R } = globeGeometry();
+      globe.rot = dragStart.rot + dx / Math.max(80, R) * 1.15;
+      globe.tilt = Math.max(-1.15, Math.min(1.15, dragStart.tilt + dy / Math.max(80, R) * 0.9));
+      const now = performance.now(), dtm = Math.max(8, now - dragStart.lastT);
+      globe.vRot = Math.max(-0.07, Math.min(0.07, (e.clientX - dragStart.lastX) / Math.max(80, R) * 1.15 / dtm * 16));
+      globe.vTilt = Math.max(-0.05, Math.min(0.05, (e.clientY - dragStart.lastY) / Math.max(80, R) * 0.9 / dtm * 16));
+      dragStart.lastX = e.clientX; dragStart.lastY = e.clientY; dragStart.lastT = now;
+    } else {
+      cam.x = dragStart.camX - dx / unit();
+      cam.y = dragStart.camY - dy / unit();
+      clampCam();
+    }
   }
 });
 const endPointer = e => {
@@ -1207,6 +1428,11 @@ canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
+  if (isGlobeLevel()) {
+    globe.zoom = Math.max(0.55, Math.min(2.6, globe.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+    if (globe.zoom <= 0.56 && e.deltaY > 0) setScaleView('pays');
+    return;
+  }
   const r = canvas.getBoundingClientRect();
   const before = screenToWorld(e.clientX - r.left, e.clientY - r.top);
   cam.zoom *= e.deltaY < 0 ? 1.14 : 0.875;
@@ -1214,8 +1440,12 @@ canvas.addEventListener('wheel', e => {
   const after = screenToWorld(e.clientX - r.left, e.clientY - r.top);
   cam.x += before.x - after.x; cam.y += before.y - after.y;
   clampCam();
+  if (isGlobeLevel()) { globe.intro = reducedMotion ? 1 : 0; globe.zoom = 1; }
 }, { passive: false });
-canvas.addEventListener('dblclick', () => homeCam());
+canvas.addEventListener('dblclick', () => {
+  if (isGlobeLevel()) { globe.rot = 0.6; globe.tilt = 0.38; globe.zoom = scaleLevel().id === 'continent' ? 1.22 : 1; globe.vRot = globe.vTilt = 0; }
+  else homeCam();
+});
 canvas.addEventListener('pointerdown', e => {
   if (!placing) return;
   const r = canvas.getBoundingClientRect();
@@ -1235,13 +1465,21 @@ canvas.addEventListener('pointerdown', e => {
   $('#placing').hidden = !placing;
 });
 $('#cancelPlace').onclick = () => { placing = null; $('#placing').hidden = true; };
-$('#zoomIn').onclick = () => { cam.zoom *= 1.35; clampCam(); };
-$('#zoomOut').onclick = () => { cam.zoom /= 1.35; clampCam(); };
+$('#zoomIn').onclick = () => {
+  if (isGlobeLevel()) globe.zoom = Math.min(2.6, globe.zoom * 1.3);
+  else { cam.zoom *= 1.35; clampCam(); }
+};
+$('#zoomOut').onclick = () => {
+  if (isGlobeLevel()) {
+    globe.zoom = Math.max(0.55, globe.zoom / 1.3);
+    if (globe.zoom <= 0.56) setScaleView('pays');
+  } else { cam.zoom /= 1.35; clampCam(); if (isGlobeLevel()) { globe.intro = reducedMotion ? 1 : 0; globe.zoom = 1; } }
+};
 $('#zoomHome').onclick = () => homeCam();
 $('#zoomPlanet').onclick = () => setScaleView('planete');
 $('#scaleBadge').onclick = () => {
-  const order = ['village', 'ville', 'pays', 'planete'];
-  const cur = scaleLevel().id === 'continent' ? 'planete' : scaleLevel().id;
+  const order = ['village', 'ville', 'pays', 'continent', 'planete'];
+  const cur = scaleLevel().id;
   setScaleView(order[(order.indexOf(cur) + 1) % order.length]);
   sfx.click();
 };
@@ -1273,6 +1511,7 @@ function renderHUD() {
     ['🪙', fmtC(r.pieces) + arrow((sim._taxDay || 0) - (sim._expenseDay || 0)), `Trésor · plafond ${fmtC(sim.treasuryCap())} · recettes ${(sim._taxDay || 0).toFixed(1)}/j · dépenses ${(sim._expenseDay || 0).toFixed(1)}/j`],
     ['📚', fmtC(r.savoir) + arrow(sim._prod?.savoir || 0), `Savoir · plafond ${fmtC(sim.savoirCap())}`],
     ['✦', fmtC(r.foi), 'Foi'],
+    ['🌟', Math.floor(sim.favor ?? 0), `Faveur divine · miracles dans Vue · plafond ${sim.favorMax ? sim.favorMax() : 100}`],
     ['😊', Math.round(sim.avgMood ?? 60) + '%', 'Moral'],
   ];
   $('#resources').innerHTML = items.map(([ic, v, l]) =>
@@ -1367,17 +1606,17 @@ function advisorAlerts() {
   const alerts = [];
   const foodDays = sim.pop ? sim.res.nourriture / (sim.pop * 0.62) : 999;
   const foodNet = (sim._prod?.food || 0) - sim.pop * 0.62;
-  if (sim.famine) alerts.push(['🚨', 'Famine en cours', 'Fermes, rationnement (Politique → Lois) ou achat de grain (Monde). On se relève, mais vite.', 'construire', null]);
-  else if (foodDays < 20) alerts.push(['⚠️', `Nourriture : ${Math.round(foodDays)} jours de réserve`, foodNet < 0 ? `Production insuffisante (${foodNet.toFixed(1)}/jour). Ajoute des fermes.` : 'L’hiver ou une sécheresse peut tout changer : vise un grenier.', 'construire', null]);
+  if (sim.famine) alerts.push(['🚨', 'Famine en cours', 'Fermes, rationnement (Politique → Lois) ou achat de grain (Monde). On se relève, mais vite.', 'construire', null, 'ration']);
+  else if (foodDays < 20) alerts.push(['⚠️', `Nourriture : ${Math.round(foodDays)} jours de réserve`, foodNet < 0 ? `Production insuffisante (${foodNet.toFixed(1)}/jour). Ajoute des fermes.` : 'L’hiver ou une sécheresse peut tout changer : vise un grenier.', 'construire', null, 'ferme']);
   const eff = sim.effectiveHousing();
-  if (eff < sim.pop) alerts.push(['🏠', `Logement effectif saturé (${fmtC(eff)}/${fmtC(sim.pop)})`, 'Sans toits portés par les services, ni naissances ni migrants. Logements, eau, santé, parcs.', 'construire', null]);
+  if (eff < sim.pop) alerts.push(['🏠', `Logement effectif saturé (${fmtC(eff)}/${fmtC(sim.pop)})`, 'Sans toits portés par les services, ni naissances ni migrants. Logements, eau, santé, parcs.', 'construire', null, 'logement']);
   else if (eff - sim.pop < Math.max(3, sim.pop * 0.08) && sim.pop >= 25) alerts.push(['🏠', 'Logement presque plein', 'La croissance va caler bientôt : prévois des logements ou améliore les huttes.', 'construire', null]);
   if (sim._deficit && sim.pop >= 100) alerts.push(['🪙', 'Trésor vide, services dégradés', `Recettes ${(sim._taxDay || 0).toFixed(1)}/jour contre dépenses ${(sim._expenseDay || 0).toFixed(1)}/jour. Monte les taxes, coupe l’aide ou développe le commerce.`, 'politique', 'lois']);
-  if (sim.unrest >= 45) alerts.push(['🔥', `Agitation à ${Math.round(sim.unrest)} %`, 'Taxes, heures, faim ou oppression : la révolte approche. Allège avant qu’elle ne tranche.', 'politique', 'partis']);
+  if (sim.unrest >= 45) alerts.push(['🔥', `Agitation à ${Math.round(sim.unrest)} %`, 'Taxes, heures, faim ou oppression : la révolte approche. Allège avant qu’elle ne tranche.', 'politique', 'partis', 'taxes']);
   const sick = sim.agents.filter(a => a.sick > 0).length;
   if (sim.epidemic > 0) alerts.push(['🦠', `${sim.epidemicName ? sim.epidemicName[0].toUpperCase() + sim.epidemicName.slice(1) : 'Épidémie'} : ${sick} malades`, sim.countB('clinique') ? 'Les cliniques tiennent. L’aqueduc réduirait les contagions.' : 'Aucune clinique : la médecine devient urgente.', sim.countB('clinique') ? 'vue' : 'institutions', 'recherche']);
   if (sim.drought > 0) alerts.push(['☀️', 'Sécheresse en cours', 'Récoltes réduites pour environ deux mois. Surveille les réserves.', 'vue', null]);
-  if (!sim.research && sim.pop >= 20) alerts.push(['🔬', 'Aucune recherche en cours', 'Le savoir s’accumule sans but : choisis une technologie.', 'institutions', 'recherche']);
+  if (!sim.research && sim.pop >= 20) alerts.push(['🔬', 'Aucune recherche en cours', 'Le savoir s’accumule sans but : choisis une technologie.', 'institutions', 'recherche', 'recherche']);
   if (!sim.faith && sim.pop >= 40) alerts.push(['✦', 'Aucune foi commune', 'Le sens partagé soude la communauté. Fonde une foi ou attends un prophète.', 'politique', 'foi']);
   const cueilleurs = sim.agents.filter(a => a.job === 'cueilleur').length;
   const adults = sim.agents.filter(a => a.age >= 14 && a.age < 70).length;
@@ -1394,9 +1633,36 @@ function alertsCard() {
   const levelName = { 1: 'Surveillance', 2: 'Avertissement', 3: 'Critique' };
   return `<div class="card"><div class="obj-kicker">🧭 Alertes graduées — on se relève toujours, mais on est prévenu</div>
     ${graded.map(a => `<div class="graded-alert level-${a.level}"><span class="level-tag">${levelName[a.level] || a.level}</span><span>${esc(a.text)}</span></div>`).join('')}
-    ${advice.map(([ic, t, d, tabId, sub]) =>
-      `<button class="alert-row" data-goto="${tabId}" ${sub ? `data-sub="${sub}"` : ''}><span>${ic}</span><span><b>${esc(t)}</b><br><span class="muted">${esc(d)}</span></span><span class="go">→</span></button>`).join('')}
+    ${advice.map(([ic, t, d, tabId, sub, quick]) =>
+      `<div class="alert-row"><span>${ic}</span><span style="flex:1"><b>${esc(t)}</b><br><span class="muted">${esc(d)}</span>
+       ${quick ? `<br><button class="quick-fix" data-quick="${quick}">⚡ ${QUICK_LABELS[quick]}</button>` : ''}</span>
+       <button data-goto="${tabId}" ${sub ? `data-sub="${sub}"` : ''} aria-label="Ouvrir le domaine concerné">→</button></div>`).join('')}
   </div>`;
+}
+
+
+const QUICK_LABELS = {
+  ration: 'Activer le rationnement', ferme: 'Bâtir une ferme (auto)',
+  logement: 'Bâtir un logement (auto)', recherche: 'Lancer la recherche conseillée',
+  taxes: 'Baisser les taxes de 5 points',
+};
+function quickFix(id) {
+  let ok = false, msg = '';
+  if (id === 'ration') { sim.laws.rationnement = true; ok = true; msg = '🍞 Rationnement activé : on traverse la disette ensemble.'; }
+  else if (id === 'ferme' || id === 'logement') {
+    const type = id === 'ferme' ? 'ferme' : (sim.has('maconnerie') || sim.tierIdx >= 2 ? 'maison' : 'hutte');
+    ok = sim.buildAuto ? sim.buildAuto(type, 1) > 0 : false;
+    msg = ok ? `🏗️ ${BUILDINGS[type].name} : chantier ouvert au bon endroit.` : (sim.buildBlockReason(type) || 'Construction impossible pour le moment.');
+  } else if (id === 'recherche') {
+    const next = TECHS.find(t => sim.canResearch && sim.canResearch(t.id));
+    if (next && sim.startResearch) { ok = sim.startResearch(next.id); msg = ok ? `🔬 Recherche lancée : ${next.name}` : 'Recherche impossible.'; }
+    else msg = 'Aucune technologie accessible pour le moment.';
+  } else if (id === 'taxes') {
+    sim.laws.taxes = Math.max(0, sim.laws.taxes - 5); ok = true;
+    msg = `💰 Taxes abaissées à ${sim.laws.taxes} % : la rue respire.`;
+  }
+  toast(msg); if (ok) sfx.objective(); else sfx.error();
+  renderHUD(); renderPanel(true); save();
 }
 
 // ---------- panneaux par domaine ----------
@@ -1408,6 +1674,7 @@ function renderPanel(keepScroll = false) {
   const c = $('#tabContent');
   const scroll = keepScroll ? c.scrollTop : 0;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  const st = $('#sheetTitle'); if (st) st.textContent = TAB_TITLES[tab] || tab;
   if (tab === 'vue') { c.innerHTML = viewVue(); drawChart(); }
   else if (tab === 'construire') { c.innerHTML = viewBuild(); bindBuild(); }
   else if (tab === 'peuple') { c.innerHTML = viewPeople(); bindPeople(); }
@@ -1419,15 +1686,85 @@ function renderPanel(keepScroll = false) {
     tab = b.dataset.goto;
     if (b.dataset.sub) subTab[tab] = b.dataset.sub;
     renderPanel();
+    openSheet('half');
   });
   c.querySelectorAll('[data-subtab]').forEach(b => b.onclick = () => {
     const [domain, id] = b.dataset.subtab.split(':');
     subTab[domain] = id;
     renderPanel();
   });
+  c.querySelectorAll('[data-miracle]').forEach(b => b.onclick = () => {
+    const res = sim.castMiracle(b.dataset.miracle);
+    if (res?.ok) { toast(res.msg || '🌟 Miracle accompli'); sfx.faith(); burst(1, 0.9, '#e9b949', 34); }
+    else { toast(res?.reason || 'Miracle impossible'); sfx.error(); }
+    renderHUD(); renderPanel(true); save();
+  });
+  c.querySelectorAll('[data-edict]').forEach(el => el.onchange = () => {
+    if (sim.setEdict) sim.setEdict(el.dataset.edict, el.checked);
+    else if (sim.edicts) sim.edicts[el.dataset.edict] = el.checked;
+    toast(`${el.checked ? '📜 Édit en vigueur' : '📜 Édit abrogé'} : ${EDICTS[el.dataset.edict]?.name || el.dataset.edict}`);
+    sfx.click(); renderPanel(true); save();
+  });
+  c.querySelectorAll('[data-quick]').forEach(b => b.onclick = () => quickFix(b.dataset.quick));
+  const journalBtn = c.querySelector('#journalBtn');
+  if (journalBtn) journalBtn.onclick = exportJournal;
   if (keepScroll) c.scrollTop = scroll;
 }
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderPanel(); });
+const TAB_TITLES = { vue: '🧭 Vue', construire: '🏗️ Construire', peuple: '⭐ Peuple',
+  institutions: '🎓 Institutions', politique: '⚖️ Politique', monde: '🌍 Monde', chronique: '📜 Chronique' };
+const isMobileUI = () => matchMedia('(max-width: 860px)').matches;
+function setSheet(state) { // 'closed' | 'half' | 'full' (mobile seulement)
+  document.body.classList.toggle('sheet-closed', state === 'closed');
+  document.body.classList.toggle('sheet-full', state === 'full');
+  document.body.dataset.sheet = state;
+}
+function sheetState() { return document.body.dataset.sheet || 'half'; }
+function openSheet(state = 'half') { if (isMobileUI()) setSheet(state); }
+$('#sheetClose').onclick = () => setSheet('closed');
+$('#sheetToggle').onclick = () => setSheet(sheetState() === 'full' ? 'half' : 'full');
+$('#sheetHandle').onclick = () => setSheet(sheetState() === 'full' ? 'half' : 'full');
+// glisser la poignée : suit le doigt, s'accroche à la hauteur la plus proche
+(() => {
+  const handle = $('#sheetHandle'); const panel = $('#panel');
+  let startY = null, startH = 0, moved = false;
+  handle.addEventListener('pointerdown', e => {
+    startY = e.clientY; startH = panel.getBoundingClientRect().height; moved = false;
+    try { handle.setPointerCapture(e.pointerId); } catch {}
+  });
+  handle.addEventListener('pointermove', e => {
+    if (startY === null) return;
+    const dy = startY - e.clientY;
+    if (Math.abs(dy) > 8) moved = true;
+    if (moved) { panel.style.height = Math.max(90, startH + dy) + 'px'; panel.style.maxHeight = 'none'; }
+  });
+  const end = e => {
+    if (startY === null) return;
+    const dy = startY - e.clientY;
+    panel.style.height = ''; panel.style.maxHeight = '';
+    if (moved) {
+      if (dy < -90) setSheet('closed');
+      else if (dy > 90) setSheet('full');
+      else setSheet(sheetState() === 'closed' ? 'half' : sheetState());
+      handle.dataset.swallowClick = '1';
+      setTimeout(() => delete handle.dataset.swallowClick, 50);
+    }
+    startY = null;
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+  handle.addEventListener('click', e => { if (handle.dataset.swallowClick) e.stopImmediatePropagation(); }, true);
+})();
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  const same = tab === b.dataset.tab;
+  tab = b.dataset.tab;
+  renderPanel();
+  if (isMobileUI()) {
+    if (sheetState() === 'closed') setSheet('half');
+    else if (same) setSheet(sheetState() === 'full' ? 'closed' : 'full');
+    else setSheet('half');
+  }
+  sfx.click();
+});
 document.querySelectorAll('.speed button[data-speed]').forEach(b => b.onclick = () => {
   speed = +b.dataset.speed;
   document.querySelectorAll('.speed button[data-speed]').forEach(x => x.classList.toggle('on', x === b));
@@ -1489,6 +1826,36 @@ function districtsCard() {
     `<div class="person"><span><b>${esc(d.name)}</b><br><span class="muted">caractère ${d.character} · ${d.buildings} bâtiments</span></span>
      <span class="meta">${fmtC(d.housing)} logements<br>${fmtC(d.jobs)} emplois</span></div>`).join('')}</div>`;
 }
+
+function favorCard() {
+  if (!MIRACLES || sim.castMiracle === undefined) return '';
+  const max = sim.favorMax ? sim.favorMax() : 100;
+  const cards = Object.entries(MIRACLES).map(([id, m]) => {
+    const check = sim.canCastMiracle ? sim.canCastMiracle(id) : { ok: false, reason: '' };
+    return `<button class="miracle" data-miracle="${id}" ${check.ok ? '' : 'disabled'}
+      title="${esc(check.ok ? m.desc : check.reason)}">
+      <span class="ic">${m.icon}</span><span class="nm">${esc(m.name)}</span>
+      <span class="ds">${esc(m.desc)}</span>
+      <span class="cost">🌟 ${m.cost} faveur${check.ok ? '' : ' · ' + esc(check.reason)}</span>
+    </button>`;
+  }).join('');
+  return `<h3>🌟 Faveur divine et miracles</h3><div class="card">
+    <div class="person"><span><b>Faveur : ${Math.floor(sim.favor ?? 0)} / ${max}</b><br>
+      <span class="muted">Elle grandit avec la foi, les temples et le moral. Un miracle de temps en temps, jamais un bouton magique permanent.</span></span></div>
+    <div class="bar favor-bar"><i style="width:${Math.min(100, (sim.favor ?? 0) / max * 100)}%"></i></div>
+    <div class="miracle-grid">${cards}</div>
+  </div>`;
+}
+function edictsCard() {
+  if (!EDICTS || !sim.edicts) return '';
+  const rows = Object.entries(EDICTS).map(([id, e]) => `
+    <label class="switch"><span>${e.icon} <b>${esc(e.name)}</b><br>
+      <span class="muted">${esc(e.desc)}</span></span>
+      <input type="checkbox" data-edict="${id}" ${sim.edicts[id] ? 'checked' : ''}></label>`).join('');
+  return `<h3>📜 Édits du règne</h3>
+    <p class="muted">Des automatisations de gouvernement, chacune avec sa contrepartie. Pour les sessions de 5 minutes comme les longues veillées.</p>
+    ${rows}`;
+}
 function viewVue() {
   const jobs = {};
   for (const a of sim.agents) jobs[a.job] = (jobs[a.job] || 0) + 1;
@@ -1505,7 +1872,7 @@ function viewVue() {
     <div class="card stat"><div class="v">${fmtC(sim.effectiveHousing())}</div><div class="l">logement effectif</div></div>
     <div class="card stat"><div class="v">${Math.round(sim.unrest)}%</div><div class="l">agitation</div></div>
   </div>
-  ${tierCard()}${objectiveCard()}${alertsCard()}
+  ${tierCard()}${objectiveCard()}${alertsCard()}${favorCard()}
   ${servicesCard()}${capsCard()}
   <div class="grid2">
     <div class="card stat"><div class="v">${pctOf(sim.inequality || 0)}%</div><div class="l">inégalités</div></div>
@@ -2013,7 +2380,8 @@ function partiesCard() {
 }
 function viewLaws() {
   const L = sim.laws;
-  return `
+  return `${edictsCard()}
+  <h3>⚖️ Lois</h3>
   ${slider('taxes', '💰 Taux de taxes', 0, 60, L.taxes, ' %', 'Remplit le trésor, mais pèse sur le moral. Au-delà de 35 %, la révolte guette.')}
   ${slider('heuresTravail', '⏰ Heures de travail / jour', 4, 14, L.heuresTravail, ' h', 'Plus d’heures = plus de production, moins d’énergie et de moral.')}
   ${slider('aideSociale', '🤲 Aide sociale', 0, 100, L.aideSociale, ' %', 'Redistribue le trésor en nourriture et en apaisement.')}
@@ -2179,12 +2547,12 @@ function viewMonde() {
   const level = scaleLevel();
   const wars = sim.wars || [];
   return `<h2>Monde</h2>
-  <p class="muted">Échelle actuelle de la carte : <b>${level.label}</b> · civilisation : <b>${sim.tier.name}</b> ·
+  <p class="muted">${level.id === 'planete' || level.id === 'continent' ? '🌍 <b>Sphère 3D</b> : glisse sur la carte pour pivoter la planète, pince ou zoome pour t’approcher, touche un marqueur pour l’inspecter. ' : ''}Échelle actuelle de la carte : <b>${level.label}</b> · civilisation : <b>${sim.tier.name}</b> ·
   pays : <b>${fmtC(sim.countryPop())}</b> habitants${sim.militaryPower ? ` · puissance militaire ~${fmtC(sim.militaryPower())}` : ''}.
   Objectif lointain : le mode planétaire à 100 M d’habitants, par cohortes et personnages notables — jamais 100 M d’agents.</p>
   <div class="segmented" role="group" aria-label="Échelle de la carte">
-    ${[['village', '🏠 Village'], ['ville', '🏙️ Ville'], ['pays', '🗺️ Pays'], ['planete', '🌍 Planète']].map(([id, label]) =>
-      `<button data-scale="${id}" class="${level.id === id || (id === 'planete' && level.id === 'continent') ? 'on' : ''}">${label}</button>`).join('')}
+    ${[['village', '🏠 Village'], ['ville', '🏙️ Ville'], ['pays', '🗺️ Pays'], ['continent', '🧭 Continent'], ['planete', '🌍 Planète']].map(([id, label]) =>
+      `<button data-scale="${id}" class="${level.id === id ? 'on' : ''}">${label}</button>`).join('')}
   </div>
   ${wars.length ? `<div class="card" style="border-color:var(--danger)"><div class="obj-kicker">⚔️ Campagne en cours</div>
     ${wars.map(w => `<p>Guerre contre <b>${esc(w.neighbor)}</b> depuis l’an ${Math.floor(w.startDay / 360) + 1} ·
@@ -2249,6 +2617,7 @@ function viewChronicle() {
     : e.category === chronFilter);
   let html = `<h2>Chronique de ${esc(colonyName)}</h2>
   <p class="muted">${all.length} événements racontés depuis la fondation. Ils naissent de tes habitants, de tes lois et de ton histoire — aucune partie ne raconte la même.</p>
+  <div class="btn-row"><button id="journalBtn">📖 Exporter le journal de règne (.md)</button></div>
   <div class="chron-filters">${filters.map(([id, l]) => `<button data-chron="${id}" class="${chronFilter === id ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   if (!items.length) return html + '<div class="card">Rien à raconter pour l’instant. Laisse le temps passer : les histoires naissent des gens.</div>';
   let lastYear = null;
@@ -2259,6 +2628,24 @@ function viewChronicle() {
       <span class="t">${esc(e.title)}</span><p>${esc(e.text)}</p></div>`;
   }
   return html;
+}
+
+function exportJournal() {
+  const lines = [`# Journal de règne — ${colonyName}`, '',
+    `${sim.tier.name} · an ${sim.year()} · ${fmtC(sim.countryPop())} habitants · difficulté ${DIFFICULTIES[sim.difficulty]?.name || sim.difficulty}`,
+    `Naissances ${fmtC(sim.stats.naissances)} · morts ${fmtC(sim.stats.morts)} · migrants ${fmtC(sim.stats.migrants)} · révoltes ${sim.stats.revoltes}`, ''];
+  let lastYear = null;
+  for (const e of [...(sim.chronicle || [])].reverse()) {
+    if (e.year !== lastYear) { lines.push(`## An ${e.year}`, ''); lastYear = e.year; }
+    lines.push(`### ${e.major ? '★ ' : ''}${e.title}`, `*${e.season}, an ${e.year}${e.place ? ' · ' + e.place : ''}*`, '', e.text, '');
+  }
+  const blob = new Blob([lines.join('\n')], { type: 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `genese-journal-${colonyName.toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('📖 Journal de règne exporté');
 }
 function bindChronicle() {
   document.querySelectorAll('[data-chron]').forEach(b => b.onclick = () => { chronFilter = b.dataset.chron; renderPanel(); });
@@ -2414,6 +2801,15 @@ function loop(t) {
       if (!editing) renderPanel(true);
     }
   }
+  if (isGlobeLevel()) {
+    if (globe.intro < 1) globe.intro = Math.min(1, globe.intro + dt / 650);
+    if (!reducedMotion && activePointers.size === 0
+        && (Math.abs(globe.vRot) > 0.0004 || Math.abs(globe.vTilt) > 0.0004)) {
+      globe.rot += globe.vRot;
+      globe.tilt = Math.max(-1.15, Math.min(1.15, globe.tilt + globe.vTilt));
+      globe.vRot *= 0.94; globe.vTilt *= 0.94;
+    }
+  }
   drawMap(t);
 }
 
@@ -2460,7 +2856,8 @@ function begin(msg) {
   toast(msg);
   save();
   // pré-générer le continent en arrière-plan : premier dézoom sans à-coup
-  setTimeout(() => { try { continentCanvas(sim.season()); } catch {} }, 900);
+  setTimeout(() => { try { continentCanvas(sim.season()); planetTexture(sim.season()); } catch {} }, 900);
+  if (isMobileUI()) setSheet('half');
 }
 $('#victoryContinue').onclick = () => { $('#victory').hidden = true; };
 // crochets de test/captures (lecture seule de l'état, vues)
@@ -2468,6 +2865,11 @@ window.__geneseUI = {
   setScale: setScaleView,
   setTab: (t, sub) => { tab = t; if (sub) subTab[t] = sub; renderPanel(); },
   scale: () => scaleLevel().id,
+  globe: () => ({ ...globe }),
+  setGlobe: g => Object.assign(globe, g),
+  sheet: () => sheetState(),
+  setSheet,
+  sim: () => sim,
 };
 bindSound();
 let speedBeforeHidden = null;

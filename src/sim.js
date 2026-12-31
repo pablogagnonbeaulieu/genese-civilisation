@@ -57,6 +57,34 @@ export const DIFFICULTIES = {
     desc: 'Chantiers chers, bouches affamées, destin dramatique. Bonne chance.' },
 };
 
+// Faveur divine et miracles : le joueur est un dieu qui nomme et influence,
+// pas un gestionnaire tout-puissant. La faveur se régénère lentement (temples,
+// foi, moral), chaque miracle coûte cher et recharge longtemps : un coup de
+// pouce par saison ou par an, jamais un robinet de ressources.
+export const MIRACLES = {
+  pluie: { name: 'Pluie bienfaisante', icon: '🌧️', cost: 30, cooldownDays: 270,
+    desc: 'Les nuages s’ouvrent : nourriture, fin de la sécheresse, moral +2.' },
+  inspiration: { name: 'Inspiration', icon: '💡', cost: 40, cooldownDays: 360,
+    desc: 'Une idée traverse la cité : savoir, et la recherche en cours bondit.' },
+  apaisement: { name: 'Apaisement', icon: '🕊️', cost: 35, cooldownDays: 270,
+    desc: 'Les cœurs se calment : agitation −22, moral +5, moitié des malades guéris.' },
+  caravane: { name: 'Caravane providentielle', icon: '🐫', cost: 30, cooldownDays: 360,
+    desc: 'Des marchands lointains arrivent chargés : pièces, nourriture, relations +4.' },
+};
+
+// Édits du règne : automatisations de gestion, chacune avec sa contrepartie.
+// accueil attire mais tend les relations internes à grande échelle ;
+// rationAuto évite d'oublier le rationnement ; entretien coûte des pièces
+// chaque jour pour que les services ne s'effondrent pas en déficit.
+export const EDICTS = {
+  accueil: { name: 'Terre d’accueil', icon: '🧳',
+    desc: 'Attractivité migratoire +35 % environ ; au-delà de 200 habitants, les tensions d’accueil font monter l’agitation.' },
+  rationAuto: { name: 'Rationnement automatique', icon: '🍞',
+    desc: 'Le rationnement s’active sous 45 jours de réserves et se lève au-delà de 90 jours, sans y penser.' },
+  entretien: { name: 'Entretien des services', icon: '🔧',
+    desc: 'Le trésor paie chaque jour (0,004 pièce/habitant) : les services en déficit ne se dégradent presque plus.' },
+};
+
 // upkeep = pièces/jour d'entretien ; days = durée de chantier ;
 // service/serviceCap = habitants desservis par bâtiment achevé.
 export const BUILDINGS = {
@@ -270,6 +298,14 @@ export class Sim {
     this.stats = { naissances: 0, morts: 0, migrants: 0, revoltes: 0, crimes: 0 };
     this.aggregatePop = 0; // population au-delà des agents individuels
     this.unrest = 0;
+    // Faveur divine, miracles, édits du règne, relèvement anti-soft-lock.
+    this.favor = 35;
+    this._miracleCooldowns = {}; // id -> jour où le miracle redevient disponible
+    this.edicts = { accueil: false, rationAuto: false, entretien: false };
+    this._accueilTension = 0; // agitation accumulée par l'édit d'accueil (grande ville)
+    this._entretienPaid = false; // l'entretien du jour a-t-il été payé ?
+    this._lastReliefDay = -100000; // dernier relèvement (errants accueillis)
+    this._lastAbove14Day = 0; // dernier jour où la population dépassait 14
     this.pollution = 0;
     this.drought = 0; this.epidemic = 0; this.epidemicName = null;
     this.priceIndex = 1; // prix du marché : rareté alimentaire et taxes
@@ -354,7 +390,10 @@ export class Sim {
   services() {
     const pop = Math.max(1, this.pop);
     const cap = (type) => this.countB(type) * (BUILDINGS[type].serviceCap || 0);
-    const deficitFactor = this._deficit && pop >= 100 ? 0.72 : 1;
+    // Édit d'entretien payé : le trésor absorbe le déficit, les services
+    // tiennent (0,97 au lieu de 0,72). Non payé ou édit éteint : dégradation.
+    const deficitFactor = this._deficit && pop >= 100
+      ? (this.edicts?.entretien && this._entretienPaid ? 0.97 : 0.72) : 1;
     const out = {
       eau: Math.min(1, (pop * 0.46 + cap('aqueduc')) / pop),
       sante: Math.min(1, (pop * 0.36 + cap('clinique') * deficitFactor) / pop),
@@ -1112,6 +1151,136 @@ export class Sim {
     });
   }
 
+  // ---------- faveur divine, miracles, édits, relèvement ----------
+  favorMax() {
+    return Math.min(150, 100 + this.countB('temple') * 10 + (this.faith ? 15 : 0));
+  }
+  canCastMiracle(id) {
+    const m = MIRACLES[id];
+    if (!m) return { ok: false, reason: 'Miracle inconnu.' };
+    const readyDay = this._miracleCooldowns?.[id] || 0;
+    if (this.day < readyDay)
+      return { ok: false, reason: `Recharge : encore ${readyDay - this.day} jour${readyDay - this.day > 1 ? 's' : ''} avant de pouvoir recommencer.` };
+    if ((this.favor || 0) < m.cost)
+      return { ok: false, reason: `Faveur insuffisante : ${Math.floor(this.favor || 0)}/${m.cost}.` };
+    return { ok: true, reason: 'Prêt.' };
+  }
+  // Gain borné par le plafond de stockage (×1,15 de marge) : un miracle
+  // remplit les greniers, il ne crée pas de stocks absurdes.
+  _gainCapped(key, gain, cap) {
+    const ceiling = cap * 1.15;
+    if (this.res[key] < ceiling) this.res[key] = Math.min(ceiling, this.res[key] + gain);
+  }
+  _boostMood(amount) {
+    for (const a of this.agents) a.mood = Math.min(98, a.mood + amount);
+  }
+  castMiracle(id) {
+    const check = this.canCastMiracle(id);
+    if (!check.ok) return { ok: false, reason: check.reason };
+    const m = MIRACLES[id];
+    const pop = this.pop;
+    this.favor -= m.cost;
+    this._miracleCooldowns = this._miracleCooldowns || {};
+    this._miracleCooldowns[id] = this.day + m.cooldownDays;
+    let msg;
+    if (id === 'pluie') {
+      const gain = Math.max(60, pop * 2.2);
+      this._gainCapped('nourriture', gain, this.foodCap());
+      this.drought = 0;
+      this._boostMood(2);
+      msg = `🌧️ Miracle de la pluie : les nuages s’ouvrent sur la colonie, les champs boivent et les greniers se remplissent (+${Math.round(gain)} nourriture).`;
+      this.pushLog(msg, 'foi');
+    } else if (id === 'inspiration') {
+      const gain = Math.max(40, pop * 0.8);
+      this._gainCapped('savoir', gain, this.savoirCap());
+      let researchNote = '';
+      if (this.research) {
+        const tech = TECHS.find(t => t.id === this.research);
+        if (tech) {
+          this.researchProgress = Math.min(tech.cost, (this.researchProgress || 0) + tech.cost * 0.3);
+          researchNote = ` La recherche (${tech.name.toLowerCase()}) fait un bond.`;
+        }
+      }
+      msg = `💡 Miracle de l’inspiration : une idée traverse la cité comme une étincelle (+${Math.round(gain)} savoir).${researchNote}`;
+      this.pushLog(msg, 'foi');
+    } else if (id === 'apaisement') {
+      this.unrest = Math.max(0, this.unrest - 22);
+      this._boostMood(5);
+      const sick = this.agents.filter(a => a.sick > 0);
+      const healed = Math.ceil(sick.length / 2);
+      for (let i = 0; i < healed; i++) sick[i].sick = 0;
+      msg = `🕊️ Miracle de l’apaisement : les cœurs se calment, les querelles s’éteignent${healed ? ` et ${healed} malade${healed > 1 ? 's se relèvent' : ' se relève'}` : ''}.`;
+      this.pushLog(msg, 'foi');
+    } else { // caravane
+      const pieces = Math.max(50, pop * 0.9);
+      const food = Math.max(40, pop * 1.1);
+      this._gainCapped('pieces', pieces, this.treasuryCap());
+      this._gainCapped('nourriture', food, this.foodCap());
+      for (const n of this.neighbors || []) if (!n.annexed) n.relation = Math.min(100, n.relation + 4);
+      msg = `🐫 Miracle de la caravane : des marchands lointains arrivent chargés de grain et de pièces (+${Math.round(pieces)} pièces, +${Math.round(food)} nourriture), et les voisins sourient.`;
+      this.pushLog(msg, 'joie');
+    }
+    return { ok: true, msg };
+  }
+  setEdict(id, on) {
+    if (!EDICTS[id]) return false;
+    if (!this.edicts) this.edicts = { accueil: false, rationAuto: false, entretien: false };
+    this.edicts[id] = !!on;
+    return true;
+  }
+  // Quotidien : régénération de la faveur, tensions d'accueil.
+  // Mensuel : rationnement automatique et relèvement anti-soft-lock.
+  // Tout est O(1) : tick() est appelé des milliers de fois par les tests.
+  divineTick() {
+    if (this.pop > 14) this._lastAbove14Day = this.day;
+    const temples = this.countB('temple');
+    let rate = 0.06 + Math.min(0.3, temples * 0.05) + (this.faith ? 0.04 : 0);
+    const mood = this.avgMood ?? 50;
+    rate *= mood < 40 ? 0.5 : mood > 75 ? 1.3 : 1;
+    this.favor = Math.min(this.favorMax(), (this.favor || 0) + rate);
+    // Édit d'accueil : +0,01 d'agitation par jour au-delà de 200 habitants,
+    // accumulée (plafond 6) puis résorbée quand l'édit s'éteint ou la ville
+    // rapetisse. Elle s'ajoute à l'agitation calculée dans social().
+    if (this.edicts?.accueil && this.pop > 200)
+      this._accueilTension = Math.min(6, (this._accueilTension || 0) + 0.01);
+    else if (this._accueilTension > 0)
+      this._accueilTension = Math.max(0, this._accueilTension - 0.02);
+    if (this.day % 30 !== 0) return; // le reste est mensuel
+    // Édit de rationnement automatique : bascule selon les réserves.
+    if (this.edicts?.rationAuto && this.pop > 0) {
+      const foodDays = this.res.nourriture / (this.pop * 0.62);
+      if (foodDays < 45 && !this.laws.rationnement) {
+        this.laws.rationnement = true;
+        this.pushLog(`🍞 Édit de rationnement : les réserves tombent à ${Math.floor(foodDays)} jours, les rations sont réduites par décret.`, 'alerte');
+      } else if (foodDays > 90 && this.laws.rationnement) {
+        this.laws.rationnement = false;
+        this.pushLog(`🍞 Édit de rationnement : les greniers sont pleins (${Math.floor(foodDays)} jours de réserves), le rationnement est levé.`, 'joie');
+      }
+    }
+    // Relèvement anti-soft-lock : pas de game over, on se relève toujours.
+    // Une colonie minuscule (≤ 14) étouffée par un régime oppressif, ou
+    // stagnante depuis des années, accueille des errants — au plus une fois
+    // tous les deux ans, donc le régime extrême reste nettement pire qu'un
+    // régime équilibré, mais il ne fige plus à 3-6 habitants pour toujours.
+    if (this.pop <= 14 && this.day > 720 && this.day - (this._lastReliefDay ?? -100000) > 720) {
+      const L = this.laws;
+      const oppressive = L.taxes >= 35 || L.heuresTravail >= 11 || L.immigration <= 20;
+      const stagnant = this.day - (this._lastAbove14Day || 0) > 1800;
+      if (oppressive || stagnant) {
+        const n = 3 + Math.floor(this.rng() * 2); // 3 à 4 voyageurs, jeunes adultes
+        for (let i = 0; i < n; i++) this.spawn(Math.floor(this.rand(18, 36)));
+        this.stats.migrants += n;
+        // Ils n'arrivent pas les mains vides : provisions partagées, et
+        // l'espoir d'un sang neuf calme la colonie.
+        this._gainCapped('nourriture', Math.max(30, n * 10), this.foodCap());
+        this._boostMood(3);
+        this.unrest = Math.max(0, this.unrest - 5);
+        this._lastReliefDay = this.day;
+        this.pushLog(`Des errants demandent asile : ${n} voyageurs épuisés rejoignent la colonie, partagent leurs provisions et le feu. La colonie se relève.`, 'joie');
+      }
+    }
+  }
+
   // ---------- boucle principale : 1 jour ----------
   tick() {
     this.day++;
@@ -1131,6 +1300,7 @@ export class Sim {
     this.researchTick();
     this.economy(workers);
     this.migration();
+    this.divineTick(); // faveur, édits mensuels, relèvement anti-soft-lock
     this.neighborTick();
     this.warTick();
     this.wonderTick();
@@ -1372,7 +1542,7 @@ export class Sim {
     this.unrest = Math.max(0, Math.min(100,
       (55 - this.avgMood) * 1.7 + Math.max(0, L.taxes - 22) * 1.15
       + (L.heuresTravail - 9) * 4 - security * 16 - (this.faith ? 4 : 0)
-      + (this.famine ? 16 : 0) + this.inequality * 14 + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + eventModifier(this, 'unrest')));
+      + (this.famine ? 16 : 0) + this.inequality * 14 + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + (this._accueilTension || 0) + eventModifier(this, 'unrest')));
     // crime
     if (this.rng() < this.unrest / 9000 && this.pop > 40) {
       this.stats.crimes++;
@@ -1513,6 +1683,18 @@ export class Sim {
     const collected = taxBase * (L.taxes / 100) * efficiency * 1.55
       * (this.regime === 'monarchie' ? 1.25 : this.regime === 'commune' ? 0.78 : 1);
     this.res.pieces += collected;
+    // Édit d'entretien : le trésor paie chaque jour pour que les services
+    // ne se dégradent pas en déficit (voir services()). Tout ou rien :
+    // si le trésor ne peut pas payer, l'édit ne protège pas ce jour-là.
+    this._entretienPaid = false;
+    if (this.edicts?.entretien) {
+      const cost = Math.max(0.2, this.pop * 0.004);
+      this._entretienCost = cost;
+      if (this.res.pieces >= cost) {
+        this.res.pieces -= cost;
+        this._entretienPaid = true;
+      }
+    }
     // Entretien réel de chaque bâtiment achevé + salaires publics.
     let upkeep = 0;
     for (const [type, n] of Object.entries(this.buildingCounts()))
@@ -1552,10 +1734,13 @@ export class Sim {
     const jobsFree = Math.max(0, this.jobsTotal() - (this._jobCounts ? Object.entries(this._jobCounts)
       .filter(([j]) => !['cueilleur','enfant','retraite','sans'].includes(j)).reduce((sum, [, n]) => sum + n, 0) : 0));
     if (room > 0 && foodDays > 16 && this.foodRatio > 0.85) {
-      const attract = (this.avgMood - 50) / 42 + (this.laws.immigration - 50) / 75
+      const baseAttract = (this.avgMood - 50) / 42 + (this.laws.immigration - 50) / 75
         + (svc.index - 0.55) * 1.1 + (jobsFree > 4 ? 0.35 : 0)
         + (this.pop < 20 ? 0.8 : 0) + (this.hasWonder('phare') ? 0.3 : 0)
         + (this.hasTradition('accueil') ? 0.35 : 0) - this.unrest / 130;
+      // Édit d'accueil : +35 % d'attractivité quand elle est positive, plus
+      // un socle qui aide même une colonie mal aimée à attirer quelqu'un.
+      const attract = baseAttract + (this.edicts?.accueil ? 0.22 + Math.max(0, baseAttract) * 0.35 : 0);
       if (attract > 0) {
         const cap = this.pop < 40 ? (this.day % 60 === 0 ? 1 : 0) : Math.max(1, Math.round(this.pop * (0.0048 + Math.max(0, this.tierIdx - 2) * 0.0022) * this.diff().growth)); // les grandes villes attirent
         const n = Math.min(room, cap, Math.max(0, Math.round(attract * cap * this.rand(0.5, 1.3))));
@@ -1997,6 +2182,9 @@ export class Sim {
       projects: this.projects || [], settlements: this.settlements || [],
       parties: this.parties || [], prodigies: this.prodigies || [], awards: this.awards || [],
       lastAwardYear: this._lastAwardYear || 0, lastElectionYear: this._lastElectionYear || 0, wars: this.wars || [],
+      favor: this.favor ?? 35, miracleCooldowns: this._miracleCooldowns || {},
+      edicts: this.edicts || { accueil: false, rationAuto: false, entretien: false },
+      lastReliefDay: this._lastReliefDay ?? -100000, lastAbove14Day: this._lastAbove14Day || 0,
     });
   }
   static deserialize(json) {
@@ -2049,6 +2237,18 @@ export class Sim {
     s.projects = d.projects || []; s.settlements = d.settlements || [];
     s.parties = d.parties || []; s.prodigies = d.prodigies || []; s.awards = d.awards || [];
     s._lastAwardYear = d.lastAwardYear || 0; s._lastElectionYear = d.lastElectionYear || 0; s.wars = d.wars || [];
+    // Faveur / miracles / édits : anciennes sauvegardes sans ces champs ->
+    // défauts doux (faveur 35, aucun cooldown, édits éteints), rien ne se perd.
+    s.favor = typeof d.favor === 'number' ? d.favor : 35;
+    s._miracleCooldowns = (d.miracleCooldowns && typeof d.miracleCooldowns === 'object')
+      ? { ...d.miracleCooldowns } : {};
+    s.edicts = { accueil: false, rationAuto: false, entretien: false };
+    if (d.edicts && typeof d.edicts === 'object')
+      for (const id of Object.keys(s.edicts)) s.edicts[id] = !!d.edicts[id];
+    s._lastReliefDay = typeof d.lastReliefDay === 'number' ? d.lastReliefDay : -100000;
+    s._lastAbove14Day = typeof d.lastAbove14Day === 'number' ? d.lastAbove14Day : (d.day || 0);
+    s._accueilTension = 0; s._entretienPaid = false;
+    delete s.miracleCooldowns; delete s.lastReliefDay; delete s.lastAbove14Day;
     nextId = d.nextId || 100000;
     return s;
   }
