@@ -58,6 +58,11 @@ const settings = {
 let simPhase = 0.32; // phase jour/nuit du temps de simulation (point 25)
 let lastSeasonSeen = null, seasonFade = 0, previousSeason = null;
 let camTween = null;
+// Navigation fluide (retour Pablo 2026-12-31) : inertie pan, zoom molette
+// lissé vers une cible, aucun re-rendu DOM pendant un geste carte.
+let camVel = { x: 0, y: 0 };       // unités monde / ms
+let wheelZoom = null;               // {zoom, px, py} cible molette/trackpad
+let gestureActive = false;          // doigt(s) sur la carte
 let placingCandidate = null;
 // Sphère planète : rotation/inclinaison/zoom propres, inertie douce.
 const globe = { rot: 0.6, tilt: 0.38, zoom: 1, vRot: 0, vTilt: 0, intro: 0, selected: null };
@@ -251,6 +256,29 @@ function setScaleView(id) {
   updateScaleBadge(true);
 }
 function homeCam() { setScaleView(sim.pop >= 600 ? 'ville' : 'village'); }
+// Zoom CONTINU village ↔ planète (retour Pablo 2026-12-31) : dézoomer
+// traverse ville → pays → continent → sphère sans mur ni bouton, zoomer
+// depuis la sphère redescend jusqu'au village. Hystérésis : on entre
+// dans la sphère sous 100 px/unité, on en sort au-dessus de 128, pour
+// ne jamais osciller au seuil. La taille de la sphère suit le dézoom.
+function enterGlobeContinuous() {
+  const u = unit();
+  globe.zoom = Math.max(0.5, Math.min(1.22, 1.22 * Math.sqrt(u / 105)));
+  globe.intro = 1; globe.vRot = globe.vTilt = 0;
+  if (matchMedia('(max-width: 860px)').matches) setSheet('closed');
+  updateScaleBadge(true);
+}
+function syncCamToGlobe() {
+  // L'échelle affichée (continent/planète) suit la taille de la sphère.
+  cam.zoom = 105 * Math.pow(globe.zoom / 1.22, 2) / Math.max(1, unitBase());
+  clampCam(); updateScaleBadge(true);
+}
+function exitGlobeContinuous() {
+  cam.zoom = 128 / Math.max(1, unitBase());
+  cam.x = 1; cam.y = 1; clampCam();
+  globe.zoom = 1;
+  updateScaleBadge(true);
+}
 let scaleBadgeText = '';
 function updateScaleBadge(force = false) {
   const el = $('#scaleBadge');
@@ -845,11 +873,13 @@ let sphereCache = { key: '', cv: null };
 function sphereCanvas(season, dragging, t = 0) {
   const { R } = globeGeometry();
   const target = Math.round(R * 2 * dpr);
-  const size = dragging ? Math.max(300, Math.min(448, target))
+  // Pendant le pivot, la sphère est recalculée pixel par pixel : une
+  // résolution réduite (nette au repos) garde le geste à 60 fps sur iPhone.
+  const size = dragging ? Math.max(240, Math.min(320, target))
     : Math.max(400, Math.min(640, target));
   const cloudBucket = motionScale() ? Math.floor(t / 900) : 0;
   const key = [season, sim.worldSeed ?? sim.seed ?? 0, size,
-    Math.round(globe.rot * 400), Math.round(globe.tilt * 400), cloudBucket,
+    Math.round(globe.rot * (dragging ? 160 : 400)), Math.round(globe.tilt * (dragging ? 160 : 400)), dragging ? 0 : cloudBucket,
     Math.round(Math.min(1, sim.countryPop() / 20000) * 10)].join(':');
   if (sphereCache.key === key && sphereCache.cv) return sphereCache.cv;
   const px = renderSpherePixels(planetTexture(season), size, globe.rot, globe.tilt, {
@@ -1431,7 +1461,7 @@ function drawMinimap(t) {
   if (!cv || W <= 860 || getComputedStyle(cv).display === 'none') return;
   const lvl = scaleLevel().id;
   cv.style.display = (lvl === 'continent' || lvl === 'planete') ? 'none' : '';
-  if (t - minimapAt < 160) return;
+  if (t - minimapAt < 160 || gestureActive) return;
   minimapAt = t;
   const g = cv.getContext('2d');
   const S = cv.width;
@@ -1611,66 +1641,129 @@ canvas.addEventListener('click', e => {
   if (bestB) inspectBuilding(bestB);
   else $('#inspector').hidden = true;
 });
+// ---------- gestes carte : pan, pincement, sphère (navigation fluide) ----------
+// Retour Pablo 2026-12-31 : « parfois on dézoome et c'est la page complète
+// qui dézoome, ou l'inverse ; pas hyper fluide ».
+// Causes corrigées ici : (1) seul le canvas avait touch-action:none — un
+// pincement commencé sur un bouton/badge/feuille zoomait la PAGE sur iOS
+// Safari (voir style.css + gesturestart ci-dessous) ; (2) le pincement
+// était ancré au centre initial, sans suivre le déplacement des deux
+// doigts ; (3) lever un doigt après un pincement tuait le pan du doigt
+// restant ; (4) aucun lissage/inertie pan ; (5) getBoundingClientRect à
+// chaque pointermove (recalcul de layout) ; (6) re-rendu du panneau
+// pendant le geste (voir boucle).
 const activePointers = new Map();
 let dragStart = null, pinchStart = null, dragged = false;
+let canvasRect = null, lastTap = { t: 0, x: 0, y: 0 };
+const refreshCanvasRect = () => { canvasRect = canvas.getBoundingClientRect(); return canvasRect; };
+addEventListener('resize', () => { canvasRect = null; });
+// iOS Safari : le pincement de page passe par gesturestart, pas par les
+// pointer events. Le bloquer partout sauf dans un champ de saisie : le
+// zoom de la carte/sphère reste le seul zoom, les menus gardent leur
+// scroll tactile normal (touch-action:pan-y sur la feuille).
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(type, e => {
+    if (!e.target.closest?.('input,select,textarea')) e.preventDefault();
+  }, { passive: false });
+}
+// Filet de sécurité vieux Safari : un toucher multi-doigts né sur la
+// carte ne doit jamais scroller/zoomer la page. La feuille et la nav
+// sont hors de #mapwrap : leur scroll n'est pas touché.
+$('#mapwrap').addEventListener('touchmove', e => {
+  if (e.touches.length > 1) e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+function beginDrag(p) {
+  dragStart = { id: p.id, x: p.x, y: p.y, camX: cam.x, camY: cam.y,
+    rot: globe.rot, tilt: globe.tilt,
+    lastX: p.x, lastY: p.y, lastT: performance.now(), vx: 0, vy: 0 };
+  globe.vRot = globe.vTilt = 0;
+  camVel = { x: 0, y: 0 };
+}
+function beginPinch() {
+  const [p1, p2] = [...activePointers.values()];
+  pinchStart = { d: Math.max(1, Math.hypot(p1.x - p2.x, p1.y - p2.y)),
+    cx: (p1.x + p2.x) / 2, cy: (p1.y + p2.y) / 2,
+    zoom: cam.zoom, globeZoom: globe.zoom };
+  dragStart = null;
+  camVel = { x: 0, y: 0 };
+  wheelZoom = null;
+}
 canvas.addEventListener('pointerdown', e => {
-  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  e.preventDefault();
+  refreshCanvasRect();
+  activePointers.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY });
   try { canvas.setPointerCapture(e.pointerId); } catch {}
-  if (activePointers.size === 2) {
-    const [p1, p2] = [...activePointers.values()];
-    const rect = canvas.getBoundingClientRect();
-    pinchStart = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y), zoom: cam.zoom, globeZoom: globe.zoom,
-      cx: (p1.x + p2.x) / 2 - rect.left, cy: (p1.y + p2.y) / 2 - rect.top,
-      world: screenToWorld((p1.x + p2.x) / 2 - rect.left, (p1.y + p2.y) / 2 - rect.top) };
-    dragStart = null;
-  } else if (placing) {
-    const r = canvas.getBoundingClientRect();
-    pointerPos = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+  gestureActive = true;
+  camTween = null; wheelZoom = null;
+  if (activePointers.size === 2) { beginPinch(); dragged = true; }
+  else if (placing) {
+    pointerPos = screenToWorld(e.clientX - canvasRect.left, e.clientY - canvasRect.top);
     placingCandidate = { ...pointerPos };
     updatePlacingBar();
-  } else if (!placing) {
-    dragStart = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y,
-      rot: globe.rot, tilt: globe.tilt, lastX: e.clientX, lastY: e.clientY, lastT: performance.now() };
-    globe.vRot = globe.vTilt = 0;
+  } else {
+    beginDrag({ id: e.pointerId, x: e.clientX, y: e.clientY });
     dragged = false;
   }
 });
 canvas.addEventListener('pointermove', e => {
-  const r = canvas.getBoundingClientRect();
+  const r = canvasRect || refreshCanvasRect();
   pointerPos = screenToWorld(e.clientX - r.left, e.clientY - r.top);
-  if (placing && activePointers.has(e.pointerId)) {
+  if (!activePointers.has(e.pointerId)) return;
+  // Événements coalescés : le dernier point suffit pour la position,
+  // mais la vélocité gagne en précision sur les écrans 120 Hz.
+  const pts = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  const last = pts[pts.length - 1] || e;
+  activePointers.set(e.pointerId, { id: e.pointerId, x: last.clientX, y: last.clientY });
+  if (placing && activePointers.size === 1) {
     placingCandidate = { ...pointerPos };
     updatePlacingBar();
+    return;
   }
-  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinchStart && activePointers.size === 2) {
     const [p1, p2] = [...activePointers.values()];
-    const d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
-    const ratio = d / Math.max(1, pinchStart.d);
+    const d = Math.max(1, Math.hypot(p1.x - p2.x, p1.y - p2.y));
+    const cx = (p1.x + p2.x) / 2, cy = (p1.y + p2.y) / 2;
     if (isGlobeLevel()) {
-      globe.zoom = Math.max(0.55, Math.min(2.6, pinchStart.globeZoom * ratio));
-      if (globe.zoom <= 0.56 && ratio < 0.92) setScaleView('pays'); // dézoomer sort de la sphère
+      const nz = pinchStart.globeZoom * Math.pow(d / pinchStart.d, 1.35);
+      if (nz > 1.42 && d > pinchStart.d) { exitGlobeContinuous(); }
+      else { globe.zoom = Math.max(0.5, Math.min(1.42, nz)); syncCamToGlobe(); }
+      // Pivoter en pinçant : le déplacement du centre tourne la sphère.
+      const { R } = globeGeometry();
+      globe.rot += (cx - pinchStart.cx) / Math.max(80, R) * 1.15;
+      globe.tilt = Math.max(-1.15, Math.min(1.15,
+        globe.tilt + (cy - pinchStart.cy) / Math.max(80, R) * 0.9));
     } else {
-      cam.zoom = pinchStart.zoom * ratio; clampCam();
-      // Pincement ancré au point focal (point 28).
-      const nowWorld = screenToWorld(pinchStart.cx, pinchStart.cy);
-      cam.x += pinchStart.world.x - nowWorld.x;
-      cam.y += pinchStart.world.y - nowWorld.y;
+      // Zoom ancré au centre COURANT des deux doigts + pan du centre :
+      // la carte suit les doigts 1:1, sans retard ni saut.
+      const anchor = screenToWorld(cx - r.left, cy - r.top);
+      cam.zoom = pinchStart.zoom * Math.pow(d / pinchStart.d, 1.45);
       clampCam();
-      if (isGlobeLevel()) { globe.intro = reducedMotion ? 1 : 0; globe.zoom = 1; }
+      const now = screenToWorld(cx - r.left, cy - r.top);
+      cam.x += anchor.x - now.x - (cx - pinchStart.cx) / unit();
+      cam.y += anchor.y - now.y - (cy - pinchStart.cy) / unit();
+      clampCam();
+      if (unit() < 100) enterGlobeContinuous();
     }
+    pinchStart = { ...pinchStart, d, cx, cy, zoom: cam.zoom, globeZoom: globe.zoom };
     dragged = true;
-  } else if (dragStart && !placing) {
-    const dx = e.clientX - dragStart.x, dy = e.clientY - dragStart.y;
+  } else if (dragStart && dragStart.id === e.pointerId && !placing) {
+    const dx = last.clientX - dragStart.x, dy = last.clientY - dragStart.y;
     if (Math.hypot(dx, dy) > 7) dragged = true;
+    const now = performance.now(), dtm = Math.max(1, now - dragStart.lastT);
+    const ivx = (last.clientX - dragStart.lastX) / dtm; // px/ms
+    const ivy = (last.clientY - dragStart.lastY) / dtm;
+    dragStart.vx = dragStart.vx * 0.65 + ivx * 0.35;
+    dragStart.vy = dragStart.vy * 0.65 + ivy * 0.35;
+    dragStart.lastX = last.clientX; dragStart.lastY = last.clientY; dragStart.lastT = now;
     if (isGlobeLevel()) {
       const { R } = globeGeometry();
       globe.rot = dragStart.rot + dx / Math.max(80, R) * 1.15;
       globe.tilt = Math.max(-1.15, Math.min(1.15, dragStart.tilt + dy / Math.max(80, R) * 0.9));
-      const now = performance.now(), dtm = Math.max(8, now - dragStart.lastT);
-      globe.vRot = Math.max(-0.07, Math.min(0.07, (e.clientX - dragStart.lastX) / Math.max(80, R) * 1.15 / dtm * 16));
-      globe.vTilt = Math.max(-0.05, Math.min(0.05, (e.clientY - dragStart.lastY) / Math.max(80, R) * 0.9 / dtm * 16));
-      dragStart.lastX = e.clientX; dragStart.lastY = e.clientY; dragStart.lastT = now;
+      globe.vRot = Math.max(-0.07, Math.min(0.07, dragStart.vx * 16 / Math.max(80, R) * 1.15));
+      globe.vTilt = Math.max(-0.05, Math.min(0.05, dragStart.vy * 16 / Math.max(80, R) * 0.9));
     } else {
       cam.x = dragStart.camX - dx / unit();
       cam.y = dragStart.camY - dy / unit();
@@ -1679,27 +1772,81 @@ canvas.addEventListener('pointermove', e => {
   }
 });
 const endPointer = e => {
+  const wasPinch = !!pinchStart;
+  const wasDrag = dragStart && dragStart.id === e.pointerId;
   activePointers.delete(e.pointerId);
+  if (activePointers.size === 1 && wasPinch) {
+    // Bascule 2 → 1 doigt : le doigt restant reprend le pan là où il
+    // est, sans saut de caméra (avant : pan mort jusqu'au prochain toucher).
+    pinchStart = null;
+    if (!placing) beginDrag([...activePointers.values()][0]);
+    return;
+  }
   if (activePointers.size < 2) pinchStart = null;
-  if (activePointers.size === 0) dragStart = null;
+  if (activePointers.size === 0) {
+    gestureActive = false;
+    // Inertie pan : la carte glisse puis freine, comme une vraie carte.
+    if (wasDrag && dragged && !placing && !isGlobeLevel() && motionScale()
+        && performance.now() - dragStart.lastT < 90) {
+      const u = unit();
+      camVel = { x: -dragStart.vx / u, y: -dragStart.vy / u };
+      const sp = Math.hypot(camVel.x, camVel.y), max = 0.004;
+      if (sp > max) { camVel.x *= max / sp; camVel.y *= max / sp; }
+      if (sp < 0.00004) camVel = { x: 0, y: 0 };
+    }
+    // Double-tap tactile : zoomer vers le point touché (le double-clic
+    // bureau garde son recentrage). Jamais pendant un placement.
+    if (!dragged && !placing && e.pointerType !== 'mouse') {
+      const now = performance.now();
+      if (now - lastTap.t < 330 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 48) {
+        lastTap = { t: 0, x: 0, y: 0 };
+        const r = canvasRect || refreshCanvasRect();
+        if (isGlobeLevel()) {
+          if (globe.zoom * 1.45 > 1.42) exitGlobeContinuous();
+          else { globe.zoom = Math.min(1.42, globe.zoom * 1.45); syncCamToGlobe(); }
+        }
+        else {
+          const anchor = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+          const to = { zoom: Math.min(ZOOM_MAX, cam.zoom * 1.9), x: cam.x, y: cam.y };
+          const keep = { ...cam };
+          Object.assign(cam, to); clampCam();
+          const nowW = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+          to.x = cam.x + anchor.x - nowW.x; to.y = cam.y + anchor.y - nowW.y;
+          Object.assign(cam, keep);
+          if (motionScale()) camTween = { from: { ...cam }, to, start: now, dur: 280 };
+          else { Object.assign(cam, to); clampCam(); }
+        }
+        dragged = true; // pas d'inspecteur sur le second tap
+      } else lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+    dragStart = null;
+  }
 };
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('wheel', e => {
-  e.preventDefault();
+  e.preventDefault(); // jamais de scroll/zoom de page depuis la carte
+  // deltaMode : lignes (Firefox) vs pixels ; ctrl+molette = pincement
+  // trackpad, beaucoup plus fin que la molette crantée.
+  const unitPx = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? H : 1;
+  const dy = e.deltaY * unitPx;
+  const factor = Math.exp(-dy * (e.ctrlKey ? 0.0085 : 0.0016));
   if (isGlobeLevel()) {
-    globe.zoom = Math.max(0.55, Math.min(2.6, globe.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
-    if (globe.zoom <= 0.56 && e.deltaY > 0) setScaleView('pays');
+    const nz = globe.zoom * factor;
+    if (nz > 1.42 && dy < 0) {
+      exitGlobeContinuous();
+      const r = canvasRect || refreshCanvasRect();
+      wheelZoom = { zoom: Math.min(ZOOM_MAX, cam.zoom * factor),
+        px: e.clientX - r.left, py: e.clientY - r.top };
+    } else { globe.zoom = Math.max(0.5, Math.min(1.42, nz)); syncCamToGlobe(); }
     return;
   }
-  const r = canvas.getBoundingClientRect();
-  const before = screenToWorld(e.clientX - r.left, e.clientY - r.top);
-  cam.zoom *= e.deltaY < 0 ? 1.14 : 0.875;
-  clampCam();
-  const after = screenToWorld(e.clientX - r.left, e.clientY - r.top);
-  cam.x += before.x - after.x; cam.y += before.y - after.y;
-  clampCam();
-  if (isGlobeLevel()) { globe.intro = reducedMotion ? 1 : 0; globe.zoom = 1; }
+  // Zoom lissé vers une cible, ancré au curseur à chaque frame (boucle).
+  const r = canvasRect || refreshCanvasRect();
+  const base = wheelZoom ? wheelZoom.zoom : cam.zoom;
+  wheelZoom = { zoom: Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, base * factor)),
+    px: e.clientX - r.left, py: e.clientY - r.top };
+  camTween = null; camVel = { x: 0, y: 0 };
 }, { passive: false });
 canvas.addEventListener('dblclick', () => {
   if (isGlobeLevel()) { globe.rot = 0.6; globe.tilt = 0.38; globe.zoom = scaleLevel().id === 'continent' ? 1.22 : 1; globe.vRot = globe.vTilt = 0; }
@@ -1749,14 +1896,14 @@ function tweenZoom(factor) {
   else { Object.assign(cam, to); clampCam(); }
 }
 $('#zoomIn').onclick = () => {
-  if (isGlobeLevel()) globe.zoom = Math.min(2.6, globe.zoom * 1.3);
-  else tweenZoom(1.35);
+  if (isGlobeLevel()) {
+    if (globe.zoom * 1.3 > 1.42) { exitGlobeContinuous(); tweenZoom(1.35); }
+    else { globe.zoom = Math.min(1.42, globe.zoom * 1.3); syncCamToGlobe(); }
+  } else tweenZoom(1.35);
 };
 $('#zoomOut').onclick = () => {
-  if (isGlobeLevel()) {
-    globe.zoom = Math.max(0.55, globe.zoom / 1.3);
-    if (globe.zoom <= 0.56) setScaleView('pays');
-  } else { tweenZoom(1 / 1.35); setTimeout(() => { if (isGlobeLevel()) { globe.intro = reducedMotion ? 1 : 0; globe.zoom = 1; } }, 330); }
+  if (isGlobeLevel()) { globe.zoom = Math.max(0.5, globe.zoom / 1.3); syncCamToGlobe(); }
+  else { tweenZoom(1 / 1.35); setTimeout(() => { if (unit() < 100) enterGlobeContinuous(); }, 330); }
 };
 $('#zoomHome').onclick = () => homeCam();
 $('#zoomPlanet').onclick = () => setScaleView('planete');
@@ -3379,6 +3526,32 @@ let acc = 0, last = performance.now(), panelTimer = 0, lastDrawAt = 0;
 function loop(t) {
   requestAnimationFrame(loop);
   const dt = Math.min(100, t - last); last = t;
+  // Inertie pan : glissement puis freinage exponentiel (navigation fluide).
+  if (!gestureActive && (camVel.x || camVel.y) && !isGlobeLevel()) {
+    cam.x += camVel.x * dt; cam.y += camVel.y * dt;
+    const beforeX = cam.x, beforeY = cam.y;
+    clampCam();
+    if (cam.x !== beforeX) camVel.x = 0;
+    if (cam.y !== beforeY) camVel.y = 0;
+    const decay = Math.exp(-dt / 240);
+    camVel.x *= decay; camVel.y *= decay;
+    if (Math.hypot(camVel.x, camVel.y) < 0.000015) camVel = { x: 0, y: 0 };
+  }
+  // Zoom molette/trackpad lissé : approche exponentielle courte (~90 ms),
+  // ancrée au curseur à chaque frame — fluide sans retard mou.
+  if (wheelZoom && !isGlobeLevel()) {
+    const anchor = screenToWorld(wheelZoom.px, wheelZoom.py);
+    const k = motionScale() ? 1 - Math.exp(-dt / 55) : 1;
+    cam.zoom *= Math.exp(Math.log(wheelZoom.zoom / cam.zoom) * k);
+    clampCam();
+    const nowW = screenToWorld(wheelZoom.px, wheelZoom.py);
+    cam.x += anchor.x - nowW.x; cam.y += anchor.y - nowW.y;
+    clampCam();
+    if (unit() < 100) { enterGlobeContinuous(); wheelZoom = null; }
+    else if (Math.abs(Math.log(wheelZoom.zoom / cam.zoom)) < 0.002) {
+      cam.zoom = wheelZoom.zoom; clampCam(); wheelZoom = null;
+    }
+  }
   // Tween caméra (point 28), indépendant du temps de simulation.
   if (camTween) {
     const f = Math.min(1, (t - camTween.start) / camTween.dur);
@@ -3422,7 +3595,7 @@ function loop(t) {
   }
   if (started) {
     panelTimer += dt;
-    if (panelTimer > 1100) {
+    if (panelTimer > 1100 && !gestureActive) {
       panelTimer = 0;
       checkObjectives(); if (speed > 0) checkHints(); renderHUD();
       const active = document.activeElement;

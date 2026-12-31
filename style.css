@@ -14,8 +14,13 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
-  font-family:var(--sans);font-size:15px;line-height:1.5}
-body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+  font-family:var(--sans);font-size:15px;line-height:1.5;
+  /* Navigation fluide : jamais de zoom/scroll élastique de PAGE —
+     le seul zoom est celui de la carte, le seul scroll celui des menus. */
+  overscroll-behavior:none}
+body{display:flex;flex-direction:column;height:100dvh;overflow:hidden;
+  touch-action:manipulation} /* tue le double-tap zoom, garde les taps */
+button{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);
   border-radius:999px;padding:7px 14px;cursor:pointer;
   transition:border-color .15s,background .15s,transform .15s,box-shadow .15s}
@@ -51,10 +56,12 @@ input[type=range]{padding:0;accent-color:var(--accent)}
 
 /* ---------- scène : la carte ---------- */
 main{display:grid;grid-template-columns:1fr 400px;flex:1;min-height:0}
-#mapwrap{position:relative;overflow:hidden;background:#22331f}
+#mapwrap{position:relative;overflow:hidden;background:#22331f;
+  touch-action:none;overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #mapwrap::after{content:"";position:absolute;inset:0;pointer-events:none;
   box-shadow:inset 0 0 90px rgba(4,8,4,.55)}
-#map{width:100%;height:100%;display:block;touch-action:none}
+#map{width:100%;height:100%;display:block;touch-action:none;-webkit-touch-callout:none}
 #tierProgress{position:absolute;left:14px;right:14px;bottom:14px;height:27px;z-index:4;
   background:rgba(9,13,8,.74);border:1px solid var(--line);border-radius:999px;overflow:hidden;
 }
@@ -494,3 +501,13 @@ input,select{font-size:16px}
 
 #mapwrap.placing #toast{top:196px}
 @media (max-width:560px){#mapwrap.placing #toast{top:248px}}
+
+/* ---------- navigation fluide (2026-12-31) ---------- */
+/* Tout ce qui flotte sur la carte capture ses gestes : un pincement
+   commencé sur un bouton, le badge ou la barre ne zoome jamais la page. */
+#mapTools,#scaleBadge,#tierProgress,#toast,#placing,#minimap{touch-action:none}
+#topbar,#tabs{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+#sheetHandle{touch-action:none} /* la poignée suit le doigt, pas le scroll */
+#tabContent{overscroll-behavior:contain}
+#inspector{overscroll-behavior:contain;touch-action:pan-y}
+.dilemma-card,.intro-card{overscroll-behavior:contain;touch-action:pan-y}
