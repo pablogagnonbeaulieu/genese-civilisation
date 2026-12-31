@@ -187,7 +187,11 @@ function viewBounds(margin = 0.12) {
   const hw = W / 2 / unit(), hh = H / 2 / unit();
   return { x0: cam.x - hw - margin, x1: cam.x + hw + margin, y0: cam.y - hh - margin, y1: cam.y + hh + margin };
 }
-const ZOOM_MIN = 0.08, ZOOM_MAX = 3.6;
+// ZOOM_MIN assez bas pour que la cible Planète (56 px/unité) reste
+// atteignable sur une grande fenêtre bureau : à 0,08, une carte de
+// 1 520 px de large bloquait l'échelle à « Pays » (sphère inaccessible),
+// et 966-1 200 px donnaient « Continent » au lieu de « Planète ».
+const ZOOM_MIN = 0.02, ZOOM_MAX = 3.6;
 function clampCam() {
   cam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, cam.zoom));
   const m = cam.zoom < 0.2 ? 1.7 : cam.zoom < 0.45 ? 1.15 : 0.95;
@@ -215,6 +219,9 @@ function setScaleView(id) {
     globe.zoom = id === 'continent' ? 1.22 : 1;
     globe.intro = reducedMotion ? 1 : 0;
     globe.vRot = globe.vTilt = 0;
+    // Mobile : fermer la feuille pour voir la sphère entière et la
+    // pivoter au doigt (à moitié ouverte, elle couvrait son centre).
+    if (matchMedia('(max-width: 860px)').matches) setSheet('closed');
   }
   clampCam();
   updateScaleBadge(true);
