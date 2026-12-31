@@ -17,16 +17,18 @@ const fmt = n => Math.floor(n).toLocaleString('fr-CA');
 const fmtC = n => {
   const v = Math.floor(Math.abs(n)), sign = n < 0 ? '−' : '';
   if (v < 10000) return sign + v.toLocaleString('fr-CA');
-  if (v < 1e6) return sign + (v / 1000).toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' k';
+  if (v < 999950) return sign + (v / 1000).toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' k';
   if (v < 1e9) return sign + (v / 1e6).toLocaleString('fr-CA', { maximumFractionDigits: v < 1e7 ? 2 : 1 }) + ' M';
   return sign + (v / 1e9).toLocaleString('fr-CA', { maximumFractionDigits: 2 }) + ' G';
 };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const pctOf = v => Math.round(clamp01(v <= 1.5 ? v : v / 100) * 100);
-function bar(v, warn = false) {
-  return `<div class="bar ${warn ? 'warn' : ''}"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></div>`;
+function bar(v, warn = false, label = 'Progression') {
+  const pct = Math.max(0, Math.min(100, v));
+  return `<div class="bar ${warn ? 'warn' : ''}" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i style="width:${pct}%"></i></div>`;
 }
+const fmtFr = (n, digits = 1) => Number(n || 0).toLocaleString('fr-CA', { maximumFractionDigits: digits });
 const RES_ICON = { nourriture: '🍞', bois: '🪵', pierre: '🪨', pieces: '🪙', savoir: '📚', foi: '✦' };
 const costText = cost => Object.entries(cost || {}).map(([r, c]) => `${RES_ICON[r] || ''} ${fmtC(c)}`).join(' · ') || 'gratuit';
 
@@ -47,6 +49,16 @@ let talentFilter = 'tout';
 let selectedPersonId = null;
 let selectedDifficulty = 'equilibre';
 let inspectedBuilding = null;
+let buildFilter = '', buildOnlyReady = false, chronSearch = '', peoplePage = 0;
+let sessionSummary = null;
+const tabScroll = {};
+const settings = {
+  animations: localStorage.getItem('genese_animations') !== 'off',
+};
+let simPhase = 0.32; // phase jour/nuit du temps de simulation (point 25)
+let lastSeasonSeen = null, seasonFade = 0, previousSeason = null;
+let camTween = null;
+let placingCandidate = null;
 // Sphère planète : rotation/inclinaison/zoom propres, inertie douce.
 const globe = { rot: 0.6, tilt: 0.38, zoom: 1, vRot: 0, vTilt: 0, intro: 0, selected: null };
 const isGlobeLevel = () => ['continent', 'planete'].includes(scaleLevel().id);
@@ -127,9 +139,12 @@ function bindSound() {
 
 // ---------- particules et textes flottants ----------
 const particles = [], floaters = [];
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+let reducedMotion = motionQuery.matches;
+const motionScale = () => (reducedMotion || !settings.animations ? 0 : 1);
+motionQuery.addEventListener?.('change', e => { reducedMotion = e.matches; });
 function burst(x, y, color = '#bfea3c', n = 14) {
-  if (reducedMotion) return;
+  if (!motionScale()) return;
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, v = 0.02 + Math.random() * 0.06;
     particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.05, life: 1, color, s: 2 + Math.random() * 3 });
@@ -179,13 +194,19 @@ function resize() {
 addEventListener('resize', resize);
 const unitBase = () => Math.max(W, H) / 1.12;
 const unit = () => unitBase() * cam.zoom; // pixels par unité monde
-const worldToScreen = (x, y) => ({ x: W / 2 + (x - cam.x) * unit(), y: H / 2 + (y - cam.y) * unit() });
+const focalY = () => {
+  if (W > 860) return H / 2;
+  const state = document.body.dataset.sheet || 'half';
+  return state === 'full' ? H * 0.24 : state === 'closed' ? H * 0.48 : H * 0.31;
+};
+const worldToScreen = (x, y) => ({ x: W / 2 + (x - cam.x) * unit(), y: focalY() + (y - cam.y) * unit() });
 function screenToWorld(px, py) {
-  return { x: cam.x + (px - W / 2) / unit(), y: cam.y + (py - H / 2) / unit() };
+  return { x: cam.x + (px - W / 2) / unit(), y: cam.y + (py - focalY()) / unit() };
 }
 function viewBounds(margin = 0.12) {
-  const hw = W / 2 / unit(), hh = H / 2 / unit();
-  return { x0: cam.x - hw - margin, x1: cam.x + hw + margin, y0: cam.y - hh - margin, y1: cam.y + hh + margin };
+  const hw = W / 2 / unit();
+  const top = cam.y - focalY() / unit(), bottom = cam.y + (H - focalY()) / unit();
+  return { x0: cam.x - hw - margin, x1: cam.x + hw + margin, y0: top - margin, y1: bottom + margin };
 }
 // ZOOM_MIN assez bas pour que la cible Planète (56 px/unité) reste
 // atteignable sur une grande fenêtre bureau : à 0,08, une carte de
@@ -211,9 +232,12 @@ function scaleLevel() {
 const SCALE_TARGETS = { village: 650, ville: 340, pays: 150, continent: 82, planete: 56 };
 function setScaleView(id) {
   const target = SCALE_TARGETS[id] || 650;
-  cam.zoom = target / Math.max(1, unitBase());
-  if (id === 'village' || id === 'ville') { cam.x = WORLD_CENTER.x; cam.y = WORLD_CENTER.y; }
-  else { cam.x = 1; cam.y = 1; }
+  const to = { zoom: target / Math.max(1, unitBase()),
+    x: (id === 'village' || id === 'ville') ? WORLD_CENTER.x : 1,
+    y: (id === 'village' || id === 'ville') ? WORLD_CENTER.y : 1 };
+  if (motionScale() && started && !isGlobeLevel() && id !== 'continent' && id !== 'planete') {
+    camTween = { from: { ...cam }, to, start: performance.now(), dur: 380 };
+  } else { Object.assign(cam, to); camTween = null; }
   if (id === 'continent' || id === 'planete') {
     globe.rot = 0.6; globe.tilt = 0.38; // recentrer sur la capitale
     globe.zoom = id === 'continent' ? 1.22 : 1;
@@ -245,46 +269,82 @@ const TERRAIN_COLORS = {
   Hiver: { eau: [96, 140, 176], plage: [216, 220, 218], plaine: [206, 216, 220], foret: [150, 168, 160], colline: [196, 206, 210], roche: [168, 172, 180], montagne: [228, 234, 240] },
 };
 const terrainCache = new Map();
+const terrainFieldCache = new Map();
+function terrainField(seed) {
+  if (terrainFieldCache.has(seed)) return terrainFieldCache.get(seed);
+  const S = 1024;
+  const type = new Uint8Array(S * S), elev = new Float32Array(S * S);
+  const types = ['eau', 'plage', 'plaine', 'foret', 'colline', 'roche', 'montagne'];
+  for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
+    const t = sim.terrainAt(px / S * WORLD_W, py / S * WORLD_H);
+    const i = py * S + px;
+    type[i] = Math.max(0, types.indexOf(t.type));
+    elev[i] = t.elevation || 0;
+  }
+  const field = { S, type, elev, types };
+  terrainFieldCache.set(seed, field);
+  if (terrainFieldCache.size > 2) terrainFieldCache.delete(terrainFieldCache.keys().next().value);
+  return field;
+}
 function terrainCanvas(season) {
-  const key = season + ':' + (sim.worldSeed ?? sim.seed ?? 0);
+  const seed = sim.worldSeed ?? sim.seed ?? 0;
+  const key = season + ':' + seed;
   if (terrainCache.has(key)) return terrainCache.get(key);
-  const S = 640;
+  const field = terrainField(seed), S = field.S;
   const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
   const g = cv.getContext('2d');
   const img = g.createImageData(S, S);
   const palette = TERRAIN_COLORS[season];
+  const farmTint = season === 'Automne' ? [132, 112, 62] : season === 'Hiver' ? [202, 212, 212] : [92, 128, 66];
   for (let py = 0; py < S; py++) {
     for (let px = 0; px < S; px++) {
+      const i = py * S + px;
+      const type = field.types[field.type[i]];
+      let base = palette[type] || palette.plaine;
       const x = px / S * WORLD_W, y = py / S * WORLD_H;
-      const t = sim.terrainAt(x, y);
-      const base = palette[t.type] || palette.plaine;
-      const shade = 0.86 + t.elevation * 0.34 + (hash(px, py) - 0.5) * 0.07;
-      const i = (py * S + px) * 4;
-      img.data[i] = Math.min(255, base[0] * shade);
-      img.data[i + 1] = Math.min(255, base[1] * shade);
-      img.data[i + 2] = Math.min(255, base[2] * shade);
-      img.data[i + 3] = 255;
+      // Parcelles agricoles bakées autour de la capitale (point 26).
+      const nearCapital = Math.hypot(x - WORLD_CENTER.x, y - WORLD_CENTER.y) < 0.62;
+      const parcelBlock = hash(Math.floor(x * 9), Math.floor(y * 8));
+      const parcel = nearCapital && (type === 'plaine') && parcelBlock > 0.68;
+      if (parcel) base = farmTint;
+      const left = field.elev[i - (px ? 1 : 0)], up = field.elev[i - (py ? S : 0)];
+      const hillshade = Math.max(-0.22, Math.min(0.24, ((field.elev[i] - left) + (field.elev[i] - up)) * 2.4));
+      const canopy = type === 'foret' ? (hash(Math.floor(px / 5), Math.floor(py / 5)) - 0.5) * 0.22 : 0;
+      const shore = type === 'eau' && (field.types[field.type[i - (px ? 1 : 0)]] !== 'eau' ||
+        field.types[field.type[i - (py ? S : 0)]] !== 'eau') ? 0.22 : 0;
+      const shade = 0.88 + field.elev[i] * 0.28 + hillshade + canopy + shore +
+        (hash(px, py) - 0.5) * 0.055;
+      const o = i * 4;
+      img.data[o] = Math.min(255, base[0] * shade);
+      img.data[o + 1] = Math.min(255, base[1] * shade);
+      img.data[o + 2] = Math.min(255, base[2] * shade);
+      img.data[o + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);
-  for (let i = 0; i < 2600; i++) {
+  // Détails bakés : herbes, écume, cailloux, canopée.
+  for (let i = 0; i < 5200; i++) {
     const x = hash(i, 3) * WORLD_W, y = hash(i, 11) * WORLD_H;
     const t = sim.terrainAt(x, y).type;
     const px = x / WORLD_W * S, py = y / WORLD_H * S;
     if (t === 'plaine' || t === 'foret') {
-      g.strokeStyle = season === 'Hiver' ? 'rgba(255,255,255,.5)' : 'rgba(30,60,28,.45)';
-      g.lineWidth = 1.4;
-      g.beginPath(); g.moveTo(px, py); g.lineTo(px + 2, py - 4); g.stroke();
-    } else if (t === 'plage') {
-      g.fillStyle = 'rgba(255,255,255,.55)';
-      g.fillRect(px, py, 2.4, 1.6);
-    } else if (t === 'roche' || t === 'montagne' || t === 'colline') {
-      g.fillStyle = 'rgba(0,0,0,.18)';
-      g.fillRect(px, py, 3, 2);
+      g.strokeStyle = season === 'Hiver' ? 'rgba(255,255,255,.45)' : 'rgba(28,58,26,.42)';
+      g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(px, py); g.lineTo(px + 2, py - 5); g.stroke();
+      if (t === 'foret') {
+        g.fillStyle = season === 'Automne' ? 'rgba(150,92,42,.35)' : 'rgba(24,66,34,.35)';
+        g.beginPath(); g.arc(px, py - 3, 3.4, 0, 7); g.fill();
+      }
+    } else if (t === 'plage' || t === 'eau') {
+      g.fillStyle = 'rgba(235,248,255,.5)';
+      g.fillRect(px, py, 3.2, 1.7);
+    } else {
+      g.fillStyle = 'rgba(0,0,0,.17)';
+      g.fillRect(px, py, 3.6, 2.4);
     }
   }
   terrainCache.set(key, cv);
-  if (terrainCache.size > 5) terrainCache.delete(terrainCache.keys().next().value);
+  if (terrainCache.size > 8) terrainCache.delete(terrainCache.keys().next().value);
   return cv;
 }
 
@@ -352,7 +412,7 @@ function continentCanvas(season) {
   }
   g.putImageData(img, 0, 0);
   continentCache.set(key, cv);
-  if (continentCache.size > 3) continentCache.delete(continentCache.keys().next().value);
+  if (continentCache.size > 8) continentCache.delete(continentCache.keys().next().value);
   return cv;
 }
 
@@ -363,16 +423,15 @@ function buildDecor() {
   if (decor && decorSeed === seed) return decor;
   decorSeed = seed;
   decor = [];
-  let guard = 0;
   const place = (kind, count, accept) => {
-    let placed = 0;
-    while (placed < count && guard++ < count * 40) {
+    let placed = 0, guard = 0;
+    while (placed < count && guard++ < count * 60) {
       const x = hash(guard, kind.length * 7 + placed) * WORLD_W;
       const y = hash(guard, kind.length * 13 + placed) * WORLD_H;
       const t = sim.terrainAt(x, y).type;
       if (!accept(t, x, y)) continue;
       if (Math.hypot(x - WORLD_CENTER.x, y - WORLD_CENTER.y) < 0.17) continue;
-      decor.push({ kind, x, y, s: 0.7 + hash(guard, 5) * 0.75, cleared: false });
+      decor.push({ kind, x, y, s: 0.62 + hash(guard, 5) * 0.9, variant: Math.floor(hash(guard, 17) * 3), cleared: false });
       placed++;
     }
   };
@@ -510,11 +569,19 @@ function drawSmoke(b, t) {
     ctx.fill();
   }
 }
+const labelMeasureCache = new Map();
 function labelPill(text, x, y, { color = 'rgba(242,239,227,.95)', bg = 'rgba(9,13,8,.66)', size = 12 } = {}) {
+  size = Math.max(12, size);
   ctx.font = `700 ${size}px sans-serif`;
   ctx.textAlign = 'center';
-  const tw = ctx.measureText(text).width + 16;
-  const lx = Math.max(tw / 2 + 4, Math.min(W - tw / 2 - 4, x));
+  const cacheKey = size + ':' + text;
+  let tw = labelMeasureCache.get(cacheKey);
+  if (!tw) {
+    tw = ctx.measureText(text).width + 16;
+    labelMeasureCache.set(cacheKey, tw);
+    if (labelMeasureCache.size > 240) labelMeasureCache.delete(labelMeasureCache.keys().next().value);
+  }
+  const lx = Math.max(tw / 2 + 4, Math.min(W - (W < 560 ? 76 : 4) - tw / 2, x));
   ctx.fillStyle = bg;
   ctx.beginPath(); ctx.roundRect(lx - tw / 2, y - size - 4, tw, size + 8, (size + 8) / 2); ctx.fill();
   ctx.fillStyle = color;
@@ -565,8 +632,8 @@ function drawScaffold(b, season) {
 // Décor pré-rendu en sprites (arbres/rochers/buissons) : blit plutôt que
 // centaines de chemins vectoriels par frame à l'échelle village.
 const decorSpriteCache = new Map();
-function decorSprite(kind, season) {
-  const key = kind + ':' + season;
+function decorSprite(kind, season, variant = 0) {
+  const key = kind + ':' + season + ':' + variant;
   if (!decorSpriteCache.has(key)) {
     const cv = document.createElement('canvas');
     cv.width = 140; cv.height = 140;
@@ -574,6 +641,12 @@ function decorSprite(kind, season) {
     if (kind === 'rocher') drawRockShape(g, 70, 118, 1.7, season);
     else if (kind === 'buisson') drawBushShape(g, 70, 118, 1.7, season);
     else drawTreeShape(g, 70, 118, 1.7, kind === 'arbre' ? 'feuillu' : kind, season);
+    if (variant) {
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = variant === 1 ? 'rgba(233,185,73,.13)' : 'rgba(127,200,232,.10)';
+      g.fillRect(0, 0, 140, 140);
+      g.globalCompositeOperation = 'source-over';
+    }
     decorSpriteCache.set(key, cv);
     if (decorSpriteCache.size > 24) decorSpriteCache.delete(decorSpriteCache.keys().next().value);
   }
@@ -583,7 +656,7 @@ function drawDecor(d, season) {
   const p = worldToScreen(d.x, d.y);
   const sc = d.s * unit() / 1400;
   const w = 140 * sc / 1.7;
-  ctx.drawImage(decorSprite(d.kind, season), p.x - w / 2, p.y - w * 118 / 140, w, w);
+  ctx.drawImage(decorSprite(d.kind, season, d.variant || 0), p.x - w / 2, p.y - w * 118 / 140, w, w);
 }
 
 const perf = { frames: 0, ms: 0, fps: 0, frameMs: 0, last: 0 };
@@ -764,17 +837,26 @@ function planetTexture(season) {
   const key = season + ':' + seed;
   if (!planetTexCache.has(key)) {
     planetTexCache.set(key, createPlanetTexture(seed, season, 720, 360));
-    if (planetTexCache.size > 3) planetTexCache.delete(planetTexCache.keys().next().value);
+    if (planetTexCache.size > 8) planetTexCache.delete(planetTexCache.keys().next().value);
   }
   return planetTexCache.get(key);
 }
 let sphereCache = { key: '', cv: null };
-function sphereCanvas(season, dragging) {
-  const size = dragging ? 300 : 400;
+function sphereCanvas(season, dragging, t = 0) {
+  const { R } = globeGeometry();
+  const target = Math.round(R * 2 * dpr);
+  const size = dragging ? Math.max(300, Math.min(448, target))
+    : Math.max(400, Math.min(640, target));
+  const cloudBucket = motionScale() ? Math.floor(t / 900) : 0;
   const key = [season, sim.worldSeed ?? sim.seed ?? 0, size,
-    Math.round(globe.rot * 400), Math.round(globe.tilt * 400)].join(':');
+    Math.round(globe.rot * 400), Math.round(globe.tilt * 400), cloudBucket,
+    Math.round(Math.min(1, sim.countryPop() / 20000) * 10)].join(':');
   if (sphereCache.key === key && sphereCache.cv) return sphereCache.cv;
-  const px = renderSpherePixels(planetTexture(season), size, globe.rot, globe.tilt);
+  const px = renderSpherePixels(planetTexture(season), size, globe.rot, globe.tilt, {
+    reuseBuffer: true,
+    cloudShift: motionScale() ? t / 240000 : 0,
+    cityLights: Math.min(1, 0.25 + sim.countryPop() / 16000),
+  });
   const cv = sphereCache.cv && sphereCache.cv.width === size ? sphereCache.cv : document.createElement('canvas');
   cv.width = size; cv.height = size;
   cv.getContext('2d').putImageData(new ImageData(px.data, size, size), 0, 0);
@@ -818,7 +900,7 @@ function drawGlobe(t) {
   ctx.beginPath(); ctx.arc(cx, cy, R * 1.16, 0, 7); ctx.fill();
   // la sphère
   const dragging = activePointers.size > 0;
-  const img = sphereCanvas(season, dragging);
+  const img = sphereCanvas(season, dragging, t);
   ctx.save();
   ctx.globalAlpha = 0.25 + 0.75 * globe.intro;
   ctx.drawImage(img, cx - R, cy - R, R * 2, R * 2);
@@ -859,7 +941,11 @@ function drawGlobe(t) {
       }
     }
   }
-  // marqueurs + étiquettes (masquées au dos de la sphère)
+  // marqueurs + étiquettes par priorité (point 29), masquées au dos
+  const priority = m => m.kind === 'capitale' ? 0 : m.kind === 'implantation' ? 1
+    : m.allied || m.annexed ? 2 : m.relation < -45 ? 3 : 4;
+  markers.sort((a, b) => priority(a.m) - priority(b.m) || (b.m.pop || 0) - (a.m.pop || 0));
+  let labelsDrawn = 0;
   for (const { m, p } of markers) {
     if (p.z <= 0.04) continue;
     const fade = Math.min(1, p.z * 3);
@@ -878,7 +964,10 @@ function drawGlobe(t) {
     ctx.beginPath(); ctx.arc(p.sx, p.sy, Math.max(1.7, r * 0.34), 0, 7); ctx.fill();
     const showLabel = p.z > 0.3 && (level.id === 'continent' || m.kind !== 'voisin'
       || m.allied || m.annexed || m.relation < -45 || globe.selected === m.name);
-    if (showLabel) labelPill(m.kind === 'capitale' ? `👑 ${m.name}` : m.name, p.sx, m.kind === 'voisin' ? p.sy + r + 18 : p.sy - r - 8, { size: 12 });
+    if (showLabel && labelsDrawn < (W < 560 ? 7 : 12)) {
+      labelsDrawn++;
+      labelPill(m.kind === 'capitale' ? `👑 ${m.name}` : m.name, p.sx, m.kind === 'voisin' ? p.sy + r + 18 : p.sy - r - 8, { size: 12 });
+    }
     ctx.globalAlpha = 1;
   }
   // légende sobre
@@ -889,6 +978,118 @@ function drawGlobe(t) {
     : `Planète de ${colonyName} — glisse pour pivoter, pince pour zoomer`, cx, legendY);
   drawMinimap(t);
   updateScaleBadge();
+}
+
+// Atlas de foule (point 27) : sprites par métier/sexe/phase, retournement
+// selon direction, échantillon tournant, notables toujours visibles.
+const agentSpriteCache = new Map();
+function agentSprite(a, phaseBucket) {
+  const child = a.age < 14;
+  const key = [a.job, a.sex, child ? 'e' : 'a', a.sick > 0 ? 'm' : 's', phaseBucket, a.id % 4].join(':');
+  if (!agentSpriteCache.has(key)) {
+    const cv = document.createElement('canvas'); cv.width = 72; cv.height = 84;
+    const g = cv.getContext('2d');
+    drawAgent(g, 36, 78, 2.4, { ...a, id: a.id % 4 }, phaseBucket * 420, 0);
+    agentSpriteCache.set(key, cv);
+    if (agentSpriteCache.size > 180) agentSpriteCache.delete(agentSpriteCache.keys().next().value);
+  }
+  return agentSpriteCache.get(key);
+}
+function drawAgentSprite(a, t, u) {
+  const p = worldToScreen(a.x, a.y);
+  const moving = Math.hypot((a.tx ?? a.x) - a.x, (a.ty ?? a.y) - a.y) > 0.004 && speed > 0;
+  const phase = moving && motionScale() ? Math.floor((t / 180 + a.id) % 3) : 0;
+  const img = agentSprite(a, phase);
+  const h = Math.max(15, Math.min(34, u * 0.034)) * (a.age < 14 ? 0.72 : 1);
+  const w = h * 72 / 84;
+  const dir = (a.tx ?? a.x) < a.x - 0.001 ? -1 : 1;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.scale(dir, 1);
+  ctx.drawImage(img, -w / 2, -h, w, h);
+  ctx.restore();
+  if (a.role) {
+    ctx.fillStyle = '#e9b949';
+    ctx.beginPath(); ctx.arc(p.x, p.y - h - 4, 2.6, 0, 7); ctx.fill();
+  }
+}
+// Nuit vedette (point 25) + météo poolée (point 30).
+function drawNightAndWeather(t, season, level, night, dawnDusk) {
+  if (night > 0.015) {
+    ctx.fillStyle = `rgba(8,12,38,${Math.min(0.42, night)})`;
+    ctx.fillRect(0, 0, W, H);
+    // étoiles + lune après le voile
+    for (let i = 0; i < 90; i++) {
+      const x = hash(i, 131) * W, y = hash(i, 149) * H * 0.72;
+      ctx.fillStyle = `rgba(238,244,255,${night * (0.35 + hash(i, 7) * 0.65)})`;
+      ctx.fillRect(x, y, hash(i, 3) > 0.88 ? 2 : 1.2, hash(i, 3) > 0.88 ? 2 : 1.2);
+    }
+    const mx = W * (0.16 + simPhase * 0.68), my = H * 0.16;
+    ctx.fillStyle = `rgba(242,239,227,${Math.min(0.95, night * 2.4)})`;
+    ctx.beginPath(); ctx.arc(mx, my, 15, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(8,12,38,.88)';
+    ctx.beginPath(); ctx.arc(mx + 7, my - 4, 13, 0, 7); ctx.fill();
+    // fenêtres et lampadaires après voile : ils brillent vraiment.
+    if (level.id === 'village' || level.id === 'ville') {
+      const bounds = viewBounds();
+      let drawn = 0;
+      for (const b of sim.buildings) {
+        if (drawn > 260 || b.x < bounds.x0 || b.x > bounds.x1 || b.y < bounds.y0 || b.y > bounds.y1) continue;
+        if (!BUILDINGS[b.type]?.housing && !['temple','universite','theatre','television','marche'].includes(b.type)) continue;
+        const p = worldToScreen(b.x, b.y);
+        const windows = b.type === 'immeuble' ? 4 + (b.level || 1) * 2 : 2;
+        for (let i = 0; i < windows; i++) {
+          if (hash(b.x * 91 + i, b.y * 57) < 0.28) continue;
+          ctx.fillStyle = `rgba(255,205,90,${Math.min(0.95, night * 2.2)})`;
+          ctx.fillRect(p.x - 8 + (i % 4) * 5, p.y - 18 + Math.floor(i / 4) * 7, 2.6, 3.4);
+          drawn++;
+        }
+      }
+      // lampadaires le long des avenues
+      for (let i = 0; i < 18; i++) {
+        const x = 0.42 + i * 0.065, y = WORLD_CENTER.y + (i % 2 ? 0.035 : -0.035);
+        const p = worldToScreen(x, y);
+        ctx.fillStyle = `rgba(255,214,120,${Math.min(0.9, night * 2)})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y - 10, 3, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(30,34,28,.8)'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - 9); ctx.stroke();
+      }
+    } else {
+      // lumières urbaines aux grandes échelles
+      for (const spot of [{ x: WORLD_CENTER.x, y: WORLD_CENTER.y, pop: sim.pop },
+        ...(sim.settlements || []), ...(sim.neighbors || []).filter(n => n.x !== undefined)]) {
+        const p = worldToScreen(spot.x, spot.y);
+        const r = Math.max(8, Math.min(42, Math.sqrt(Math.max(1, spot.pop || 1)) * 0.55));
+        const glow = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, r);
+        glow.addColorStop(0, `rgba(255,205,90,${Math.min(0.55, night * 1.5)})`);
+        glow.addColorStop(1, 'rgba(255,205,90,0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill();
+      }
+    }
+  }
+  if (dawnDusk > 0.02) {
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, `rgba(255,138,112,${dawnDusk * 0.20})`);
+    grad.addColorStop(0.55, `rgba(233,185,73,${dawnDusk * 0.10})`);
+    grad.addColorStop(1, 'rgba(233,185,73,0)');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+  }
+  // Météo : particules poolées déterministes, gelées en pause/reduced.
+  if (!motionScale() || speed === 0 || level.id !== 'village') return;
+  const kind = season === 'Hiver' ? 'neige' : season === 'Automne' ? 'feuilles'
+    : season === 'Printemps' ? 'pollen' : (sim.drought > 0 ? 'poussiere' : 'pluie-legere');
+  const count = kind === 'pluie-legere' ? 34 : 72;
+  for (let i = 0; i < count; i++) {
+    const speedF = kind === 'neige' ? 0.018 : kind === 'pluie-legere' ? 0.11 : 0.035;
+    const x = (hash(i, 31) * W + t * speedF * (0.4 + (i % 5) * 0.12) + Math.sin(t / 700 + i) * 8) % W;
+    const y = (hash(i, 47) * H + t * speedF * (kind === 'pluie-legere' ? 2.4 : 0.8) * (0.6 + (i % 3) * 0.25)) % H;
+    if (kind === 'neige') { ctx.fillStyle = 'rgba(255,255,255,.82)'; ctx.beginPath(); ctx.arc(x, y, 1.8, 0, 7); ctx.fill(); }
+    else if (kind === 'feuilles') { ctx.fillStyle = 'rgba(205,122,54,.72)'; ctx.fillRect(x, y, 4, 2.4); }
+    else if (kind === 'pollen') { ctx.fillStyle = 'rgba(255,238,160,.55)'; ctx.beginPath(); ctx.arc(x, y, 1.5, 0, 7); ctx.fill(); }
+    else if (kind === 'poussiere') { ctx.fillStyle = 'rgba(233,185,73,.34)'; ctx.fillRect(x, y, 3, 1.6); }
+    else { ctx.strokeStyle = 'rgba(180,220,245,.42)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 3, y + 9); ctx.stroke(); }
+  }
 }
 
 // ---------- rendu principal, par échelle ----------
@@ -961,9 +1162,25 @@ function drawMap(t) {
     edge(0, etl.y, 0, etl.y + fw, etl.x, etl.y, ebr.x - etl.x, fw);
     edge(0, ebr.y, 0, ebr.y - fw, etl.x, ebr.y - fw, ebr.x - etl.x, fw);
   }
-  const phase = (sim.day + (t % 2000) / 2000) % 1;
-  const night = far ? 0 : Math.max(0, Math.sin((phase - 0.25) * Math.PI * 2)) * 0.34;
+  if (lastSeasonSeen !== season) {
+    if (lastSeasonSeen) { previousSeason = lastSeasonSeen; seasonFade = motionScale() ? 1 : 0; }
+    lastSeasonSeen = season;
+    // Pré-générer les saisons suivantes pendant les temps morts.
+    setTimeout(() => { try { terrainCanvas(season); continentCanvas(season); planetTexture(season); } catch {} }, 30);
+  }
+  if (seasonFade > 0 && previousSeason) {
+    ctx.globalAlpha = seasonFade * 0.55;
+    ctx.drawImage(terrainCanvas(previousSeason), tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+    ctx.globalAlpha = 1;
+    seasonFade = Math.max(0, seasonFade - 0.018);
+  }
+  const phase = simPhase % 1;
+  const sun = Math.sin((phase - 0.25) * Math.PI * 2);
+  const night = Math.max(0, -sun) * (far ? 0.22 : 0.38);
+  const dawnDusk = Math.max(0, 1 - Math.abs(sun) * 3.2) * 0.9;
 
+  const lodFade = Math.min(1, Math.abs(u - 520) / 70, Math.abs(u - 235) / 42, Math.abs(u - 105) / 24);
+  if (lodFade < 1) ctx.globalAlpha = 0.72 + lodFade * 0.28;
   if (level.id === 'village') {
     // reflets sur l'eau
     ctx.fillStyle = 'rgba(220,242,255,.5)';
@@ -975,36 +1192,50 @@ function drawMap(t) {
       ctx.fillRect(p.x, p.y, 7 + hash(i, 3) * 9, 1.8);
     }
     refreshDecorCleared();
-    // couches triées par profondeur : décor (statique), bâtiments, clusters, habitants
+    // Tri de profondeur par y (point 30) : décor, merveilles, bâtiments
+    // et clusters partagent le même plan au sol.
+    const renderables = [];
     for (const d of buildDecor()) {
       if (u < 760 && (d.kind === 'buisson' || d.kind === 'rocher')) continue;
-      if (d.cleared || !inView(d.x, d.y)) continue;
-      drawDecor(d, season);
+      if (!d.cleared && inView(d.x, d.y)) renderables.push({ y: d.y, kind: 'decor', item: d });
     }
-    for (const w of WONDERS) if (inView(w.x, w.y, 0.2)) drawWonder(w, season, t, true);
+    for (const w of WONDERS) if (inView(w.x, w.y, 0.2)) renderables.push({ y: w.y, kind: 'wonder', item: w });
+    for (const b of sim.buildings) if (inView(b.x, b.y, 0.16)) renderables.push({ y: b.y, kind: 'building', item: b });
+    for (const n of sim.neighbors) if (n.x !== undefined && inView(n.x, n.y, 0.2)) renderables.push({ y: n.y, kind: 'neighbor', item: n });
+    for (const st of sim.settlements || []) if (inView(st.x, st.y, 0.2)) renderables.push({ y: st.y, kind: 'settlement', item: st });
+    renderables.sort((a, b) => a.y - b.y);
     let smokeDrawn = 0;
-    const visibleBuildings = sim.buildings.filter(b => inView(b.x, b.y, 0.16));
-    visibleBuildings.sort((a, b) => a.y - b.y);
-    for (const b of visibleBuildings) {
-      if (b.construction > 0) { drawScaffold(b, season); continue; }
-      blitSprite(spriteFor('batiment', b.type, b.variant || 0, season),
-        b.x, b.y, footprintOf(b.type).w * (SPRITE_SCALE[b.type] || 2.15));
-      if (SMOKE_TYPES.has(b.type) && smokeDrawn < 55) { drawSmoke(b, t); smokeDrawn++; }
-      if (night > 0.12) {
+    for (const r of renderables) {
+      if (r.kind === 'decor') drawDecor(r.item, season);
+      else if (r.kind === 'wonder') drawWonder(r.item, season, t, true);
+      else if (r.kind === 'neighbor') drawNeighborCluster(r.item, season, true);
+      else if (r.kind === 'settlement') drawSettlementCluster(r.item, season);
+      else {
+        const b = r.item;
+        // ellipse d'emprise + échelle sprite resserrée (point 30)
         const p = worldToScreen(b.x, b.y);
-        ctx.fillStyle = `rgba(255,205,90,${night * 0.5})`;
-        ctx.beginPath(); ctx.arc(p.x, p.y - footprintOf(b.type).h * u * 0.9, Math.max(3, u * 0.016), 0, 7); ctx.fill();
+        const f = footprintOf(b.type);
+        ctx.fillStyle = 'rgba(8,12,6,.24)';
+        ctx.beginPath(); ctx.ellipse(p.x, p.y + 2, f.w * u * 0.62, f.h * u * 0.34, 0, 0, 7); ctx.fill();
+        if (b.construction > 0) { drawScaffold(b, season); continue; }
+        const levelScale = b.type === 'immeuble' ? 1 + ((b.level || 1) - 1) * 0.16 : 1;
+        blitSprite(spriteFor('batiment', b.type, b.variant || 0, season),
+          b.x, b.y, f.w * Math.min(2.0, SPRITE_SCALE[b.type] || 1.9) * levelScale);
+        if (b.type === 'immeuble' && (b.level || 1) > 1) labelPill(`Niv. ${b.level}`, p.x, p.y - f.h * u * 2.1, { size: 12, color: '#e9b949' });
+        if (SMOKE_TYPES.has(b.type) && smokeDrawn < 55 && speed > 0) { drawSmoke(b, t); smokeDrawn++; }
       }
     }
-    for (const n of sim.neighbors) if (n.x !== undefined && inView(n.x, n.y, 0.2)) drawNeighborCluster(n, season, true);
-    for (const st of sim.settlements || []) if (inView(st.x, st.y, 0.2)) drawSettlementCluster(st, season);
-    const maxAgents = u >= 900 ? 400 : 230;
+    // Foule atlas, échantillon tournant, notables toujours visibles.
+    const maxAgents = u >= 900 ? 420 : 260;
     const strideA = Math.max(1, Math.floor(sim.agents.length / maxAgents));
-    for (let i = 0; i < sim.agents.length; i += strideA) {
+    const offset = strideA > 1 ? Math.floor(t / 1600) % strideA : 0;
+    const notableIds = new Set(sim.agents.filter(a => a.role).map(a => a.id));
+    for (const pr of sim.prodigies || []) notableIds.add(pr.agentId);
+    for (const party of sim.parties || []) notableIds.add(party.leaderId);
+    for (let i = 0; i < sim.agents.length; i++) {
+      if ((i + offset) % strideA !== 0 && !notableIds.has(sim.agents[i].id)) continue;
       const a = sim.agents[i];
-      if (!inView(a.x, a.y, 0.04)) continue;
-      const p = worldToScreen(a.x, a.y);
-      drawAgent(ctx, p.x, p.y, Math.max(0.55, u / 640), a, t, night);
+      if (inView(a.x, a.y, 0.04)) drawAgentSprite(a, t, u);
     }
   } else if (level.id === 'ville') {
     // blocs LOD triés par profondeur, culling strict
@@ -1015,7 +1246,6 @@ function drawMap(t) {
     for (const n of sim.neighbors) if (n.x !== undefined && inView(n.x, n.y, 0.2)) drawNeighborCluster(n, season, false);
     for (const s of sim.settlements || []) if (inView(s.x, s.y, 0.2)) drawSettlementCluster(s, season);
     // habitants en points sobres (flux de la ville)
-    ctx.fillStyle = 'rgba(242,239,227,.5)';
     let drawn = 0;
     const maxDots = W < 560 ? 90 : 170;
     const stride = Math.max(1, Math.floor(sim.agents.length / maxDots));
@@ -1023,7 +1253,9 @@ function drawMap(t) {
       const a = sim.agents[i];
       if (!inView(a.x, a.y, 0.02)) continue;
       const p = worldToScreen(a.x, a.y);
-      ctx.beginPath(); ctx.arc(p.x, p.y, 1.6, 0, 7); ctx.fill();
+      ctx.fillStyle = { agriculteur: '#bfea3c', marchand: '#e9b949', savant: '#7fc8e8',
+        chercheur: '#7fc8e8', pretre: '#f2efe3', garde: '#a8aeb8' }[a.job] || 'rgba(242,239,227,.62)';
+      ctx.beginPath(); ctx.arc(p.x, p.y, 1.7, 0, 7); ctx.fill();
       drawn++;
     }
     // étiquettes de quartiers sobres
@@ -1093,15 +1325,8 @@ function drawMap(t) {
     }
   }
 
-  if (night > 0.02) { ctx.fillStyle = `rgba(10,14,40,${night})`; ctx.fillRect(0, 0, W, H); }
-  if (level.id === 'village' && (season === 'Hiver' || sim.drought > 0)) {
-    ctx.fillStyle = season === 'Hiver' ? 'rgba(255,255,255,.8)' : 'rgba(233,185,73,.35)';
-    for (let i = 0; i < 70; i++) {
-      const x = (hash(i, 31) * W + t / (season === 'Hiver' ? 22 : 60) * (i % 5 + 1)) % W;
-      const y = (hash(i, 47) * H + t / 14 * (i % 3 + 1)) % H;
-      ctx.fillRect(x, y, 2, 2);
-    }
-  }
+  ctx.globalAlpha = 1;
+  drawNightAndWeather(t, season, level, night, dawnDusk);
   drawJuice();
   if (placing && pointerPos) drawGhost(season);
   drawMinimap(t);
@@ -1193,7 +1418,7 @@ function drawGhost(season) {
   const placingEl = $('#placingText');
   if (placingEl) {
     const txt = ok
-      ? `${BUILDINGS[placing].name} : touche la carte pour bâtir ici (chantier ${BUILDINGS[placing].days} j)`
+      ? `${BUILDINGS[placing].name} · ${costText(sim.costOf(placing))}`
       : `${BUILDINGS[placing].name} : ${reason}`;
     if (placingEl.textContent !== txt) placingEl.textContent = txt;
   }
@@ -1203,7 +1428,7 @@ function drawGhost(season) {
 let minimapAt = 0;
 function drawMinimap(t) {
   const cv = $('#minimap');
-  if (!cv) return;
+  if (!cv || W <= 860 || getComputedStyle(cv).display === 'none') return;
   const lvl = scaleLevel().id;
   cv.style.display = (lvl === 'continent' || lvl === 'planete') ? 'none' : '';
   if (t - minimapAt < 160) return;
@@ -1271,7 +1496,9 @@ function showInspector(html) {
   if (up) up.onclick = () => {
     if (inspectedBuilding && sim.upgradeBuilding(inspectedBuilding)) {
       sfx.build();
-      toast(`🏗️ Amélioration lancée : ${BUILDINGS[inspectedBuilding.upgradingTo].name}`);
+      toast(inspectedBuilding.upgradingLevel
+        ? `🏗️ Densification lancée : niveau ${inspectedBuilding.upgradingLevel}`
+        : `🏗️ Amélioration lancée : ${BUILDINGS[inspectedBuilding.upgradingTo].name}`);
       burst(inspectedBuilding.x, inspectedBuilding.y, '#e9b949', 18);
       box.hidden = true;
       renderHUD(); renderPanel(true); save();
@@ -1280,8 +1507,14 @@ function showInspector(html) {
   const person = box.querySelector('[data-person]');
   if (person) person.onclick = () => {
     selectedPersonId = +person.dataset.person;
-    tab = 'peuple';
+    tab = 'peuple'; peoplePage = 0;
     renderPanel();
+    openSheet('half');
+  };
+  const center = box.querySelector('[data-center]');
+  if (center) center.onclick = () => {
+    const [x, y] = center.dataset.center.split(',').map(Number);
+    cam.x = x; cam.y = y; clampCam(); sfx.click();
   };
 }
 function inspectPerson(a) {
@@ -1299,26 +1532,28 @@ function inspectPerson(a) {
     ${rep && rep.label ? `<p>⭐ Réputation : ${esc(rep.label)}</p>` : ''}
     ${a.sick > 0 ? '<p>🤒 Malade en ce moment</p>' : ''}
     <p class="muted">💭 ${thoughtsOf(a).join(' · ')}</p>
+    <button data-center="${a.x},${a.y}">🎯 Centrer</button>
     <button data-person="${a.id}">Voir sa fiche et le nommer</button>`);
 }
 function inspectBuilding(b) {
   inspectedBuilding = b;
   const def = BUILDINGS[b.type];
   const workers = def.job ? sim.agents.filter(a => a.job === def.job).length : 0;
-  const target = UPGRADES[b.type];
+  const target = UPGRADES[b.type] || (b.type === 'immeuble' && (b.level || 1) < 5 ? 'immeuble' : null);
   const prog = constructionProgress(b);
   showInspector(`
-    <h4>${def.icon} ${def.name}${b.upgradingTo ? ` → ${BUILDINGS[b.upgradingTo].name}` : ''}</h4>
+    <h4>${def.icon} ${def.name}${b.type === 'immeuble' ? ` · niveau ${b.level || 1}` : ''}${b.upgradingTo ? ` → ${BUILDINGS[b.upgradingTo].name}` : b.upgradingLevel ? ` → niveau ${b.upgradingLevel}` : ''}</h4>
     <p>${esc(def.desc)}</p>
     ${b.construction > 0 ? `<p>🏗️ Chantier : <b>${Math.round(prog * 100)} %</b> · encore ~${Math.ceil(b.construction)} jours</p>${bar(prog * 100)}` : ''}
     <p class="muted">
-      ${def.housing ? `${def.housing} places de logement · ` : ''}
+      ${def.housing ? `${Math.round(def.housing * (1 + Math.max(0, (b.level || 1) - 1) * 0.85))} places de logement · ` : ''}
       ${def.jobs ? `${workers} ${JOB_NAMES[def.job].toLowerCase()}s dans la cité · ` : ''}
       ${def.service ? `service ${def.service} pour ~${fmtC(def.serviceCap)} hab. · ` : ''}
-      entretien ${def.upkeep}/jour</p>
+      entretien ${fmtFr(def.upkeep, 3)}/jour</p>
+    <button data-center="${b.x},${b.y}">🎯 Centrer</button>
     ${target && b.construction <= 0 ? `
       <button data-upgrade ${sim.canUpgrade(b) ? '' : 'disabled'}>
-        ⬆️ Améliorer en ${BUILDINGS[target].name.toLowerCase()} (${costText(sim.upgradeCostOf(b))})</button>
+        ⬆️ ${b.type === 'immeuble' ? `Densifier au niveau ${(b.level || 1) + 1}` : `Améliorer en ${BUILDINGS[target].name.toLowerCase()}`} (${costText(sim.upgradeCostOf(b))})</button>
       ${sim.canUpgrade(b) ? '' : `<p class="blocked">${esc(sim.upgradeBlockReason(b))}</p>`}` : ''}`);
 }
 canvas.addEventListener('click', e => {
@@ -1383,8 +1618,16 @@ canvas.addEventListener('pointerdown', e => {
   try { canvas.setPointerCapture(e.pointerId); } catch {}
   if (activePointers.size === 2) {
     const [p1, p2] = [...activePointers.values()];
-    pinchStart = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y), zoom: cam.zoom, globeZoom: globe.zoom };
+    const rect = canvas.getBoundingClientRect();
+    pinchStart = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y), zoom: cam.zoom, globeZoom: globe.zoom,
+      cx: (p1.x + p2.x) / 2 - rect.left, cy: (p1.y + p2.y) / 2 - rect.top,
+      world: screenToWorld((p1.x + p2.x) / 2 - rect.left, (p1.y + p2.y) / 2 - rect.top) };
     dragStart = null;
+  } else if (placing) {
+    const r = canvas.getBoundingClientRect();
+    pointerPos = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+    placingCandidate = { ...pointerPos };
+    updatePlacingBar();
   } else if (!placing) {
     dragStart = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y,
       rot: globe.rot, tilt: globe.tilt, lastX: e.clientX, lastY: e.clientY, lastT: performance.now() };
@@ -1395,6 +1638,10 @@ canvas.addEventListener('pointerdown', e => {
 canvas.addEventListener('pointermove', e => {
   const r = canvas.getBoundingClientRect();
   pointerPos = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+  if (placing && activePointers.has(e.pointerId)) {
+    placingCandidate = { ...pointerPos };
+    updatePlacingBar();
+  }
   if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinchStart && activePointers.size === 2) {
     const [p1, p2] = [...activePointers.values()];
@@ -1405,6 +1652,11 @@ canvas.addEventListener('pointermove', e => {
       if (globe.zoom <= 0.56 && ratio < 0.92) setScaleView('pays'); // dézoomer sort de la sphère
     } else {
       cam.zoom = pinchStart.zoom * ratio; clampCam();
+      // Pincement ancré au point focal (point 28).
+      const nowWorld = screenToWorld(pinchStart.cx, pinchStart.cy);
+      cam.x += pinchStart.world.x - nowWorld.x;
+      cam.y += pinchStart.world.y - nowWorld.y;
+      clampCam();
       if (isGlobeLevel()) { globe.intro = reducedMotion ? 1 : 0; globe.zoom = 1; }
     }
     dragged = true;
@@ -1453,34 +1705,58 @@ canvas.addEventListener('dblclick', () => {
   if (isGlobeLevel()) { globe.rot = 0.6; globe.tilt = 0.38; globe.zoom = scaleLevel().id === 'continent' ? 1.22 : 1; globe.vRot = globe.vTilt = 0; }
   else homeCam();
 });
-canvas.addEventListener('pointerdown', e => {
-  if (!placing) return;
-  const r = canvas.getBoundingClientRect();
-  const { x, y } = screenToWorld(e.clientX - r.left, e.clientY - r.top);
-  pointerPos = { x, y };
+function updatePlacingBar() {
+  const barEl = $('#placing'), text = $('#placingText'), confirm = $('#confirmPlace');
+  $('#mapwrap').classList.toggle('placing', !!placing);
+  if (!placing) { barEl.hidden = true; return; }
+  barEl.hidden = false;
+  const pos = placingCandidate || pointerPos;
+  if (!pos) {
+    text.textContent = `${BUILDINGS[placing].name} · ${costText(sim.costOf(placing))} — glisse l’aperçu sur la carte`;
+    confirm.disabled = true;
+    return;
+  }
+  const check = sim.placementCheck(placing, pos.x, pos.y);
+  const afford = sim.canBuild(placing);
+  const ok = check.ok && afford;
+  text.textContent = ok
+    ? `${BUILDINGS[placing].name} · ${costText(sim.costOf(placing))}`
+    : `${BUILDINGS[placing].name} : ${afford ? check.reason : (sim.buildBlockReason(placing) || 'Ressources insuffisantes')}`;
+  confirm.disabled = !ok;
+  confirm.textContent = ok ? `✓ Bâtir ici` : 'Emplacement refusé';
+}
+$('#confirmPlace').onclick = () => {
+  if (!placing || !placingCandidate) return;
+  const { x, y } = placingCandidate;
   const check = sim.placementCheck(placing, x, y);
   if (!check.ok) { toast('✕ ' + check.reason); sfx.error(); return; }
   if (!sim.canBuild(placing)) { toast(sim.buildBlockReason(placing) || 'Ressources insuffisantes.'); sfx.error(); return; }
   if (sim.build(placing, x, y)) {
     toast(`🏗️ ${BUILDINGS[placing].name} : chantier ouvert (${BUILDINGS[placing].days} j)`);
-    sfx.build();
-    burst(x, y);
-    floater(x, y - 0.03, `+ ${BUILDINGS[placing].name}`);
+    sfx.build(); burst(x, y); floater(x, y - 0.03, `+ ${BUILDINGS[placing].name}`);
     if (!sim.canBuild(placing)) placing = null;
-    renderHUD(); renderPanel(true); save();
+    placingCandidate = null;
+    updatePlacingBar(); renderHUD(); renderPanel(true); save();
   }
-  $('#placing').hidden = !placing;
-});
-$('#cancelPlace').onclick = () => { placing = null; $('#placing').hidden = true; };
+};
+$('#cancelPlace').onclick = () => {
+  placing = null; placingCandidate = null; $('#placing').hidden = true; $('#mapwrap').classList.remove('placing');
+  toast('Placement annulé');
+};
+function tweenZoom(factor) {
+  const to = { ...cam, zoom: Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, cam.zoom * factor)) };
+  if (motionScale()) camTween = { from: { ...cam }, to, start: performance.now(), dur: 300 };
+  else { Object.assign(cam, to); clampCam(); }
+}
 $('#zoomIn').onclick = () => {
   if (isGlobeLevel()) globe.zoom = Math.min(2.6, globe.zoom * 1.3);
-  else { cam.zoom *= 1.35; clampCam(); }
+  else tweenZoom(1.35);
 };
 $('#zoomOut').onclick = () => {
   if (isGlobeLevel()) {
     globe.zoom = Math.max(0.55, globe.zoom / 1.3);
     if (globe.zoom <= 0.56) setScaleView('pays');
-  } else { cam.zoom /= 1.35; clampCam(); if (isGlobeLevel()) { globe.intro = reducedMotion ? 1 : 0; globe.zoom = 1; } }
+  } else { tweenZoom(1 / 1.35); setTimeout(() => { if (isGlobeLevel()) { globe.intro = reducedMotion ? 1 : 0; globe.zoom = 1; } }, 330); }
 };
 $('#zoomHome').onclick = () => homeCam();
 $('#zoomPlanet').onclick = () => setScaleView('planete');
@@ -1501,28 +1777,52 @@ minimapEl.addEventListener('pointerdown', e => { minimapEl.setPointerCapture(e.p
 minimapEl.addEventListener('pointermove', e => { if (e.buttons) minimapGo(e); });
 
 // ---------- HUD ----------
-function toast(msg) {
-  const el = $('#toast'); el.textContent = msg; el.hidden = false;
-  clearTimeout(toast._t); toast._t = setTimeout(() => el.hidden = true, 3400);
+const toastQueue = [];
+let toastShowing = false;
+function toast(msg, priority = 0) {
+  const text = String(msg || '').trim();
+  if (!text) return;
+  if (/🚨|⚠️|Famine|guerre|Défaite|Critique/i.test(text)) priority = Math.max(priority, 2);
+  else if (/🎯|⬆️|Objectif|Palier|Fondation|Alliance/i.test(text)) priority = Math.max(priority, 1);
+  toastQueue.push({ text, priority, at: Date.now() });
+  toastQueue.sort((a, b) => b.priority - a.priority || a.at - b.at);
+  if (toastQueue.length > 6) toastQueue.splice(6);
+  pumpToast();
+}
+function pumpToast() {
+  if (toastShowing || !toastQueue.length) return;
+  const el = $('#toast');
+  const item = toastQueue.shift();
+  toastShowing = true;
+  el.textContent = item.text;
+  el.hidden = false;
+  el.dataset.priority = item.priority;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => {
+    el.hidden = true;
+    toastShowing = false;
+    setTimeout(pumpToast, 120);
+  }, item.priority >= 2 ? 5200 : 3400);
 }
 function renderHUD() {
   const r = sim.res;
   const arrow = net => net > 0.15 ? ' ▲' : net < -0.15 ? ' ▼' : '';
   const foodNet = (sim._prod?.food || 0) - sim.pop * 0.62;
   const foodDays = sim.pop ? Math.round(r.nourriture / (sim.pop * 0.62)) : 0;
-  const items = [
-    ['👥', fmtC(sim.countryPop ? sim.countryPop() : sim.pop), `Population du pays · capitale ${fmtC(sim.pop)}`],
-    ['🍞', fmtC(r.nourriture) + arrow(foodNet), `Nourriture · ${foodDays} jours de réserve · plafond ${fmtC(sim.foodCap())}`],
-    ['🪵', fmtC(r.bois) + arrow(sim._prod?.wood || 0), `Bois · stock max ~${fmtC(sim.stockCap())}`],
-    ['🪨', fmtC(r.pierre) + arrow(sim._prod?.stone || 0), 'Pierre'],
-    ['🪙', fmtC(r.pieces) + arrow((sim._taxDay || 0) - (sim._expenseDay || 0)), `Trésor · plafond ${fmtC(sim.treasuryCap())} · recettes ${(sim._taxDay || 0).toFixed(1)}/j · dépenses ${(sim._expenseDay || 0).toFixed(1)}/j`],
-    ['📚', fmtC(r.savoir) + arrow(sim._prod?.savoir || 0), `Savoir · plafond ${fmtC(sim.savoirCap())}`],
-    ['✦', fmtC(r.foi), 'Foi'],
-    ['🌟', Math.floor(sim.favor ?? 0), `Faveur divine · miracles dans Vue · plafond ${sim.favorMax ? sim.favorMax() : 100}`],
-    ['😊', Math.round(sim.avgMood ?? 60) + '%', 'Moral'],
+  const allItems = [
+    ['👥', fmtC(sim.countryPop ? sim.countryPop() : sim.pop), `Population du pays ${fmtC(sim.countryPop())}, capitale ${fmtC(sim.pop)}`],
+    ['🍞', `${foodDays} j` + arrow(foodNet), `Nourriture ${fmtC(r.nourriture)}, ${foodDays} jours de réserve, bilan ${fmtFr(foodNet)} par jour, plafond ${fmtC(sim.foodCap())}`],
+    ['🪙', fmtC(r.pieces) + arrow((sim._taxDay || 0) - (sim._expenseDay || 0)), `Trésor ${fmtC(r.pieces)}, plafond ${fmtC(sim.treasuryCap())}, recettes ${fmtFr(sim._taxDay || 0)} par jour, dépenses ${fmtFr(sim._expenseDay || 0)} par jour`],
+    ['😊', Math.round(sim.avgMood ?? 60) + '%', `Moral moyen ${Math.round(sim.avgMood ?? 60)} pour cent, agitation ${Math.round(sim.unrest)} pour cent`],
+    ['🪵', fmtC(r.bois) + arrow(sim._prod?.wood || 0), `Bois ${fmtC(r.bois)}, stock maximal environ ${fmtC(sim.stockCap())}`],
+    ['🪨', fmtC(r.pierre) + arrow(sim._prod?.stone || 0), `Pierre ${fmtC(r.pierre)}`],
+    ['📚', fmtC(r.savoir) + arrow(sim._prod?.savoir || 0), `Savoir ${fmtC(r.savoir)}, plafond ${fmtC(sim.savoirCap())}`],
+    ['✦', fmtC(r.foi), `Foi ${fmtC(r.foi)}`],
+    ['🌟', Math.floor(sim.favor ?? 0), `Faveur divine ${Math.floor(sim.favor ?? 0)}, plafond ${sim.favorMax ? sim.favorMax() : 100}, miracles dans Vue`],
   ];
+  const items = W && W <= 560 ? allItems.slice(0, 4) : allItems;
   $('#resources').innerHTML = items.map(([ic, v, l]) =>
-    `<span class="res ${l.startsWith('Nourriture') && sim.famine ? 'warn' : ''}" title="${esc(l)}">${ic} <b>${v}</b></span>`).join('');
+    `<span class="res ${l.startsWith('Nourriture') && sim.famine ? 'warn' : ''}" title="${esc(l)}" aria-label="${esc(l)}">${ic} <b>${v}</b></span>`).join('');
   $('#dateLabel').textContent = `An ${sim.year()} · ${sim.season()} · jour ${(sim.day % 90) + 1}`;
   const regimeName = { republique: 'République', monarchie: 'Monarchie', theocratie: 'Théocratie', commune: 'Commune libre' }[sim.regime];
   $('#tierLabel').textContent = `${colonyName} · ${sim.tier.name} · ${sim.era()}${regimeName ? ' · ' + regimeName : ''}`;
@@ -1530,10 +1830,15 @@ function renderHUD() {
   if (next) {
     const reqs = sim.tierRequirements();
     const done = reqs.filter(x => x.ok).length;
-    $('#tierBar').style.width = (reqs.length ? done / reqs.length * 100 : 0) + '%';
-    $('#tierText').textContent = `${sim.tier.name} → ${next.name} : ${done}/${reqs.length} conditions · ${fmtC(sim.pop)} / ${fmtC(next.pop)} hab.`;
+    const pct = reqs.length ? done / reqs.length * 100 : 0;
+    $('#tierBar').style.width = pct + '%';
+    $('#tierProgress').setAttribute('aria-valuenow', Math.round(pct));
+    $('#tierText').textContent = W && W <= 560
+      ? `${next.name} ${done}/${reqs.length} · ${fmtC(sim.countryPop())}/${fmtC(next.pop)} hab.`
+      : `${sim.tier.name} → ${next.name} : ${done}/${reqs.length} conditions · ${fmtC(sim.countryPop())} / ${fmtC(next.pop)} hab. (pays)`;
   } else {
     $('#tierBar').style.width = '100%';
+    $('#tierProgress').setAttribute('aria-valuenow', '100');
     $('#tierText').textContent = `🌍 Planète unifiée · ${fmtC(sim.countryPop())} habitants`;
   }
   updateScaleBadge();
@@ -1614,7 +1919,7 @@ function advisorAlerts() {
   const foodDays = sim.pop ? sim.res.nourriture / (sim.pop * 0.62) : 999;
   const foodNet = (sim._prod?.food || 0) - sim.pop * 0.62;
   if (sim.famine) alerts.push(['🚨', 'Famine en cours', 'Fermes, rationnement (Politique → Lois) ou achat de grain (Monde). On se relève, mais vite.', 'construire', null, 'ration']);
-  else if (foodDays < 20) alerts.push(['⚠️', `Nourriture : ${Math.round(foodDays)} jours de réserve`, foodNet < 0 ? `Production insuffisante (${foodNet.toFixed(1)}/jour). Ajoute des fermes.` : 'L’hiver ou une sécheresse peut tout changer : vise un grenier.', 'construire', null, 'ferme']);
+  else if (foodDays < 25 && foodNet < sim.pop * 0.03) alerts.push(['⚠️', `Nourriture : ${Math.round(foodDays)} jours de réserve`, `Bilan ${fmtFr(foodNet)}/jour. ${sim.seasonalForecast().advice}`, 'construire', null, 'ferme']);
   const eff = sim.effectiveHousing();
   if (eff < sim.pop) alerts.push(['🏠', `Logement effectif saturé (${fmtC(eff)}/${fmtC(sim.pop)})`, 'Sans toits portés par les services, ni naissances ni migrants. Logements, eau, santé, parcs.', 'construire', null, 'logement']);
   else if (eff - sim.pop < Math.max(3, sim.pop * 0.08) && sim.pop >= 25) alerts.push(['🏠', 'Logement presque plein', 'La croissance va caler bientôt : prévois des logements ou améliore les huttes.', 'construire', null]);
@@ -1655,7 +1960,7 @@ const QUICK_LABELS = {
 };
 function quickFix(id) {
   let ok = false, msg = '';
-  if (id === 'ration') { sim.laws.rationnement = true; ok = true; msg = '🍞 Rationnement activé : on traverse la disette ensemble.'; }
+  if (id === 'ration') { sim.setLaw('rationnement', true); ok = true; msg = '🍞 Rationnement activé : on traverse la disette ensemble.'; }
   else if (id === 'ferme' || id === 'logement') {
     const type = id === 'ferme' ? 'ferme' : (sim.has('maconnerie') || sim.tierIdx >= 2 ? 'maison' : 'hutte');
     ok = sim.buildAuto ? sim.buildAuto(type, 1) > 0 : false;
@@ -1665,7 +1970,7 @@ function quickFix(id) {
     if (next && sim.startResearch) { ok = sim.startResearch(next.id); msg = ok ? `🔬 Recherche lancée : ${next.name}` : 'Recherche impossible.'; }
     else msg = 'Aucune technologie accessible pour le moment.';
   } else if (id === 'taxes') {
-    sim.laws.taxes = Math.max(0, sim.laws.taxes - 5); ok = true;
+    sim.setLaw('taxes', Math.max(0, sim.laws.taxes - 5)); ok = true;
     msg = `💰 Taxes abaissées à ${sim.laws.taxes} % : la rue respire.`;
   }
   toast(msg); if (ok) sfx.objective(); else sfx.error();
@@ -1674,13 +1979,39 @@ function quickFix(id) {
 
 // ---------- panneaux par domaine ----------
 function subTabs(domain, items) {
-  return `<div class="subtabs" role="tablist">${items.map(([id, label]) =>
-    `<button data-subtab="${domain}:${id}" class="${subTab[domain] === id ? 'on' : ''}">${label}</button>`).join('')}</div>`;
+  return `<div class="subtabs" role="tablist" aria-label="Sous-domaines">${items.map(([id, label]) =>
+    `<button data-subtab="${domain}:${id}" role="tab" aria-selected="${subTab[domain] === id}" class="${subTab[domain] === id ? 'on' : ''}">${label}</button>`).join('')}</div>`;
+}
+function focusKey(el) {
+  if (!el || el === document.body) return null;
+  const data = Object.entries(el.dataset || {}).map(([k, v]) => `${k}=${v}`).join('|');
+  return el.id ? '#' + el.id : data || (el.getAttribute?.('aria-label') || el.textContent?.trim().slice(0, 40));
+}
+function restoreFocus(c, key, selection) {
+  if (!key) return;
+  let el = key.startsWith('#') ? c.querySelector(key) : null;
+  if (!el) {
+    el = [...c.querySelectorAll('button,input,select,textarea,[tabindex]')].find(x => focusKey(x) === key);
+  }
+  if (el && !el.disabled) {
+    el.focus({ preventScroll: true });
+    if (selection && 'setSelectionRange' in el) {
+      try { el.setSelectionRange(selection[0], selection[1]); } catch {}
+    }
+  }
 }
 function renderPanel(keepScroll = false) {
   const c = $('#tabContent');
-  const scroll = keepScroll ? c.scrollTop : 0;
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  tabScroll[tab] = c.scrollTop;
+  const scroll = keepScroll ? c.scrollTop : (tabScroll[tab] || 0);
+  const active = document.activeElement;
+  const activeKey = c.contains(active) ? focusKey(active) : null;
+  const selection = active && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
+  document.querySelectorAll('#tabs button').forEach(b => {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
   const st = $('#sheetTitle'); if (st) st.textContent = TAB_TITLES[tab] || tab;
   if (tab === 'vue') { c.innerHTML = viewVue(); drawChart(); }
   else if (tab === 'construire') { c.innerHTML = viewBuild(); bindBuild(); }
@@ -1690,6 +2021,7 @@ function renderPanel(keepScroll = false) {
   else if (tab === 'monde') { c.innerHTML = viewMonde(); bindMonde(); }
   else if (tab === 'chronique') { c.innerHTML = viewChronicle(); bindChronicle(); }
   c.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => {
+    tabScroll[tab] = c.scrollTop;
     tab = b.dataset.goto;
     if (b.dataset.sub) subTab[tab] = b.dataset.sub;
     renderPanel();
@@ -1715,7 +2047,26 @@ function renderPanel(keepScroll = false) {
   c.querySelectorAll('[data-quick]').forEach(b => b.onclick = () => quickFix(b.dataset.quick));
   const journalBtn = c.querySelector('#journalBtn');
   if (journalBtn) journalBtn.onclick = exportJournal;
-  if (keepScroll) c.scrollTop = scroll;
+  const settingSound = c.querySelector('#settingSound');
+  if (settingSound) settingSound.onchange = () => {
+    soundOn = settingSound.checked;
+    localStorage.setItem('genese_sound', soundOn ? 'on' : 'off');
+    $('#soundBtn').textContent = soundOn ? '🔊' : '🔇';
+    toast(soundOn ? '🔊 Son activé' : '🔇 Son coupé');
+    if (soundOn) ensureAudio();
+  };
+  const settingAnimations = c.querySelector('#settingAnimations');
+  if (settingAnimations) settingAnimations.onchange = () => {
+    settings.animations = settingAnimations.checked;
+    localStorage.setItem('genese_animations', settings.animations ? 'on' : 'off');
+    toast(settings.animations ? '✨ Animations activées' : 'Animations réduites');
+  };
+  c.querySelectorAll('button.on').forEach(b => b.setAttribute('aria-pressed', 'true'));
+  c.querySelectorAll('.segmented button,.subtabs button,.chron-filters button').forEach(b => {
+    if (!b.hasAttribute('aria-selected')) b.setAttribute('aria-pressed', String(b.classList.contains('on')));
+  });
+  c.scrollTop = scroll;
+  restoreFocus(c, activeKey, selection);
 }
 const TAB_TITLES = { vue: '🧭 Vue', construire: '🏗️ Construire', peuple: '⭐ Peuple',
   institutions: '🎓 Institutions', politique: '⚖️ Politique', monde: '🌍 Monde', chronique: '📜 Chronique' };
@@ -1724,6 +2075,11 @@ function setSheet(state) { // 'closed' | 'half' | 'full' (mobile seulement)
   document.body.classList.toggle('sheet-closed', state === 'closed');
   document.body.classList.toggle('sheet-full', state === 'full');
   document.body.dataset.sheet = state;
+  const panel = $('#panel');
+  if (panel) {
+    panel.inert = state === 'closed' && isMobileUI();
+    panel.setAttribute('aria-hidden', String(panel.inert));
+  }
 }
 function sheetState() { return document.body.dataset.sheet || 'half'; }
 function openSheet(state = 'half') { if (isMobileUI()) setSheet(state); }
@@ -1763,6 +2119,7 @@ $('#sheetHandle').onclick = () => setSheet(sheetState() === 'full' ? 'half' : 'f
 })();
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   const same = tab === b.dataset.tab;
+  tabScroll[tab] = $('#tabContent').scrollTop;
   tab = b.dataset.tab;
   renderPanel();
   if (isMobileUI()) {
@@ -1772,10 +2129,24 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   }
   sfx.click();
 });
-document.querySelectorAll('.speed button[data-speed]').forEach(b => b.onclick = () => {
-  speed = +b.dataset.speed;
-  document.querySelectorAll('.speed button[data-speed]').forEach(x => x.classList.toggle('on', x === b));
+document.querySelectorAll('.speed button[data-speed]').forEach(b => {
+  b.setAttribute('aria-pressed', String(b.classList.contains('on')));
+  b.onclick = () => {
+    speed = +b.dataset.speed;
+    document.querySelectorAll('.speed button[data-speed]').forEach(x => {
+      x.classList.toggle('on', x === b);
+      x.setAttribute('aria-pressed', String(x === b));
+    });
+    toast(speed === 0 ? '⏸ Temps suspendu' : `Vitesse ×${speed}`);
+  };
 });
+function paintSpeed() {
+  document.querySelectorAll('.speed button[data-speed]').forEach(x => {
+    const on = +x.dataset.speed === speed;
+    x.classList.toggle('on', on);
+    x.setAttribute('aria-pressed', String(on));
+  });
+}
 
 // ---------- VUE : palier, services, alertes, objectifs ----------
 const SERVICE_LABELS = [
@@ -1863,9 +2234,28 @@ function edictsCard() {
     <p class="muted">Des automatisations de gouvernement, chacune avec sa contrepartie. Pour les sessions de 5 minutes comme les longues veillées.</p>
     ${rows}`;
 }
+function sessionCard() {
+  if (!sessionSummary) return '';
+  return `<div class="card objective"><div class="obj-kicker">🌅 Depuis ta dernière session</div>
+    <b>${esc(sessionSummary.title)}</b>
+    <p class="muted">${esc(sessionSummary.text)}</p></div>`;
+}
+function seasonCard() {
+  const f = sim.seasonalForecast();
+  const o = sim.seasonalObjective;
+  return `<div class="card"><div class="obj-kicker">🌦️ Saison et préparation</div>
+    <b>${sim.season()} → ${f.next} dans ${f.daysLeft} jours</b>
+    <p class="muted">${esc(f.advice)} Réserves actuelles : ${f.foodDays} jours, cible ${f.target} jours.</p>
+    ${o ? `<p>${o.done ? '✅' : '🎯'} <b>Objectif de saison :</b> ${esc(o.title)}</p>` : ''}
+    ${sim.attractivityBonus > 0.5 ? `<p class="muted">Attractivité des grands travaux/mécénat : +${fmtFr(sim.attractivityBonus)} (migrants et implantations en profitent).</p>` : ''}
+  </div>`;
+}
 function viewVue() {
   const jobs = {};
   for (const a of sim.agents) jobs[a.job] = (jobs[a.job] || 0) + 1;
+  for (const [job, n] of Object.entries(sim._cohortJobCounts || {})) {
+    jobs[job] = (jobs[job] || 0) + Math.round(n);
+  }
   const jobRows = Object.entries(jobs).sort((a, b) => b[1] - a[1])
     .map(([j, n]) => `<div class="person"><span>${JOB_NAMES[j] || j}</span><b>${fmtC(n)}</b></div>`).join('');
   const log = sim.log.slice(0, 12).map(l =>
@@ -1879,7 +2269,7 @@ function viewVue() {
     <div class="card stat"><div class="v">${fmtC(sim.effectiveHousing())}</div><div class="l">logement effectif</div></div>
     <div class="card stat"><div class="v">${Math.round(sim.unrest)}%</div><div class="l">agitation</div></div>
   </div>
-  ${tierCard()}${objectiveCard()}${alertsCard()}${favorCard()}
+  ${sessionCard()}${objectiveCard()}${alertsCard()}${seasonCard()}${tierCard()}${favorCard()}
   ${servicesCard()}${capsCard()}
   <div class="grid2">
     <div class="card stat"><div class="v">${pctOf(sim.inequality || 0)}%</div><div class="l">inégalités</div></div>
@@ -1887,7 +2277,9 @@ function viewVue() {
   </div>
   ${districtsCard()}
   <h3>Population et moral</h3>
-  <div class="card"><canvas class="chart" id="chart" width="700" height="180"></canvas></div>
+  <div class="card"><canvas class="chart" id="chart" width="700" height="180" role="img"
+    aria-label="Graphique population et moral. Population actuelle ${fmtC(sim.pop)}, moral ${Math.round(sim.avgMood ?? 60)} pour cent."></canvas>
+    <p class="muted">Population de la capitale : ${fmtC(sim.pop)} · pays : ${fmtC(sim.countryPop())} · moral : ${Math.round(sim.avgMood ?? 60)} %.</p></div>
   <h3>Métiers</h3><div class="card">${jobRows || '<p class="muted">Aucun habitant.</p>'}</div>
   <h3>Derniers événements</h3><div class="card">${log}<p class="muted">L’histoire complète, année par année, vit dans la <b>Chronique</b>.</p></div>
   <h3>Partie</h3>
@@ -1901,7 +2293,12 @@ function viewVue() {
     <p class="muted">Difficulté (modifiable en cours de partie) :</p>
     <div class="segmented">${Object.entries(DIFFICULTIES).map(([id, d]) =>
       `<button data-difficulty="${id}" class="${sim.difficulty === id ? 'on' : ''}">${d.name}</button>`).join('')}</div>
-    <p class="muted">Sauvegarde automatique locale régulière. Reprise instantanée à la réouverture, sessions de 5 minutes comme d’1 heure.</p>
+    <p class="muted">Sauvegarde automatique locale régulière, double emplacement avec somme de contrôle. Reprise instantanée à la réouverture, sessions de 5 minutes comme d’1 heure.</p>
+    <h3>Réglages</h3>
+    <label class="switch"><span><b>🔊 Son</b><br><span class="muted">Ambiance et retours sonores procéduraux.</span></span>
+      <input type="checkbox" id="settingSound" ${soundOn ? 'checked' : ''}></label>
+    <label class="switch"><span><b>✨ Animations</b><br><span class="muted">Météo, transitions et effets. Le réglage système « réduire les animations » reste prioritaire.</span></span>
+      <input type="checkbox" id="settingAnimations" ${settings.animations ? 'checked' : ''}></label>
   </div>`;
 }
 function drawChart() {
@@ -1942,13 +2339,14 @@ function sitesCard() {
   return `<div class="card"><div class="obj-kicker">🏗️ File de chantiers · ${sim.activeSites()}/${sim.maxSites()} actifs</div>
     ${sites.slice(0, 10).map(b => `
       <div class="person"><span>${BUILDINGS[b.upgradingTo || b.type].icon} <b>${BUILDINGS[b.upgradingTo || b.type].name}</b>
-        ${b.upgradingTo ? `<span class="muted">(amélioration de ${BUILDINGS[b.type].name.toLowerCase()})</span>` : ''}</span>
+        ${b.upgradingTo ? `<span class="muted">(amélioration de ${BUILDINGS[b.type].name.toLowerCase()})</span>` : ''}
+        ${b.upgradingLevel ? `<span class="muted">(densification niveau ${b.upgradingLevel})</span>` : ''}</span>
         <span class="meta">${Math.round(constructionProgress(b) * 100)} % · ~${Math.ceil(b.construction)} j</span></div>
       ${bar(constructionProgress(b) * 100)}`).join('')}
     ${sites.length > 10 ? `<p class="muted">… et ${sites.length - 10} autres chantiers.</p>` : ''}
-    ${projects.map(pr => pr.kind === 'groupe'
-      ? `<div class="person"><span>📦 Projet : <b>${pr.remaining} × ${BUILDINGS[pr.type].name}</b> à bâtir progressivement</span><span class="meta">${pr.total - pr.remaining}/${pr.total}</span></div>`
-      : `<div class="person"><span>${DISTRICT_PROJECTS[pr.id]?.icon || '🏘️'} <b>${DISTRICT_PROJECTS[pr.id]?.name || pr.id}</b> en développement</span><span class="meta">reste ${pr.plan.length} bâtiments</span></div>`).join('')}
+    ${projects.map((pr, i) => pr.kind === 'groupe'
+      ? `<div class="person"><span>📦 Projet : <b>${pr.remaining} × ${BUILDINGS[pr.type].name}</b> à bâtir progressivement<br><span class="muted">Quantité réelle, étalée selon chantiers et ressources.</span></span><span class="meta">${pr.total - pr.remaining}/${pr.total}<br><button data-cancel-project="${i}">Annuler</button></span></div>`
+      : `<div class="person"><span>${DISTRICT_PROJECTS[pr.id]?.icon || '🏘️'} <b>${DISTRICT_PROJECTS[pr.id]?.name || pr.id}</b> en développement</span><span class="meta">reste ${pr.plan.length} bâtiments<br><button data-cancel-project="${i}">Annuler</button></span></div>`).join('')}
   </div>`;
 }
 function buildCard(id) {
@@ -1965,7 +2363,7 @@ function buildCard(id) {
     b.jobs ? `${b.jobs} emplois` : '',
     b.service ? `${b.service} ~${fmtC(b.serviceCap)} hab.` : '',
     `chantier ${b.days} j`,
-    `entretien ${b.upkeep}/j`,
+    `entretien ${fmtFr(b.upkeep, 3)}/j`,
   ].filter(Boolean).join(' · ');
   return `<button class="build" data-build="${id}" ${disabled ? 'disabled' : ''}
       title="${esc(reason || (qtyLocked ? `Quantité ×${buildQty} dès l’échelle ${TIERS[QUANTITY_UNLOCK[buildQty]].name}` : ''))}">
@@ -1985,8 +2383,20 @@ function viewBuild() {
       title="${unlocked ? `Construire ×${q}` : `Débloqué à l’échelle ${TIERS[QUANTITY_UNLOCK[q]].name}`}">×${q}${unlocked ? '' : ' 🔒'}</button>`;
   }).join('');
   const nextQty = [5, 10, 50, 100].find(q => !sim.quantityUnlocked(q));
-  const categories = BUILD_CATEGORIES.map(([title, ids]) =>
-    `<h3>${title}</h3><div class="build-grid">${ids.map(buildCard).join('')}</div>`).join('');
+  const needle = buildFilter.trim().toLowerCase();
+  const visibleIds = ids => ids.filter(id => {
+    const def = BUILDINGS[id];
+    if (buildOnlyReady && sim.buildBlockReason(id)) return false;
+    if (needle && !(def.name + ' ' + def.desc).toLowerCase().includes(needle)) return false;
+    return true;
+  });
+  const categories = BUILD_CATEGORIES.map(([title, ids], idx) => {
+    const shown = visibleIds(ids);
+    if (!shown.length) return '';
+    return `<h3 id="build-cat-${idx}">${title}</h3><div class="build-grid">${shown.map(buildCard).join('')}</div>`;
+  }).join('') || '<div class="card">Aucun bâtiment ne correspond au filtre. Élargis la recherche ou décoche « bâtissables maintenant ».</div>';
+  const anchors = BUILD_CATEGORIES.map(([title], idx) =>
+    `<button data-build-anchor="${idx}">${title}</button>`).join('');
   const districtProjects = Object.entries(DISTRICT_PROJECTS).map(([id, def]) => {
     const active = (sim.projects || []).find(pr => pr.kind === 'quartier' && pr.id === id);
     const lockedTier = sim.tierIdx < def.tier;
@@ -2030,6 +2440,13 @@ function viewBuild() {
       : 'Un toucher = un chantier, placé au meilleur endroit.'}
       ${nextQty ? ` ×${nextQty} se débloque à l’échelle <b>${TIERS[QUANTITY_UNLOCK[nextQty]].name}</b>.` : ''}</p>`
   : '<p class="muted">Mode avancé : choisis un bâtiment, puis touche la carte. Le fantôme montre l’emprise réelle et la raison d’un refus.</p>'}
+  <div class="card build-tools">
+    <label for="buildSearch"><b>Rechercher un bâtiment</b></label>
+    <input id="buildSearch" type="search" value="${esc(buildFilter)}" placeholder="Ex. ferme, école, aqueduc…">
+    <label class="switch compact-switch"><span><b>Bâtissables maintenant</b><br><span class="muted">Masque les bâtiments verrouillés ou inabordables.</span></span>
+      <input type="checkbox" id="buildOnlyReady" ${buildOnlyReady ? 'checked' : ''}></label>
+    <div class="btn-row anchor-row">${anchors}</div>
+  </div>
   ${sitesCard()}
   ${categories}
   <h3>🏘️ Quartiers-projets</h3>
@@ -2038,6 +2455,20 @@ function viewBuild() {
   <h3>Grands projets — merveilles</h3>${wonders}`;
 }
 function bindBuild() {
+  const search = $('#buildSearch');
+  if (search) search.oninput = () => { buildFilter = search.value; renderPanel(true); };
+  const only = $('#buildOnlyReady');
+  if (only) only.onchange = () => { buildOnlyReady = only.checked; renderPanel(true); };
+  document.querySelectorAll('[data-build-anchor]').forEach(b => b.onclick = () => {
+    document.getElementById('build-cat-' + b.dataset.buildAnchor)
+      ?.scrollIntoView({ behavior: motionScale() ? 'smooth' : 'auto', block: 'start' });
+  });
+  document.querySelectorAll('[data-cancel-project]').forEach(b => b.onclick = () => {
+    if (sim.cancelProject(+b.dataset.cancelProject)) {
+      toast('Projet annulé : les chantiers déjà ouverts continuent.');
+      renderHUD(); renderPanel(true); save();
+    }
+  });
   document.querySelectorAll('[data-buildmode]').forEach(b => b.onclick = () => {
     buildMode = b.dataset.buildmode;
     if (buildMode === 'auto') { placing = null; $('#placing').hidden = true; }
@@ -2061,9 +2492,13 @@ function bindBuild() {
     const type = b.dataset.build;
     if (buildMode === 'manuel') {
       placing = type;
-      $('#placing').hidden = false;
+      const spot = sim.findBuildSpot ? sim.findBuildSpot(type) : null;
+      placingCandidate = spot ? { x: spot.x, y: spot.y } : { ...WORLD_CENTER };
+      pointerPos = { ...placingCandidate };
       if (scaleLevel().id !== 'village' && scaleLevel().id !== 'ville') setScaleView('village');
-      toast(`📍 Place ta ${BUILDINGS[type].name.toLowerCase()} sur la carte`);
+      if (isMobileUI()) setSheet('closed');
+      updatePlacingBar();
+      toast(`📍 Glisse l’aperçu, puis « Bâtir ici »`);
       return;
     }
     const placed = sim.buildAuto(type, buildQty);
@@ -2163,7 +2598,11 @@ function viewPeople() {
       return { agent: a, scores, talent, score: Math.round(score) };
     })();
   const filters = [['tout', 'Tous'], ...TALENTS.map(t => [t, `${TALENT_ICONS[t]} ${TALENT_NAMES[t]}`])];
-  const shown = talentFilter === 'tout' ? top : top.filter(e => e.talent === talentFilter);
+  const filtered = talentFilter === 'tout' ? top : top.filter(e => e.talent === talentFilter);
+  const pageSize = 15;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  peoplePage = Math.max(0, Math.min(pageCount - 1, peoplePage));
+  const shown = filtered.slice(peoplePage * pageSize, (peoplePage + 1) * pageSize);
   const groups = talentFilter === 'tout'
     ? TALENTS.map(t => [t, shown.filter(e => e.talent === t)]).filter(([, rows]) => rows.length)
     : [[talentFilter, shown]];
@@ -2195,9 +2634,17 @@ function viewPeople() {
     <div class="card stat"><div class="v">${fmtC(ages.aines)}</div><div class="l">aînés</div></div>
     <div class="card stat"><div class="v">${fmtC(sim.stats.naissances)}</div><div class="l">naissances totales</div></div>
   </div>
+  ${(sim.roleVacancies || []).length ? `<div class="card" style="border-color:var(--accent2)"><div class="obj-kicker">👑 Postes vacants</div>
+    ${(sim.roleVacancies || []).map(r => `<p>⚠️ <b>${ROLE_LABELS[r] || r}</b> est vacant. Choisis un successeur ci-dessous et nomme-le dans sa fiche.</p>`).join('')}
+  </div>` : ''}
   ${personFiche(selected)}
   <div class="subtabs">${filters.map(([id, label]) =>
     `<button data-talent-filter="${id}" class="${talentFilter === id ? 'on' : ''}">${label}</button>`).join('')}</div>
+  <div class="btn-row pager">
+    <button data-people-page="-1" ${peoplePage <= 0 ? 'disabled' : ''}>← Précédent</button>
+    <span class="muted">Page ${peoplePage + 1}/${pageCount} · ${filtered.length} personnages</span>
+    <button data-people-page="1" ${peoplePage >= pageCount - 1 ? 'disabled' : ''}>Suivant →</button>
+  </div>
   ${talentList || '<div class="card">Aucun adulte pour le moment : laisse la colonie grandir.</div>'}
   ${notablesCard()}${dynastiesCard()}
   <h3>Visages de la colonie</h3>
@@ -2207,7 +2654,12 @@ function viewPeople() {
 function bindPeople() {
   document.querySelectorAll('[data-talent-filter]').forEach(b => b.onclick = () => {
     talentFilter = b.dataset.talentFilter;
+    peoplePage = 0;
     renderPanel();
+  });
+  document.querySelectorAll('[data-people-page]').forEach(b => b.onclick = () => {
+    peoplePage += +b.dataset.peoplePage;
+    renderPanel(true);
   });
   document.querySelectorAll('[data-person-row]').forEach(b => b.onclick = () => {
     selectedPersonId = +b.dataset.personRow;
@@ -2237,6 +2689,7 @@ function viewTech() {
   const rows = TECHS.map(t => {
     const done = sim.has(t.id), isCurrent = sim.research === t.id;
     const reason = sim.researchBlockReason(t.id);
+    const queuedAt = (sim.researchQueue || []).indexOf(t.id);
     const pct = isCurrent ? Math.min(100, (sim.researchProgress || 0) / t.cost * 100) : 0;
     return `<div class="card tech ${done ? 'done' : ''}">
       <div class="st">${done ? '✅' : isCurrent ? '🔬' : reason ? '🔒' : '💡'}</div>
@@ -2245,14 +2698,16 @@ function viewTech() {
         ${done ? '' : `<span class="cost">${fmtC(t.cost)} savoir</span>`}
       <div class="muted">${t.desc}</div>
       ${t.prereq ? `<div class="meta-line">Prérequis : ${TECHS.find(x => x.id === t.prereq).name} ${sim.has(t.prereq) ? '✅' : '⬜'}</div>` : ''}
-      ${isCurrent ? bar(pct) + `<span class="muted">Progression : ${fmtC(sim.researchProgress || 0)} / ${fmtC(t.cost)} (${Math.round(pct)} %) — prodiges et savants accélèrent</span>` : ''}
+      ${isCurrent ? bar(pct) + `<span class="muted">Progression : ${fmtC(sim.researchProgress || 0)} / ${fmtC(t.cost)} (${Math.round(pct)} %) · durée estimée ~${sim.researchETA()} jours au rythme actuel</span>` : ''}
+      ${queuedAt >= 0 ? `<div class="meta-line">📚 Dans la file de recherche, position ${queuedAt + 1}.</div>` : ''}
       ${!done && !isCurrent ? `<button data-tech="${t.id}" ${reason ? 'disabled' : ''} style="margin-top:6px">
-        ${reason ? '🔒 ' + esc(reason) : (sim.research ? 'Changer de recherche' : 'Rechercher')}</button>` : ''}
+        ${reason ? '🔒 ' + esc(reason) : (sim.research ? 'Mettre en file' : 'Rechercher')}</button>` : ''}
       </div></div>`;
   }).join('');
   return `<p class="muted">Le savoir vient des enseignants, des savants et des prodiges. Lancer une recherche y verse le savoir accumulé
     (stock : <b>${fmtC(sim.res.savoir)}</b> / plafond ${fmtC(sim.savoirCap())}) ; elle avance ensuite chaque jour.
-    ${current ? `Recherche en cours : <b>${current.name}</b>.` : 'Aucune recherche en cours.'}</p>${rows}`;
+    ${current ? `Recherche en cours : <b>${current.name}</b> (~${sim.researchETA()} jours).` : 'Aucune recherche en cours.'}
+    ${(sim.researchQueue || []).length ? ` File : <b>${sim.researchQueue.map(id => TECHS.find(t => t.id === id)?.name).join(' → ')}</b>.` : ''}</p>${rows}`;
 }
 function institutionCard(type, effect) {
   const def = BUILDINGS[type];
@@ -2306,9 +2761,11 @@ function viewInstitutions() {
 }
 function bindInstitutions() {
   document.querySelectorAll('[data-tech]').forEach(b => b.onclick = () => {
+    const wasBusy = !!sim.research;
     if (sim.startResearch(b.dataset.tech)) {
       sfx.click();
-      toast(`🔬 Recherche lancée : ${TECHS.find(t => t.id === b.dataset.tech).name}`);
+      toast(wasBusy ? `📚 ${TECHS.find(t => t.id === b.dataset.tech).name} ajoutée à la file`
+        : `🔬 Recherche lancée : ${TECHS.find(t => t.id === b.dataset.tech).name}`);
       renderHUD(); renderPanel(true); save();
     } else { sfx.error(); toast(sim.researchBlockReason(b.dataset.tech) || 'Recherche impossible'); }
   });
@@ -2316,8 +2773,8 @@ function bindInstitutions() {
 
 // ---------- POLITIQUE : partis, lois, foi ----------
 function slider(id, label, min, max, val, unit, hint) {
-  return `<div class="law"><label>${label} <span class="val" id="v-${id}">${val}${unit}</span></label>
-    <input type="range" id="law-${id}" min="${min}" max="${max}" value="${val}">
+  return `<div class="law"><label for="law-${id}">${label} <span class="val" id="v-${id}">${val}${unit}</span></label>
+    <input type="range" id="law-${id}" min="${min}" max="${max}" value="${val}" aria-label="${esc(label)}">
     <div class="hint">${hint}</div></div>`;
 }
 function toggle(id, label, val, hint) {
@@ -2355,13 +2812,18 @@ function regimeCard() {
 function civicCard() {
   if (sim.pop < 40) return '';
   const cost = Math.round(25 + sim.pop * 0.12);
-  const ready = id => sim.day - (sim._civic?.[id] ?? -9999) >= 180 && sim.res.pieces >= cost;
-  const btn = (id, label, desc) =>
-    `<button class="choice" data-civic="${id}" ${ready(id) ? '' : 'disabled'}><b>${label} · ${fmtC(cost)} pièces</b><span>${desc}</span></button>`;
-  return `<div class="card"><div class="obj-kicker">🏛️ Actions civiques</div>
+  const ready = (id, mult = 1) => sim.day - (sim._civic?.[id] ?? -9999) >= 180 && sim.res.pieces >= cost * mult;
+  const btn = (id, label, desc, mult = 1) =>
+    `<button class="choice" data-civic="${id}" ${ready(id, mult) ? '' : 'disabled'}><b>${label} · ${fmtC(cost * mult)} pièces</b><span>${desc}</span></button>`;
+  return `<div class="card"><div class="obj-kicker">🏛️ Actions civiques et grands projets</div>
+    <p class="muted">Convertis les surplus en attractivité, faveur et relations plutôt que de les laisser dormir.</p>
     ${btn('fete', '🎉 Grande fête civique', 'Moral +5 pour tous. Recharge : 6 mois.')}
     ${btn('travaux', '🧱 Travaux publics', 'Bois et pierre stockés, moral +2. Recharge : 6 mois.')}
     ${btn('aide', '🤲 Aide exceptionnelle', 'Nourriture et soulagement des plus pauvres. Recharge : 6 mois.')}
+    ${btn('mecenat', '🎨 Mécénat', 'Artistes et savants affluent : faveur, moral et attractivité. Recharge : 6 mois.', 2)}
+    ${btn('expedition', '🧭 Expédition', 'Risque et découverte : grain, bois et relations si elle revient. Recharge : 6 mois.', 2)}
+    ${sim.tierIdx >= 3 ? btn('grandsTravaux', '🏛️ Grands travaux', 'Avenues, fontaines et places neuves : forte attractivité migratoire. Recharge : 6 mois.', 4)
+      : '<p class="muted">🏛️ Grands travaux dès l’échelle Ville.</p>'}
   </div>`;
 }
 function partiesCard() {
@@ -2394,7 +2856,7 @@ function viewLaws() {
   ${slider('aideSociale', '🤲 Aide sociale', 0, 100, L.aideSociale, ' %', 'Redistribue le trésor en nourriture et en apaisement.')}
   ${slider('immigration', '🧳 Ouverture à l’immigration', 0, 100, L.immigration, ' %', 'Attire des migrants si la colonie a bonne réputation et du logement.')}
   ${slider('environnement', '🌳 Protection de l’environnement', 0, 100, L.environnement, ' %', 'Ralentit les bûcherons, nettoie la pollution des usines.')}
-  ${toggle('rationnement', '🍞 Rationnement alimentaire', L.rationnement, 'Consomme moins de nourriture, moral en baisse. Utile en famine.')}
+  ${toggle('rationnement', '🍞 Rationnement alimentaire', L.rationnement, 'Consomme moins de nourriture. Hors famine, moral et cohortes en souffrent ; en famine, il sauve des vies.')}
   ${toggle('liberteCulte', '🕊️ Liberté de culte', L.liberteCulte, 'Chacun croit librement. Sans elle, les non-croyants souffrent.')}
   ${toggle('religionEtat', '✦ Religion d’État', L.religionEtat, 'La foi officielle se répand deux fois plus vite.')}
   ${toggle('proprietePrivee', '🏠 Propriété privée', L.proprietePrivee, 'Les habitants accumulent de la richesse personnelle.')}
@@ -2442,7 +2904,11 @@ function viewPolitique() {
 }
 function bindPolitique() {
   document.querySelectorAll('[data-civic]').forEach(b => b.onclick = () => {
-    if (sim.civicAction(b.dataset.civic)) { sfx.objective(); burst(1, 0.95, '#bfea3c', 22); renderHUD(); renderPanel(true); save(); }
+    if (sim.civicAction(b.dataset.civic)) {
+      sfx.objective(); burst(1, 0.95, '#bfea3c', 22);
+      toast(sim.log[0]?.msg || 'Action civique accomplie');
+      renderHUD(); renderPanel(true); save();
+    } else { sfx.error(); toast('Action impossible : trésor ou recharge insuffisants.'); }
   });
   document.querySelectorAll('[data-regime]').forEach(b => b.onclick = () => {
     if (confirm('Ce choix constitutionnel est définitif. Continuer ?') && sim.enactRegime(b.dataset.regime)) {
@@ -2453,7 +2919,7 @@ function bindPolitique() {
     const el = $('#law-' + id);
     if (!el) continue;
     el.oninput = () => {
-      if (sim.laws[id] !== undefined) sim.laws[id] = +el.value;
+      if (sim.laws[id] !== undefined) sim.setLaw(id, +el.value);
       const v = $('#v-' + id);
       if (v) v.textContent = el.value + (id === 'heuresTravail' ? ' h' : ' %');
     };
@@ -2461,7 +2927,11 @@ function bindPolitique() {
   }
   for (const id of ['rationnement', 'liberteCulte', 'religionEtat', 'proprietePrivee', 'ecoleObligatoire', 'santeGratuite']) {
     const el = $('#law-' + id);
-    if (el) el.onchange = e => { sim.laws[id] = e.target.checked; save(); };
+    if (el) el.onchange = e => {
+      sim.setLaw(id, e.target.checked);
+      toast(e.target.checked ? 'Loi activée' : 'Loi abrogée');
+      save();
+    };
   }
   const f = $('#foundFaith');
   if (f) f.onclick = () => {
@@ -2522,7 +2992,7 @@ function settlementsCard() {
   const existing = (sim.settlements || []).map(s => `
     <div class="person"><span>${SETTLEMENT_TYPES[s.type]?.icon || '🏡'} <b>${esc(s.name)}</b>
       <span class="muted">· ${SETTLEMENT_TYPES[s.type]?.name || s.type}${s.annexed ? ' · annexée' : ''} · niveau ${s.level || 1}</span><br>
-      <span class="muted">fondée en l’an ${Math.floor((s.foundedDay || 0) / 360) + 1} · contribue à la capitale</span></span>
+      <span class="muted">fondée en l’an ${Math.floor((s.foundedDay || 0) / 360) + 1} · capacité ~${fmtC(sim.settlementCap(s))} · contribue à la capitale</span></span>
       <span class="meta nowrap"><b>${fmtC(s.pop)}</b> hab.</span></div>`).join('');
   const cards = Object.entries(SETTLEMENT_TYPES).map(([id, def]) => {
     const lockedTier = sim.tierIdx < def.tier;
@@ -2563,8 +3033,8 @@ function viewMonde() {
   </div>
   ${wars.length ? `<div class="card" style="border-color:var(--danger)"><div class="obj-kicker">⚔️ Campagne en cours</div>
     ${wars.map(w => `<p>Guerre contre <b>${esc(w.neighbor)}</b> depuis l’an ${Math.floor(w.startDay / 360) + 1} ·
-      avantage ${w.progress >= 0 ? 'pour toi' : 'contre toi'} (${w.progress.toFixed(1)}).
-      Surveille nourriture, moral et trésor : une défaite coûte un territoire, pas la partie.</p>`).join('')}
+      avantage ${w.progress >= 0 ? 'pour toi' : 'contre toi'} (${fmtFr(w.progress)}).
+      Pertes humaines estimées : ${fmtC(w.losses || 0)}. Surveille nourriture, moral et trésor : une défaite coûte un territoire, pas la partie.</p>`).join('')}
   </div>` : ''}
   ${settlementsCard()}
   ${neighborsCard()}`;
@@ -2617,14 +3087,23 @@ function bindMonde() {
 function viewChronicle() {
   const all = sim.chronicle || [];
   const filters = [['tout', 'Tout'], ['major', '★ Marquant'], ['decision', '⚖️ Décisions'], ['foi', '✦ Foi'], ['climat', '🌦️ Climat'], ['peuple', '👥 Peuple'], ['bilan', '📊 Bilans']];
-  const items = all.filter(e =>
-    chronFilter === 'tout' ? true
-    : chronFilter === 'major' ? e.major
-    : chronFilter === 'decision' ? e.kind === 'decision'
-    : e.category === chronFilter);
+  const needle = chronSearch.trim().toLowerCase();
+  const items = all.filter(e => {
+    const byFilter = chronFilter === 'tout' ? true
+      : chronFilter === 'major' ? e.major
+      : chronFilter === 'decision' ? e.kind === 'decision'
+      : e.category === chronFilter;
+    if (!byFilter) return false;
+    if (!needle) return true;
+    return (e.title + ' ' + e.text + ' ' + (e.actors || []).join(' ') + ' ' + (e.place || ''))
+      .toLowerCase().includes(needle);
+  });
   let html = `<h2>Chronique de ${esc(colonyName)}</h2>
   <p class="muted">${all.length} événements racontés depuis la fondation. Ils naissent de tes habitants, de tes lois et de ton histoire — aucune partie ne raconte la même.</p>
   <div class="btn-row"><button id="journalBtn">📖 Exporter le journal de règne (.md)</button></div>
+  <label for="chronSearch"><b>Rechercher dans la Chronique</b></label>
+  <input id="chronSearch" type="search" value="${esc(chronSearch)}" placeholder="Nom, lieu, famine, alliance…">
+  <p class="muted">${items.length} événement${items.length > 1 ? 's' : ''} affiché${items.length > 1 ? 's' : ''}${items.length > 220 ? ' (220 plus récents)' : ''}.</p>
   <div class="chron-filters">${filters.map(([id, l]) => `<button data-chron="${id}" class="${chronFilter === id ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   if (!items.length) return html + '<div class="card">Rien à raconter pour l’instant. Laisse le temps passer : les histoires naissent des gens.</div>';
   let lastYear = null;
@@ -2656,23 +3135,62 @@ function exportJournal() {
 }
 function bindChronicle() {
   document.querySelectorAll('[data-chron]').forEach(b => b.onclick = () => { chronFilter = b.dataset.chron; renderPanel(); });
+  const search = $('#chronSearch');
+  if (search) search.oninput = () => { chronSearch = search.value; renderPanel(true); };
 }
+
+// ---------- modales accessibles : focus, piège, Échap ----------
+let lastFocusedBeforeModal = null;
+function openModal(box) {
+  if (!box.hidden) return;
+  lastFocusedBeforeModal = document.activeElement;
+  box.hidden = false;
+  document.querySelector('main')?.setAttribute('inert', '');
+  document.querySelector('#topbar')?.setAttribute('inert', '');
+  const first = box.querySelector('button,input,select,textarea,[tabindex]');
+  setTimeout(() => first?.focus(), 30);
+}
+function closeModal(box) {
+  box.hidden = true;
+  document.querySelector('main')?.removeAttribute('inert');
+  document.querySelector('#topbar')?.removeAttribute('inert');
+  if (lastFocusedBeforeModal?.focus) lastFocusedBeforeModal.focus({ preventScroll: true });
+}
+document.addEventListener('keydown', e => {
+  const open = ['#dilemma', '#tradition', '#victory', '#intro']
+    .map(sel => $(sel)).find(el => el && !el.hidden);
+  if (e.key === 'Escape') {
+    if (placing) { placing = null; placingCandidate = null; $('#placing').hidden = true; $('#mapwrap').classList.remove('placing'); toast('Placement annulé'); return; }
+    if (!$('#inspector').hidden) { $('#inspector').hidden = true; return; }
+    if (open?.id === 'victory') closeModal(open);
+    else if (open) toast('Ce choix attend ta décision : le temps est suspendu.');
+    else if (isMobileUI() && sheetState() !== 'closed') setSheet('closed');
+    return;
+  }
+  if (e.key !== 'Tab' || !open) return;
+  const focusables = [...open.querySelectorAll('button,input,select,textarea,[tabindex]')]
+    .filter(el => !el.disabled && el.offsetParent !== null);
+  if (!focusables.length) return;
+  const first = focusables[0], last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
 
 // ---------- dilemmes et traditions : le temps se suspend ----------
 function checkDilemma() {
   const pending = sim.pendingEvent;
   const box = $('#dilemma');
-  if (!pending) { box.hidden = true; shownDilemmaId = null; return; }
+  if (!pending) { if (!box.hidden) closeModal(box); shownDilemmaId = null; return; }
   if (shownDilemmaId === pending.id && !box.hidden) return;
   shownDilemmaId = pending.id; sfx.dilemma();
   $('#dilemmaTitle').textContent = pending.title;
   $('#dilemmaText').textContent = pending.text;
   $('#dilemmaChoices').innerHTML = pending.choices.map(c =>
     `<button class="choice" data-choice="${c.id}"><b>${esc(c.label)}</b><span>${esc(c.hint || '')}</span></button>`).join('');
-  box.hidden = false;
+  openModal(box);
   document.querySelectorAll('[data-choice]').forEach(b => b.onclick = () => {
     sim.resolveEvent(b.dataset.choice);
-    box.hidden = true; shownDilemmaId = null;
+    closeModal(box); shownDilemmaId = null;
     const last = sim.chronicle[0];
     if (last) toast(`⚖️ ${last.title}`);
     renderHUD(); renderPanel(true); save();
@@ -2681,65 +3199,154 @@ function checkDilemma() {
 function checkTradition() {
   const pending = sim.pendingTradition;
   const box = $('#tradition');
-  if (!pending) { box.hidden = true; shownTraditionDay = null; return; }
+  if (!pending) { if (!box.hidden) closeModal(box); shownTraditionDay = null; return; }
   if (shownTraditionDay === pending.day && !box.hidden) return;
   shownTraditionDay = pending.day;
   $('#traditionTitle').textContent = `Devenir ${pending.tier.toLowerCase()} : que transmettre ?`;
   $('#traditionChoices').innerHTML = pending.choices.map(c =>
     `<button class="choice" data-tradition="${c.id}"><b>${c.icon} ${esc(c.name)}</b><span>${esc(c.desc)}</span></button>`).join('');
-  box.hidden = false;
+  openModal(box);
   sfx.faith();
   document.querySelectorAll('[data-tradition]').forEach(b => b.onclick = () => {
     sim.chooseTradition(b.dataset.tradition);
-    box.hidden = true; shownTraditionDay = null;
+    closeModal(box); shownTraditionDay = null;
     toast('🌿 Tradition adoptée');
     renderHUD(); renderPanel(true); save();
   });
 }
 
 // ---------- sauvegarde et reprise instantanée ----------
+// Double emplacement tournant + somme de contrôle (point 1) : une partie
+// de 100 h ne dépend plus d'une seule écriture silencieuse.
 const SAVE_KEY = 'genese_save_v1';
-function save() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ colonyName, sim: sim.serialize(), history: history.slice(-240), objectivesDone })); } catch {}
+const SAVE_KEYS = [SAVE_KEY, 'genese_save_v1_b'];
+const SAVE_BACKUP_KEY = 'genese_save_backup_before_import';
+let saveSlot = 0, lastSaveErrorAt = 0;
+function checksum(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+function packSave(extra = {}) {
+  const payload = {
+    colonyName,
+    sim: sim.serialize(),
+    history: history.slice(-240),
+    objectivesDone,
+    savedAt: Date.now(),
+    session: {
+      day: sim.day, pop: sim.pop, countryPop: sim.countryPop(), tier: sim.tier.name,
+      chronicle: sim.chronicle?.length || 0,
+      sites: sim.activeSites(), projects: (sim.projects || []).length,
+      alerts: sim.alerts().slice(0, 3).map(a => a.text),
+      objective: currentObjective()?.title || null,
+    },
+    ...extra,
+  };
+  payload.checksum = checksum(payload.sim + '|' + payload.colonyName + '|' + payload.savedAt);
+  return JSON.stringify(payload);
+}
+function unpackSave(raw) {
+  const d = JSON.parse(raw);
+  if (!d || typeof d.sim !== 'string') throw new Error('format');
+  if (d.checksum && d.checksum !== checksum(d.sim + '|' + d.colonyName + '|' + d.savedAt)) {
+    throw new Error('checksum');
+  }
+  return d;
+}
+function readSaveCandidates() {
+  const out = [];
+  for (const key of SAVE_KEYS) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const d = unpackSave(raw);
+      out.push({ key, raw, data: d, savedAt: d.savedAt || 0 });
+    } catch {}
+  }
+  return out.sort((a, b) => b.savedAt - a.savedAt);
+}
+function save(showError = false) {
+  try {
+    const raw = packSave();
+    saveSlot = (saveSlot + 1) % SAVE_KEYS.length;
+    localStorage.setItem(SAVE_KEYS[saveSlot], raw);
+    // Compatibilité descendante : l'ancien emplacement reste lisible.
+    localStorage.setItem(SAVE_KEY, raw);
+    return true;
+  } catch (err) {
+    const now = Date.now();
+    if (showError || now - lastSaveErrorAt > 60000) {
+      lastSaveErrorAt = now;
+      toast('⚠️ Sauvegarde impossible : stockage plein ou bloqué. Exporte ta partie depuis Vue.', 2);
+    }
+    return false;
+  }
+}
+function applyLoadedSave(d) {
+  const previousSession = d.session || null;
+  colonyName = d.colonyName || colonyName;
+  sim = Sim.deserialize(d.sim);
+  history = d.history || [];
+  objectivesDone = d.objectivesDone || [];
+  selectedPersonId = null;
+  peoplePage = 0;
+  if (previousSession) {
+    const alerts = sim.alerts().slice(0, 2).map(a => a.text).join(' ');
+    sessionSummary = {
+      title: `${colonyName} · an ${sim.year()} · ${sim.tier.name} · ${fmtC(sim.countryPop())} habitants`,
+      text: `Objectif : ${currentObjective()?.title || 'faire rayonner la planète'}. ` +
+        `Chantiers actifs : ${sim.activeSites()}/${sim.maxSites()} · projets en file : ${(sim.projects || []).length}. ` +
+        `Prévision : ${sim.seasonalForecast().advice} ${alerts || 'Aucune alerte critique.'}`,
+    };
+  }
 }
 function load() {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return false;
-    const d = JSON.parse(raw);
-    colonyName = d.colonyName || colonyName;
-    sim = Sim.deserialize(d.sim);
-    history = d.history || [];
-    objectivesDone = d.objectivesDone || [];
-    selectedPersonId = null;
-    return true;
-  } catch { return false; }
+  for (const candidate of readSaveCandidates()) {
+    try {
+      applyLoadedSave(candidate.data);
+      return true;
+    } catch {}
+  }
+  return false;
 }
 function saveSummary() {
+  const candidate = readSaveCandidates()[0];
+  if (!candidate) return null;
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    const d = JSON.parse(raw);
+    const d = candidate.data;
     const s = JSON.parse(d.sim);
     const pop = (s.agents?.length || 0) + Math.round(s.aggregatePop || 0)
       + (s.settlements || []).reduce((sum, x) => sum + (x.pop || 0), 0);
+    const objective = d.session?.objective || null;
     return { name: d.colonyName || 'Aube-Nouvelle', year: Math.floor((s.day || 0) / 360) + 1,
       pop, tier: TIERS[s.tierIdx || 0]?.name || 'Colonie',
-      difficulty: DIFFICULTIES[s.difficulty]?.name || 'Équilibré' };
+      difficulty: DIFFICULTIES[s.difficulty]?.name || 'Équilibré',
+      objective, savedAt: d.savedAt || null };
   } catch { return null; }
 }
 document.addEventListener('change', e => {
   if (e.target.id === 'importFile' && e.target.files[0]) {
     e.target.files[0].text().then(raw => {
       try {
-        const d = JSON.parse(raw);
-        colonyName = d.colonyName || colonyName;
-        sim = Sim.deserialize(d.sim);
-        history = d.history || [];
-        objectivesDone = d.objectivesDone || [];
-        save(); renderHUD(); renderPanel();
-        toast('📂 Partie importée');
-      } catch { toast('Fichier de sauvegarde illisible'); sfx.error(); }
+        const d = unpackSave(raw);
+        const current = saveSummary();
+        const importedName = d.colonyName || 'partie importée';
+        if (current && !confirm(
+          `Importer « ${importedName} » remplacera la partie actuelle « ${current.name} » ` +
+          `(an ${current.year}, ${fmtC(current.pop)} habitants). Une copie de secours sera conservée. Continuer ?`)) {
+          toast('Import annulé');
+          return;
+        }
+        const existing = readSaveCandidates()[0]?.raw;
+        if (existing) localStorage.setItem(SAVE_BACKUP_KEY, existing);
+        applyLoadedSave(d);
+        save(true); renderHUD(); renderPanel();
+        toast('📂 Partie importée (copie de secours conservée)');
+      } catch { toast('Fichier de sauvegarde illisible ou somme de contrôle invalide'); sfx.error(); }
     });
   }
 });
@@ -2749,29 +3356,45 @@ document.addEventListener('click', e => {
     toast(`Difficulté : ${DIFFICULTIES[sim.difficulty].name}`);
     renderHUD(); renderPanel(true); save();
   }
-  if (e.target.id === 'saveBtn') { save(); toast('💾 Partie sauvegardée'); }
+  if (e.target.id === 'saveBtn') { if (save(true)) toast('💾 Partie sauvegardée (double emplacement)'); }
   if (e.target.id === 'exportBtn') {
-    save();
-    const blob = new Blob([localStorage.getItem(SAVE_KEY) || ''], { type: 'application/json' });
+    save(true);
+    const blob = new Blob([readSaveCandidates()[0]?.raw || packSave()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = 'genese-sauvegarde.json'; a.click();
+    toast('📤 Sauvegarde exportée');
   }
-  if (e.target.id === 'resetBtn' && confirm('Recommencer une nouvelle civilisation ? La sauvegarde actuelle sera effacée.')) {
-    localStorage.removeItem(SAVE_KEY); location.reload();
+  if (e.target.id === 'resetBtn') {
+    const current = saveSummary();
+    const label = current ? `« ${current.name} » (an ${current.year}, ${fmtC(current.pop)} habitants)` : 'la sauvegarde actuelle';
+    if (confirm(`Recommencer une nouvelle civilisation ? ${label} sera effacée des deux emplacements.`)) {
+      for (const key of SAVE_KEYS) localStorage.removeItem(key);
+      location.reload();
+    }
   }
 });
 
 // ---------- boucle ----------
-let acc = 0, last = performance.now(), panelTimer = 0;
+let acc = 0, last = performance.now(), panelTimer = 0, lastDrawAt = 0;
 function loop(t) {
   requestAnimationFrame(loop);
   const dt = Math.min(100, t - last); last = t;
+  // Tween caméra (point 28), indépendant du temps de simulation.
+  if (camTween) {
+    const f = Math.min(1, (t - camTween.start) / camTween.dur);
+    const ease = 1 - Math.pow(1 - f, 3);
+    cam.x = camTween.from.x + (camTween.to.x - camTween.from.x) * ease;
+    cam.y = camTween.from.y + (camTween.to.y - camTween.from.y) * ease;
+    cam.zoom = camTween.from.zoom + (camTween.to.zoom - camTween.from.zoom) * ease;
+    clampCam();
+    if (f >= 1) camTween = null;
+  }
   checkDilemma();
   checkTradition();
   if (sim.victory && !victoryShown && started) {
     victoryShown = true;
     $('#victoryText').textContent = `${colonyName} compte ${fmtC(sim.countryPop())} habitants en l’an ${sim.year()}. ${sim.chronicle.length} événements racontés, ${fmtC(sim.stats.naissances)} naissances, ${sim.stats.revoltes} révoltes, une civilisation.`;
-    $('#victory').hidden = false;
+    openModal($('#victory'));
     sfx.tier();
     burst(1, 0.85, '#e9b949', 60);
   }
@@ -2782,6 +3405,7 @@ function loop(t) {
     while (acc >= dayMs && guard++ < 40) {
       acc -= dayMs;
       sim.tick();
+      simPhase = (simPhase + 1 / 12) % 1; // un cycle jour/nuit ≈ 12 jours de jeu
       if (sim.day % 6 === 0) {
         history.push({ day: sim.day, pop: sim.pop, mood: sim.avgMood ?? 60 });
         if (history.length > 400) history.shift();
@@ -2801,23 +3425,31 @@ function loop(t) {
     if (panelTimer > 1100) {
       panelTimer = 0;
       checkObjectives(); if (speed > 0) checkHints(); renderHUD();
-      // ne jamais écraser une saisie en cours (nom de foi, curseurs)
       const active = document.activeElement;
       const editing = active && $('#tabContent').contains(active)
         && ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName);
-      if (!editing) renderPanel(true);
+      const modalOpen = ['#dilemma', '#tradition', '#victory', '#intro']
+        .some(sel => !$(sel).hidden);
+      const sheetClosed = isMobileUI() && sheetState() === 'closed';
+      if (!editing && !modalOpen && !sheetClosed) renderPanel(true);
     }
   }
   if (isGlobeLevel()) {
     if (globe.intro < 1) globe.intro = Math.min(1, globe.intro + dt / 650);
-    if (!reducedMotion && activePointers.size === 0
+    if (motionScale() && activePointers.size === 0
         && (Math.abs(globe.vRot) > 0.0004 || Math.abs(globe.vTilt) > 0.0004)) {
       globe.rot += globe.vRot;
       globe.tilt = Math.max(-1.15, Math.min(1.15, globe.tilt + globe.vTilt));
       globe.vRot *= 0.94; globe.vTilt *= 0.94;
     }
   }
-  drawMap(t);
+  // Budget frame (point 6) : intro/pause/feuille pleine = plafond doux.
+  const idle = !started || speed === 0 || (isMobileUI() && sheetState() === 'full');
+  const minFrameMs = idle && !camTween && activePointers.size === 0 ? 66 : 0;
+  if (!minFrameMs || t - lastDrawAt >= minFrameMs) {
+    lastDrawAt = t;
+    drawMap(t);
+  }
 }
 
 // ---------- démarrage : difficulté, reprise instantanée ----------
@@ -2840,16 +3472,25 @@ if (summary) {
   $('#continueBtn').textContent = `▶ Continuer ${summary.name} — an ${summary.year}, ${fmtC(summary.pop)} hab.`;
   const el = $('#saveSummary');
   el.hidden = false;
-  el.textContent = `${summary.tier} · difficulté ${summary.difficulty} · reprise instantanée, exactement où tu l’avais laissée.`;
+  el.textContent = `${summary.tier} · difficulté ${summary.difficulty}` +
+    `${summary.objective ? ` · objectif : ${summary.objective}` : ''} · reprise instantanée, exactement où tu l’avais laissée.`;
   $('#colonyName').value = summary.name;
 }
 paintDifficulty();
 $('#startBtn').onclick = () => {
+  const existing = saveSummary();
+  if (existing && !confirm(
+    `Fonder une nouvelle civilisation effacera « ${existing.name} » ` +
+    `(an ${existing.year}, ${fmtC(existing.pop)} habitants, ${existing.tier}). Continuer ?`)) {
+    toast('Nouvelle partie annulée : ta civilisation t’attend.');
+    return;
+  }
   colonyName = $('#colonyName').value.trim() || 'Aube-Nouvelle';
-  localStorage.removeItem(SAVE_KEY);
+  for (const key of SAVE_KEYS) localStorage.removeItem(key);
   sim = new Sim((Math.random() * 1e9) | 0);
   sim.setDifficulty(selectedDifficulty);
-  history = []; objectivesDone = []; selectedPersonId = null;
+  history = []; objectivesDone = []; selectedPersonId = null; sessionSummary = null;
+  simPhase = 0.32;
   begin(`🌱 ${colonyName} est fondée (${DIFFICULTIES[selectedDifficulty].name}). Bonne chance, bâtisseur.`);
 };
 $('#continueBtn').onclick = () => {
@@ -2858,15 +3499,20 @@ $('#continueBtn').onclick = () => {
 };
 function begin(msg) {
   started = true;
-  $('#intro').hidden = true;
+  closeModal($('#intro'));
   resize(); homeCam(); renderHUD(); renderPanel();
   toast(msg);
   save();
   // pré-générer le continent en arrière-plan : premier dézoom sans à-coup
-  setTimeout(() => { try { continentCanvas(sim.season()); planetTexture(sim.season()); } catch {} }, 900);
+  setTimeout(() => { try {
+    terrainCanvas(sim.season()); continentCanvas(sim.season()); planetTexture(sim.season());
+    const seasons = ['Printemps', 'Été', 'Automne', 'Hiver'];
+    const next = seasons[(seasons.indexOf(sim.season()) + 1) % 4];
+    setTimeout(() => { try { terrainCanvas(next); continentCanvas(next); planetTexture(next); } catch {} }, 1200);
+  } catch {} }, 900);
   if (isMobileUI()) setSheet('half');
 }
-$('#victoryContinue').onclick = () => { $('#victory').hidden = true; };
+$('#victoryContinue').onclick = () => closeModal($('#victory'));
 // crochets de test/captures (lecture seule de l'état, vues)
 window.__geneseUI = {
   setScale: setScaleView,
@@ -2876,13 +3522,17 @@ window.__geneseUI = {
   setGlobe: g => Object.assign(globe, g),
   sheet: () => sheetState(),
   setSheet,
+  setPhase: v => { simPhase = v; },
+  render: () => { renderHUD(); renderPanel(true); },
+  phase: () => simPhase,
+  toast,
   sim: () => sim,
 };
 bindSound();
 let speedBeforeHidden = null;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && started && speed > 0) { speedBeforeHidden = speed; speed = 0; save(); }
-  else if (!document.hidden && speedBeforeHidden !== null) { speed = speedBeforeHidden; speedBeforeHidden = null; }
+  if (document.hidden && started && speed > 0) { speedBeforeHidden = speed; speed = 0; paintSpeed(); save(); }
+  else if (!document.hidden && speedBeforeHidden !== null) { speed = speedBeforeHidden; speedBeforeHidden = null; paintSpeed(); }
 });
 resize(); homeCam(); renderHUD(); renderPanel();
 requestAnimationFrame(loop);

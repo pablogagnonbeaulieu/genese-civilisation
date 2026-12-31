@@ -27,12 +27,12 @@
 
 <main>
   <section id="mapwrap">
-    <canvas id="map"></canvas>
-    <div id="tierProgress"><div id="tierBar"></div><span id="tierText"></span></div>
+    <canvas id="map" role="img" aria-label="Carte vivante de la civilisation. Utilise les boutons d’échelle et les domaines pour gouverner."></canvas>
+    <div id="tierProgress" role="progressbar" aria-label="Progression vers le prochain palier" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="tierBar"></div><span id="tierText"></span></div>
     <button id="scaleBadge" title="Échelle de la carte — toucher pour changer de vue (village, ville, pays, planète)" aria-label="Changer d’échelle de carte">🗺️ Village</button>
-    <div id="toast" hidden></div>
+    <div id="toast" hidden role="status" aria-live="polite" aria-atomic="true"></div>
     <div id="inspector" hidden></div>
-    <div id="placing" hidden><span id="placingText">Choisis un emplacement sur la carte</span> <button id="cancelPlace">Annuler</button></div>
+    <div id="placing" hidden><span id="placingText">Glisse l’aperçu sur la carte</span><span class="placing-actions"><button id="confirmPlace" disabled>Bâtir ici</button><button id="cancelPlace">Annuler</button></span></div>
     <div id="mapTools" role="group" aria-label="Carte">
       <button id="zoomIn" title="Zoomer" aria-label="Zoomer">+</button>
       <button id="zoomOut" title="Dézoomer" aria-label="Dézoomer">−</button>
@@ -49,15 +49,15 @@
       <button id="sheetClose" aria-label="Fermer le panneau">✕</button>
     </div>
     <nav id="tabs" role="tablist" aria-label="Domaines">
-      <button data-tab="vue" class="on"><span class="tab-ic">🧭</span><span class="tab-lb">Vue</span></button>
-      <button data-tab="construire"><span class="tab-ic">🏗️</span><span class="tab-lb">Bâtir</span></button>
-      <button data-tab="peuple"><span class="tab-ic">⭐</span><span class="tab-lb">Peuple</span></button>
-      <button data-tab="institutions"><span class="tab-ic">🎓</span><span class="tab-lb">Instit.</span></button>
-      <button data-tab="politique"><span class="tab-ic">⚖️</span><span class="tab-lb">Politique</span></button>
-      <button data-tab="monde"><span class="tab-ic">🌍</span><span class="tab-lb">Monde</span></button>
-      <button data-tab="chronique"><span class="tab-ic">📜</span><span class="tab-lb">Chronique</span></button>
+      <button data-tab="vue" class="on" role="tab" aria-selected="true"><span class="tab-ic">🧭</span><span class="tab-lb">Vue</span></button>
+      <button data-tab="construire" role="tab" aria-selected="false"><span class="tab-ic">🏗️</span><span class="tab-lb">Bâtir</span></button>
+      <button data-tab="peuple" role="tab" aria-selected="false"><span class="tab-ic">⭐</span><span class="tab-lb">Peuple</span></button>
+      <button data-tab="institutions" role="tab" aria-selected="false"><span class="tab-ic">🎓</span><span class="tab-lb">Instit.</span></button>
+      <button data-tab="politique" role="tab" aria-selected="false"><span class="tab-ic">⚖️</span><span class="tab-lb">Politique</span></button>
+      <button data-tab="monde" role="tab" aria-selected="false"><span class="tab-ic">🌍</span><span class="tab-lb">Monde</span></button>
+      <button data-tab="chronique" role="tab" aria-selected="false"><span class="tab-ic">📜</span><span class="tab-lb">Chronique</span></button>
     </nav>
-    <div id="tabContent"></div>
+    <div id="tabContent" role="tabpanel" aria-label="Panneau du domaine choisi"></div>
   </aside>
 </main>
 
@@ -71,7 +71,7 @@
   </div>
 </div>
 
-<div id="tradition" hidden role="dialog" aria-modal="true">
+<div id="tradition" hidden role="dialog" aria-modal="true" aria-labelledby="traditionTitle">
   <div class="dilemma-card">
     <div class="dilemma-kicker">🌿 Tradition fondatrice</div>
     <h2 id="traditionTitle"></h2>
@@ -80,10 +80,10 @@
   </div>
 </div>
 
-<div id="victory" hidden>
+<div id="victory" hidden role="dialog" aria-modal="true" aria-labelledby="victoryTitle">
   <div class="intro-card">
     <div class="intro-emoji">🌍</div>
-    <h1>PLANÈTE UNIFIÉE</h1>
+    <h1 id="victoryTitle">PLANÈTE UNIFIÉE</h1>
     <p class="tagline" id="victoryText"></p>
     <p class="how">De trois voyageurs au bord d’une rivière à un monde entier. Ton histoire est écrite dans la Chronique — relis-la, elle n’appartient qu’à cette partie.</p>
     <button id="victoryContinue">Continuer à gouverner</button>
@@ -99,7 +99,7 @@
     <button id="continueBtn" hidden>Continuer la partie sauvegardée</button>
     <p id="saveSummary" class="muted" hidden></p>
     <p id="newGameLabel" class="how" hidden>— ou fonder une nouvelle civilisation —</p>
-    <label>Nom de ta colonie <input id="colonyName" value="Aube-Nouvelle" maxlength="28"></label>
+    <label for="colonyName">Nom de ta colonie <input id="colonyName" value="Aube-Nouvelle" maxlength="28"></label>
     <div class="difficulty" role="group" aria-label="Difficulté">
       <span class="difficulty-title">Difficulté</span>
       <div class="difficulty-grid" id="difficultyGrid"></div>

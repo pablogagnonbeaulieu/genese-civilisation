@@ -339,9 +339,15 @@ export function createPlanetTexture(seed, season, width = 720, height = 360) {
 // (opts.sun = [x,y,z] ou {x,y,z} pour surcharger), léger
 // assombrissement du limbe, alpha 0 hors disque / 255 dedans.
 // Boucle sans allocation par pixel ; size 384 vise < ~25 ms.
+const sphereBuffers = new Map();
+const sphereLuts = new Map();
 export function renderSpherePixels(texture, size, rot, tilt, opts = {}) {
   const { width: tw, height: th, data: tex } = texture;
-  const data = new Uint8ClampedArray(size * size * 4);
+  let data = opts.reuseBuffer ? sphereBuffers.get(size) : null;
+  if (!data || data.length !== size * size * 4) {
+    data = new Uint8ClampedArray(size * size * 4);
+    if (opts.reuseBuffer) sphereBuffers.set(size, data);
+  } else data.fill(0);
 
   let sun = opts.sun || [-0.55, 0.45, 0.7];
   let lx = sun.x !== undefined ? sun.x : sun[0];
@@ -362,15 +368,23 @@ export function renderSpherePixels(texture, size, rot, tilt, opts = {}) {
   // LUT asin(y0) → ligne de texture (float), 8192 entrées sur [-1,1] :
   // précision largement suffisante pour un échantillonnage nearest.
   const LUT_N = 8192;
-  const rowLut = new Float32Array(LUT_N + 1);
-  for (let i = 0; i <= LUT_N; i++) {
-    const y0 = (i / LUT_N) * 2 - 1;
-    rowLut[i] = (Math.PI / 2 - Math.asin(clamp(y0, -1, 1))) * thOverPi;
+  let rowLut = sphereLuts.get(th);
+  if (!rowLut) {
+    rowLut = new Float32Array(LUT_N + 1);
+    for (let i = 0; i <= LUT_N; i++) {
+      const y0 = (i / LUT_N) * 2 - 1;
+      rowLut[i] = (Math.PI / 2 - Math.asin(clamp(y0, -1, 1))) * thOverPi;
+    }
+    sphereLuts.set(th, rowLut);
   }
 
   // Précalculs par colonne : x écran et x².
-  const colX = new Float64Array(size);
-  const colX2 = new Float64Array(size);
+  const colKey = 'col' + size;
+  let colX = sphereLuts.get(colKey), colX2 = sphereLuts.get(colKey + '2');
+  if (!colX || colX.length !== size) {
+    colX = new Float64Array(size); colX2 = new Float64Array(size);
+    sphereLuts.set(colKey, colX); sphereLuts.set(colKey + '2', colX2);
+  }
   for (let px = 0; px < size; px++) {
     const x = (px + 0.5) * invSize2 - 1;
     colX[px] = x;
@@ -399,26 +413,48 @@ export function renderSpherePixels(texture, size, rot, tilt, opts = {}) {
       const y0 = yCos + z * sinT;
       const z0 = ySin + z * cosT;
 
-      // Échantillonnage nearest de la texture équirectangulaire.
+      // Échantillonnage bilinéaire (point 29) : plus de pixels nearest.
       let u = Math.atan2(x, z0) * invTau + uBase;
       if (u >= 1) u -= 1; else if (u < 0) u += 1;
-      let tx = (u * tw) | 0;
-      if (tx >= tw) tx = tw - 1;
+      const fx = u * tw - 0.5;
+      const tx0 = Math.floor(fx), txFrac = fx - tx0;
+      const txA = ((tx0 % tw) + tw) % tw, txB = (txA + 1) % tw;
       const lutIdx = ((y0 * 0.5 + 0.5) * LUT_N) | 0;
-      let ty = rowLut[lutIdx < 0 ? 0 : lutIdx > LUT_N ? LUT_N : lutIdx] | 0;
-      if (ty >= th) ty = th - 1; else if (ty < 0) ty = 0;
-      const ti = (ty * tw + tx) * 4;
+      const fy = rowLut[lutIdx < 0 ? 0 : lutIdx > LUT_N ? LUT_N : lutIdx] - 0.5;
+      const ty0 = Math.floor(fy), tyFrac = fy - ty0;
+      const tyA = clamp(ty0, 0, th - 1), tyB = clamp(ty0 + 1, 0, th - 1);
+      const i00 = (tyA * tw + txA) * 4, i10 = (tyA * tw + txB) * 4;
+      const i01 = (tyB * tw + txA) * 4, i11 = (tyB * tw + txB) * 4;
+      const w00 = (1 - txFrac) * (1 - tyFrac), w10 = txFrac * (1 - tyFrac);
+      const w01 = (1 - txFrac) * tyFrac, w11 = txFrac * tyFrac;
+      let r = tex[i00] * w00 + tex[i10] * w10 + tex[i01] * w01 + tex[i11] * w11;
+      let g = tex[i00 + 1] * w00 + tex[i10 + 1] * w10 + tex[i01 + 1] * w01 + tex[i11 + 1] * w11;
+      let b = tex[i00 + 2] * w00 + tex[i10 + 2] * w10 + tex[i01 + 2] * w01 + tex[i11 + 2] * w11;
 
-      // Terminateur doux + assombrissement du limbe (fresnel inverse).
       const dot = x * lx + lyTerm + z * lz;
-      let f = 0.32 + 0.85 * (dot > 0 ? dot : 0);
+      let f = 0.30 + 0.88 * (dot > 0 ? dot : 0);
       if (f > 1.12) f = 1.12;
       f *= 0.78 + 0.22 * z;
-
-      data[di] = tex[ti] * f;
-      data[di + 1] = tex[ti + 1] * f;
-      data[di + 2] = tex[ti + 2] * f;
-      data[di + 3] = 255;
+      r *= f; g *= f; b *= f;
+      // Nuages dérivants + lumières urbaines côté nuit, procéduraux et
+      // bornés : hash spatial stable, pas de texture supplémentaire.
+      const cloudSeed = Math.sin((u * 37 + (opts.cloudShift || 0)) * 12.9898 + fy * 0.11) * 43758.5453;
+      const cloud = cloudSeed - Math.floor(cloudSeed);
+      if (cloud > 0.93 && dot > -0.1) {
+        const a = (cloud - 0.93) * 2.2 * Math.max(0.25, f);
+        r += (242 - r) * a; g += (246 - g) * a; b += (248 - b) * a;
+      }
+      const landish = g > b * 0.82 && r < 205;
+      if (dot < 0.08 && landish) {
+        const citySeed = Math.sin(txA * 12.9898 + tyA * 78.233) * 43758.5453;
+        if (citySeed - Math.floor(citySeed) > 0.965) {
+          const glow = (0.08 - dot) * 1.5 * (opts.cityLights ?? 1);
+          r += 255 * glow; g += 190 * glow; b += 80 * glow;
+        }
+      }
+      // Reflet spéculaire océanique discret.
+      if (b > g + 12 && dot > 0.72) { const spec = (dot - 0.72) * 34; r += spec; g += spec; b += spec; }
+      data[di] = r; data[di + 1] = g; data[di + 2] = b; data[di + 3] = 255;
     }
   }
   return { width: size, height: size, data };

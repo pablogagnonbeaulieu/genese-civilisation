@@ -241,6 +241,7 @@ node tests/balance.mjs 20   # équilibre : 2 graines × 4 régimes × 20 ans
 node tests/progression.mjs  # arc lent, spam puni, 10 min à ×16 ≠ planète (long)
 node tests/planet.test.mjs  # projection sphère, texture, terminateur, perf
 node tests/gameplay.test.mjs # faveur/miracles, édits, anti-soft-lock, migration
+node tests/ameliorations30.test.mjs # chantier 30 points : cohortes, pays, file, rôles, saisons
 ```
 
 Attention aux durées : un run viable de 40 ans coûte ~15-35 s, 80 ans ~45 s et
