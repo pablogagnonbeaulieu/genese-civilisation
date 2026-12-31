@@ -269,3 +269,21 @@ pop 17 et croissante (avant : 5 figée), 6 relèvements, toujours
 Colonie — puni mais plus éternel ; spam 20 ans toujours Colonie.
 npm test, events (100 % textes uniques), planet (30 vérifications),
 gameplay : verts. Migration ancienne sauvegarde sans perte vérifiée.
+
+### Correctif bascule planète (2026-12-30 soir, branche `fix-echelle-planete`)
+
+Signalé par la vérification du déploiement PR #4 : sur bureau, la
+bascule d'échelle s'arrêtait à « Pays », sphère inaccessible.
+Reproduit localement : bug réel, dépendant de la taille de fenêtre.
+Cause : `ZOOM_MIN = 0,08` écrasait la cible Planète (56 px/unité)
+dans `setScaleView` — carte de 1 520 px (fenêtre 1920×1080) →
+échelle bloquée à Pays ; 966–1 200 px → Continent au lieu de
+Planète ; 880 px et mobile 390 px fonctionnaient. Correctif :
+`ZOOM_MIN = 0,02`. Bonus mobile : ouvrir Continent/Planète ferme
+la feuille glissante, qui couvrait le centre de la sphère et
+empêchait de la pivoter au doigt. Vérifié Playwright : 🌍, badge
+(cycle complet) et boutons Monde ouvrent la sphère à 1920×1080,
+1600×1000, 1440×900, 1366×768, 1280×860 et 390×844 ; drag de
+rotation bureau et mobile ; navigation basse 7 domaines (56 px),
+feuille 3 hauteurs, zéro débordement, zéro erreur console.
+npm test + planet + gameplay verts ; sauvegarde non touchée.
