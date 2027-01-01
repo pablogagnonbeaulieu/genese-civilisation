@@ -711,3 +711,125 @@ boutons 73 px, ressources 125 px, feuille pleine collée sous l'en-tête
 (en-tête 92 px, padding 8 px). Zéro erreur console, 2 boucles de
 captures. Garde-fou ajouté à `tests/pwa.test.mjs`. Limite honnête :
 le vrai iPhone de Pablo reste la preuve finale.
+
+## Feuille de route — 28 fonctionnalités choisies par Pablo (2027-01-01)
+
+Pablo a choisi 28 points parmi 50 proposés : **3, 5, 6, 8, 9, 10, 11,
+12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 27, 28, 29, 32, 33,
+34, 35, 46, 50**. Une phase à la fois, livrée, testée, mergée, puis
+confirmée en ligne avant la suivante ; captures et chiffres à chaque
+rapport ; « mergé » et « en ligne » restent deux états distincts.
+
+1. **Territoire** (6, 8, 9, 16) — construction directe dans les
+   colonies, infrastructures linéaires, transports visibles qui
+   livrent réellement, frontières planétaires. Critère : fonder une
+   colonie outre-mer, y bâtir, la relier par une infrastructure et un
+   transport visible, voir la frontière s'étendre sur continent et
+   sphère.
+2. **Monde vivant** (3, 5, 14) — faune/écosystèmes, catastrophes en
+   chaîne, santé publique et épidémies voyageant par les routes.
+3. **Peuple** (11, 12, 13, 15, 32) — généalogies, cultures/langues,
+   religions vivantes, éducation de masse, quêtes de personnages.
+4. **Politique mondiale** (17, 19, 20, 34) — traités à clauses,
+   guerres au sol, ONU planétaire, âges d'or et décadences sans
+   game over.
+5. **Économie profonde** (21, 22, 23, 24) — marché mondial, monnaies
+   et banques, chaînes de production, entreprises et magnats.
+6. **Futur** (10, 27, 28, 29) — urbanisme vertical/extrême, course
+   spatiale et autres planètes, IA de civilisation, transhumanisme.
+7. **Âme du jeu** (33, 35, 46, 50) — prophéties, mystères par graine,
+   arc 100 M prouvé par bots, ministre conseiller IA.
+
+Règles permanentes de la feuille de route : performance mobile
+mesurée à chaque phase ; cohortes + notables, jamais 100 M d'agents
+individuels ; chaque système crée des décisions pour le joueur, pas
+seulement des chiffres ; sauvegarde migrée sans perte à chaque phase ;
+alertes graduées avant toute perte majeure, jamais de game over ;
+événements procéduraux personnalisés au monde joué.
+
+### Journal — Phase 1 Territoire (lancée le 2027-01-01)
+- En cours : points 6, 8, 9, 16.
+
+### Journal — Phase 1 livrée localement (2027-01-01)
+
+- **6. Construction directe dans les colonies** : chaque implantation
+  a un ID stable, ses bâtiments locaux, son stock, son logement, ses
+  services, son moral et ses jours de nourriture. Construire choisit
+  capitale ou colonie ; automatique, quantités ×5/×10/×50/×100 en
+  projet et manuel au doigt avec fantôme vert/rouge utilisent les
+  mêmes coûts nationaux croissants, chantiers et zéro superposition.
+  Le terrain réel de la région refuse eau et terrains incompatibles
+  avec raison en français. Les villes rivales restent non
+  constructibles. Les habitants développent aussi l'essentiel
+  eux-mêmes avec le stock local (logement, fermes, services) : une
+  colonie ignorée ne reste pas un campement figé, le joueur oriente
+  et accélère.
+- **8. Infrastructures linéaires** : route, aqueduc régional, canal,
+  route maritime balisée, voie ferrée et ligne électrique, selon
+  palier/technologies. Tracé automatique au grand cercle (le moteur
+  accepte un tracé personnalisé, l'UI de cette phase propose
+  l'automatique), coût/durée/entretien selon km et terrain échantillonné
+  sur la planète, refus honnêtes (route transocéanique, canal
+  transocéanique, doublon, banquise, ressources). Effets réels :
+  vitesse/capacité de transport, commerce, eau, énergie, services et
+  moral ; état dégradé si le trésor ne suit pas, alertes graduées.
+- **9. Transports réels visibles** : caravane, convoi routier, navire
+  marchand, péniche et train de fret selon eau et infrastructures.
+  La cargaison est prélevée au départ, voyage en jours réels, se voit
+  sur carte locale/continent/sphère, puis livre au stock de
+  destination. Risque annoncé avant départ, perte bornée à 12 %,
+  jamais de perte surprise majeure ; livraisons significatives au
+  journal et à la chronique. Les surplus de colonies partent en
+  convois automatiques visibles avec réserve locale, désactivables
+  par colonie. La production des implantations vit d'abord dans leur
+  stock local ; seules les taxes remontent directement.
+- **16. Frontières planétaires** : revendications colorées du joueur,
+  des colonies, alliés, hostiles et autres rivaux sur Pays, continent
+  visité et sphère (clippées au disque), légende dans Monde →
+  Territoire, bord en tirets et alerte quand les revendications se
+  chevauchent. Le rayon grandit avec population, bâtiments, niveau/
+  ère et infrastructures reliées.
+
+Critère d'acceptation mesuré (graine Kali-42) : colonie Nouvelle-Aube
+fondée à 14 096 km après 83 jours de traversée ; marché, maison,
+ferme, école automatique et clinique manuelle bâtis sur place ;
+route maritime de 14 080 km ouverte (chantier 329 jours, coût
+728 bois / 514 pierre / 1 541 pièces, entretien 1,27 pièce/jour) ;
+convoi de 320 bois lancé, stock local 900 → 580, navire 83 jours,
+risque annoncé 12 % borné ; frontière de la colonie élargie après
+construction (rayon 0,179 → 0,183 rad dans le playtest) et visible
+sur continent et sphère, zones disputées capitale/Sombreval/Belle-Rive
+signalées.
+
+Vérifications : nouvelle suite `npm run test:phase1` (44
+vérifications : construction locale auto/manuelle, superposition,
+infrastructures et refus, transport/délai/perte bornée, export
+automatique, frontières/disputes, migration ancienne sauvegarde,
+720 jours avec territoire en ~0,1 s). Suites vertes : npm test,
+planète, gameplay, 30 points, PWA, planète jouable,
+graines-biomes-rivaux (645 vérifications). Événements : échec
+« histoires trop semblables » préexistant prouvé sur la base
+(5 textes partagés A/D avant, 4 après), non attribué à la phase.
+Bots : spam logement 40 ans toujours Colonie (pop 119, 619 jours de
+famine) ; bot équilibré Village an 6, Bourg an 16, Ville an 31,
+pays 1 613 hab. à 60 ans et 1 997 à 70 ans avec seulement deux
+implantations fondées par le bot — Cité visée dans la fourchette
+70-110 ans du plan, plus lente que l'ancien modèle abstrait parce
+que les implantations mangent, se logent et exportent réellement ;
+un joueur qui fonde et relie davantage de lieux ira plus vite.
+Playtests Chromium mobile 390×844 et bureau 1280×860, 2 boucles de
+captures regardées, parcours complet par l'UI (Monde → Territoire,
+route maritime, convoi, Bâtir → colonie auto + manuel, sphère),
+zéro erreur console.
+
+Limites honnêtes : tracé d'infrastructure automatique seulement dans
+l'UI (pas encore au doigt) ; quartiers-projets et merveilles restent
+capitale seulement ; coûts de construction en colonie prélevés sur
+les stocks nationaux (approvisionnement du pays), production et
+convois gèrent les stocks locaux ; arc Nation → Planète → 100 M
+toujours point 46, phase 7 ; vrai pincement iOS et verdict iPhone de
+Pablo restent la preuve tactile finale.
+
+Phase 2 (Monde vivant) pourra brancher : épidémies suivant les
+convois et lignes, catastrophes endommageant infrastructures et
+stocks locaux, faune/écosystèmes par territoire et biome.

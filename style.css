@@ -550,3 +550,15 @@ input,select{font-size:16px}
 #seedSummary{margin:8px 0 0;line-height:1.45}
 .seed-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:17px;word-break:break-all}
 .rare-tag{display:inline-block;padding:2px 8px;border:1px solid var(--gold,#e9b949);border-radius:999px;color:var(--gold,#e9b949);font-weight:700}
+
+/* Phase 1 Territoire : formulaires tactiles, cibles de construction, légende */
+.territory-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.territory-form label{display:flex;flex-direction:column;gap:5px;font-weight:700;color:var(--muted)}
+.territory-form select,.territory-form input{min-height:48px;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;background:#0a0f0a;color:var(--ink);padding:10px 12px;font:inherit}
+.territory-targets{flex-wrap:wrap}
+.territory-targets button{min-height:48px}
+.claim-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px;border:1px solid rgba(0,0,0,.45)}
+.claim-dot:first-child{margin-left:0}
+.claim-dot.player{background:#bfea3c}.claim-dot.colony{background:#e9b949}
+.claim-dot.ally{background:#7fc8e8}.claim-dot.hostile{background:#ff8a70}
+@media (max-width:560px){.territory-form{grid-template-columns:1fr 1fr}.territory-form label:first-child{grid-column:1/-1}}

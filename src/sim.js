@@ -9,7 +9,7 @@ import { createEventState, tickEvents, resolvePendingEvent, recordEvent, eventMo
 import {
   planetFor, generateWorldCities, worldToLatLon, latLonToWorld,
   angularDistance, distanceKm, colonySiteCheck, CAPITAL_CENTER, makeRng, hashSeed,
-  RARE_BIOMES, rareBiomeOf, biomeEffects,
+  RARE_BIOMES, rareBiomeOf, biomeEffects, regionTerrainAt, localToLatLon, terrainAtLatLon,
 } from './world.js';
 export { RARE_BIOMES };
 
@@ -152,6 +152,37 @@ export const SETTLEMENT_TYPES = {
   port: { name: 'Port', icon: '⚓', tier: 3, cost: { bois: 420, pierre: 300, pieces: 420 }, desc: 'Commerce fluvial et maritime, relations renforcées.' },
   capitale: { name: 'Nouvelle capitale', icon: '👑', tier: 4, cost: { bois: 900, pierre: 1200, pieces: 1600 }, desc: 'Un second cœur politique pour la nation.' },
   colonie: { name: 'Colonie outre-mer', icon: '⛵', tier: 3, cost: { bois: 520, pierre: 220, pieces: 700, nourriture: 500 }, desc: 'Une expédition fonde un foyer sur un autre continent : commerce lointain, terres nouvelles.' },
+};
+
+// Phase 1 Territoire (2027-01-01) : infrastructures linéaires entre
+// lieux réels de la planète. Le tracé par défaut suit le grand cercle,
+// échantillonne le terrain planétaire et paie selon distance/relief.
+export const INFRASTRUCTURES = {
+  route: { name: 'Route', icon: '🛣️', tier: 1, speed: 78, capacity: 420,
+    costPer1000Km: { bois: 28, pierre: 38, pieces: 30 }, upkeepPer1000Km: 0.07,
+    desc: 'Caravanes rapides, commerce et frontière mieux tenue.' },
+  aqueducLigne: { name: 'Aqueduc régional', icon: '💧', tech: 'ingenierie', tier: 3, speed: 0, capacity: 0,
+    costPer1000Km: { pierre: 85, pieces: 60 }, upkeepPer1000Km: 0.12,
+    desc: 'Eau propre entre deux lieux : santé, croissance et moral.' },
+  canal: { name: 'Canal', icon: '🚢', tech: 'ingenierie', tier: 3, speed: 150, capacity: 900,
+    costPer1000Km: { bois: 42, pierre: 95, pieces: 85 }, upkeepPer1000Km: 0.14,
+    desc: 'Navires intérieurs là où l’eau ou les côtes le permettent.' },
+  routeMaritime: { name: 'Route maritime balisée', icon: '🧭', tech: 'navigation', tier: 3, speed: 190, capacity: 1100,
+    costPer1000Km: { bois: 34, pierre: 24, pieces: 72 }, upkeepPer1000Km: 0.09,
+    desc: 'Ports, phares et cartes : la ligne de vie d’une colonie outre-mer.' },
+  rail: { name: 'Voie ferrée', icon: '🚆', tech: 'vapeur', tier: 4, speed: 460, capacity: 1600,
+    costPer1000Km: { bois: 65, pierre: 90, pieces: 150 }, upkeepPer1000Km: 0.22,
+    desc: 'Trains rapides et lourds entre les grandes villes.' },
+  ligneElectrique: { name: 'Ligne électrique', icon: '⚡', tech: 'electricite', tier: 4, speed: 0, capacity: 0,
+    costPer1000Km: { bois: 32, pierre: 28, pieces: 105 }, upkeepPer1000Km: 0.13,
+    desc: 'Énergie partagée : productivité, lumière et moral.' },
+};
+export const TRANSPORT_MODES = {
+  caravane: { name: 'Caravane', icon: '🐫', speed: 34, capacity: 260 },
+  route: { name: 'Convoi routier', icon: '🛒', speed: 78, capacity: 420 },
+  navire: { name: 'Navire marchand', icon: '⛵', speed: 170, capacity: 950 },
+  canal: { name: 'Péniche', icon: '🚢', speed: 150, capacity: 900 },
+  rail: { name: 'Train de fret', icon: '🚆', speed: 460, capacity: 1600 },
 };
 export const TALENTS = ['genie', 'force', 'politique', 'influence', 'art', 'foi', 'commerce', 'medecine'];
 export const TALENT_NAMES = { genie: 'Génie', force: 'Force', politique: 'Politique', influence: 'Influence',
@@ -299,6 +330,9 @@ export class Sim {
     this.projects = []; // quartiers et constructions groupées en développement
     this.settlements = []; // implantations secondaires (échelle pays)
     this.expeditions = []; // colonies outre-mer en traversée (planète jouable)
+    this.infrastructures = []; // Phase 1 : lignes entre lieux du territoire
+    this.transports = []; // Phase 1 : cargaisons réelles en transit/livrées
+    this._nextPlaceSeq = 1;
     this.parties = []; this.prodigies = []; this.awards = []; this.wars = [];
     this._lastAwardYear = 0; this._lastElectionYear = 0;
     this.laws = {
@@ -388,8 +422,8 @@ export class Sim {
     return this._counts;
   }
   countB(type) { return this.buildingCounts()[type] || 0; }
-  totalB(type) { this.buildingCounts(); return this._allCounts[type] || 0; }
-  activeSites() { this.buildingCounts(); return this._sitesCache + this.buildings.filter(b => b.upgradingTo || b.upgradingLevel).length; }
+  totalB(type) { this.buildingCounts(); return (this._allCounts[type] || 0) + (this.settlements || []).reduce((n, st) => n + (st.buildings || []).filter(b => b.type === type && !b.auto).length, 0); }
+  activeSites() { this.buildingCounts(); return this._sitesCache + this.buildings.filter(b => b.upgradingTo || b.upgradingLevel).length + (this.settlements || []).reduce((n, st) => n + (st.buildings || []).filter(b => b.construction > 0 && !b.auto).length, 0) + (this.infrastructures || []).filter(i => i.construction > 0).length; }
   maxSites() { return Math.max(2, Math.min(24, 2 + Math.floor(this.countryPop() / 180))); }
   housing() { this.buildingCounts(); return this._housingCache; }
   diff() { return DIFFICULTIES[this.difficulty] || DIFFICULTIES.equilibre; }
@@ -449,6 +483,10 @@ export class Sim {
       culture: Math.min(1, (pop * 0.16 + cap('universite') + cap('laboratoire') + cap('theatre')
         + cap('television') + cap('temple') * 0.4) / pop),
     };
+    const infraFx = this.infrastructureEffects ? this.infrastructureEffects('capital') : { water: 0, trade: 1, energy: 0 };
+    out.eau = Math.min(1, out.eau + infraFx.water * 0.12);
+    out.commerce = Math.min(1, out.commerce * infraFx.trade);
+    out.culture = Math.min(1, out.culture + infraFx.energy * 0.05);
     out.index = out.eau * 0.18 + out.sante * 0.18 + out.education * 0.12 + out.securite * 0.14
       + out.commerce * 0.1 + out.vert * 0.14 + out.culture * 0.07 + out.foi * 0.07;
     return out;
@@ -797,6 +835,28 @@ export class Sim {
     return true;
   }
   constructionTick() {
+    this.ensureTerritoryState();
+    for (const st of this.settlements || []) for (const b of st.buildings || []) {
+      if (!(b.construction > 0)) continue;
+      b.construction -= 1 + (this.has('ingenierie') ? 0.25 : 0);
+      if (b.construction <= 0) {
+        b.construction = 0;
+        this.pushLog(`🏗️ ${st.name} : ${BUILDINGS[b.type].name.toLowerCase()} terminé. La colonie prend forme.`, 'joie');
+      }
+    }
+    for (const infra of this.infrastructures || []) {
+      if (!(infra.construction > 0)) continue;
+      infra.construction -= 1 + (this.has('ingenierie') ? 0.3 : 0);
+      infra.progress = Math.min(1, 1 - Math.max(0, infra.construction) / Math.max(1, infra.totalDays));
+      if (infra.construction <= 0) {
+        infra.construction = 0; infra.progress = 1; infra.condition = 1;
+        this.pushLog(`${INFRASTRUCTURES[infra.type].icon} ${INFRASTRUCTURES[infra.type].name} achevé entre ${infra.fromName} et ${infra.toName} (${infra.km.toLocaleString('fr-CA')} km).`, 'tier');
+        recordEvent(this, { family: 'infra-' + infra.id, category: 'gouvernance', kind: 'tier', major: infra.km > 2500,
+          title: `${INFRASTRUCTURES[infra.type].name} de ${infra.fromName} à ${infra.toName}`,
+          text: `Après ${infra.totalDays} jours de chantier, la ligne relie enfin ${infra.fromName} et ${infra.toName}. Les distances du pays changent de sens.`,
+          actors: [], place: infra.toName, context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+      }
+    }
     let changed = false;
     const cueilleurs = this._jobCounts?.cueilleur || 0;
     const pace = 1 + Math.min(1.6, cueilleurs / 45) + (this.has('ingenierie') ? 0.25 : 0);
@@ -961,7 +1021,7 @@ export class Sim {
       n.relation = Math.max(-100, Math.min(100, n.relation + drift));
       if (n.tradeDeal && this.has('monnaie')) {
         this.res.pieces += Math.max(0, (3 + n.relation * 0.09) * (1 + this.tierIdx * 0.35))
-          * (n.allied ? 1.8 : 1) * (n.overseas ? 2.6 : 1) * fx.trade;
+          * (n.allied ? 1.8 : 1) * (n.overseas ? 2.6 : 1) * fx.trade * this.infrastructureEffects(n.id).trade;
       }
       if (n.allied) this.attractivityBonus = Math.min(14, (this.attractivityBonus || 0) + 0.15);
     }
@@ -1535,6 +1595,7 @@ export class Sim {
     this.projectTick();
     this.settlementTick();
     this.expeditionTick();
+    this.transportTick();
     this.institutionTick();
     this.produce(workers);
     this.consume();
@@ -2073,6 +2134,8 @@ export class Sim {
       savant: 0.055, ingenieur: 0.05, magasinier: 0.018, jardinier: 0.02 };
     let wages = 0;
     for (const [job, wage] of Object.entries(WAGES)) wages += ((this._jobCounts?.[job] || 0) + (this._cohortJobCounts?.[job] || 0)) * wage;
+    for (const st of this.settlements || []) upkeep += this.settlementStats(st).upkeep;
+    for (const infra of this.infrastructures || []) if (infra.construction <= 0) upkeep += (infra.upkeep || 0) * Math.max(0.35, infra.condition ?? 1);
     upkeep = (upkeep + wages) * (this.has('informatique') ? 0.72 : 1) * this.diff().upkeep;
     const aid = Math.min(this.res.pieces + collected, this.pop * 0.0042 * (L.aideSociale / 50));
     const services = (L.santeGratuite ? this.pop * 0.0022 : 0)
@@ -2082,6 +2145,10 @@ export class Sim {
     const paid = Math.min(this.res.pieces, expenses);
     this.res.pieces -= paid;
     this._deficit = expenses > paid + 0.01;
+    if (this.day % 30 === 0) for (const infra of this.infrastructures || []) {
+      if (infra.construction > 0) continue;
+      infra.condition = Math.max(0.3, Math.min(1, (infra.condition ?? 1) + (this._deficit ? -0.035 : 0.018)));
+    }
     this._aidFunded = expenses > 0 ? Math.min(1, paid / expenses) : 1;
     if (aid > 0 && !this._deficit) this.res.nourriture += aid * 0.5;
     this._taxDay = collected;
@@ -2279,7 +2346,7 @@ export class Sim {
       while (started < burst) {
         const type = pr.kind === 'groupe' ? (pr.remaining > 0 ? pr.type : null) : pr.plan[0];
         if (!type) break;
-        if (this.canBuild(type) && this.build(type)) {
+        if (pr.placeId && pr.placeId !== 'capital' ? this.buildAt(pr.placeId, type) : (this.canBuild(type) && this.build(type))) {
           if (pr.kind === 'groupe') pr.remaining--;
           else pr.plan.shift();
           started++;
@@ -2290,6 +2357,447 @@ export class Sim {
     const before = this.projects.length;
     this.projects = this.projects.filter(pr => pr.kind === 'groupe' ? pr.remaining > 0 : pr.plan.length > 0);
     if (this.projects.length < before) this.pushLog('Un grand projet de quartier est achevé. La ville a un nouveau visage.', 'joie');
+  }
+
+  // ---------- Phase 1 : territoire, colonies constructibles, lignes, transports ----------
+  ensureTerritoryState() {
+    this.infrastructures = Array.isArray(this.infrastructures) ? this.infrastructures : [];
+    this.transports = Array.isArray(this.transports) ? this.transports : [];
+    this._nextPlaceSeq = this._nextPlaceSeq || 1;
+    const slug = name => String(name || 'lieu').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'lieu';
+    for (const n of this.neighbors || []) if (!n.id) n.id = 'voisin-' + slug(n.name);
+    for (const st of this.settlements || []) {
+      if (!st.id) st.id = 'implantation-' + (this._nextPlaceSeq++);
+      if (!Array.isArray(st.buildings)) {
+        st.buildings = [];
+        // Les implantations héritées reçoivent le noyau visible qu'elles
+        // représentaient déjà en cohorte : aucun habitant ni stock perdu.
+        for (const type of ['hutte', 'hutte', 'ferme']) {
+          const spot = this.findSettlementSpot(st, type);
+          if (spot) st.buildings.push({ type, x: spot.x, y: spot.y, variant: st.buildings.length % 3,
+            construction: 0, totalDays: 0, bornDay: st.foundedDay || 0, inherited: true });
+        }
+      }
+      st.stock = { nourriture: 160, bois: 60, pierre: 30, pieces: 40, savoir: 0, foi: 0, ...(st.stock || {}) };
+      if (st.autoExport === undefined) st.autoExport = true;
+      if (st.mood === undefined) st.mood = 62;
+    }
+    return this;
+  }
+  capitalPlace() {
+    return { id: 'capital', kind: 'capital', name: 'Capitale', pop: this.pop,
+      lat: CAPITAL_CENTER.lat, lon: CAPITAL_CENTER.lon, continentId: 0, overseas: false };
+  }
+  territoryPlaces(includeNeighbors = true) {
+    this.ensureTerritoryState();
+    const out = [this.capitalPlace(),
+      ...(this.settlements || []).map(st => ({ ...st, kind: 'implantation' }))];
+    if (includeNeighbors) out.push(...(this.neighbors || []).filter(n => !n.annexed && n.lat !== undefined)
+      .map(n => ({ ...n, kind: 'voisin' })));
+    return out;
+  }
+  placeById(id) {
+    if (id === 'capital') return this.capitalPlace();
+    this.ensureTerritoryState();
+    const st = (this.settlements || []).find(x => x.id === id);
+    if (st) return { ...st, kind: 'implantation' };
+    const n = (this.neighbors || []).find(x => x.id === id);
+    return n ? { ...n, kind: 'voisin' } : null;
+  }
+  settlementById(id) {
+    this.ensureTerritoryState();
+    return (this.settlements || []).find(x => x.id === id) || null;
+  }
+  settlementBuildingCounts(st, finishedOnly = true) {
+    const out = {};
+    for (const b of st?.buildings || []) {
+      if (finishedOnly && b.construction > 0) continue;
+      out[b.type] = (out[b.type] || 0) + 1;
+    }
+    return out;
+  }
+  settlementStats(st) {
+    const counts = this.settlementBuildingCounts(st);
+    let housing = 0, jobs = 0, upkeep = 0;
+    const services = {};
+    for (const [type, n] of Object.entries(counts)) {
+      const def = BUILDINGS[type];
+      housing += (def.housing || 0) * n;
+      jobs += (def.jobs || 0) * n;
+      upkeep += (def.upkeep || 0) * n;
+      if (def.service) services[def.service] = (services[def.service] || 0) + (def.serviceCap || 0) * n;
+    }
+    const fx = this.infrastructureEffects(st.id);
+    const pop = Math.max(1, st.pop || 1);
+    const serviceIndex = Math.min(1, 0.34
+      + Math.min(0.22, (services.eau || 0) / pop * 0.22 + fx.water * 0.12)
+      + Math.min(0.16, (services.sante || 0) / pop * 0.16)
+      + Math.min(0.12, (services.commerce || 0) / pop * 0.12 * fx.trade)
+      + Math.min(0.1, (services.vert || 0) / pop * 0.1)
+      + Math.min(0.08, (services.education || 0) / pop * 0.08)
+      + fx.energy * 0.05);
+    return { counts, housing, jobs, upkeep, services, serviceIndex, infra: fx,
+      buildings: (st.buildings || []).length,
+      sites: (st.buildings || []).filter(b => b.construction > 0).length,
+      foodDays: Math.floor((st.stock?.nourriture || 0) / Math.max(1, pop * 0.5)) };
+  }
+  settlementTerrainAllowed(type, terrain) {
+    if (['eau', 'glace'].includes(terrain)) return false;
+    const land = ['plaine', 'foret', 'colline', 'plage', 'desert', 'toundra',
+      'volcan', 'atoll', 'oasis', 'filon', 'jungle', 'lagune', 'brume', 'canyon', 'foret-geante', 'steppe'];
+    if (type === 'ferme') return ['plaine', 'plage', 'steppe', 'oasis', 'lagune', 'atoll'].includes(terrain);
+    if (type === 'bucheron') return ['foret', 'jungle', 'foret-geante', 'plaine', 'colline'].includes(terrain);
+    if (type === 'carriere') return ['colline', 'roche', 'montagne', 'canyon', 'filon', 'volcan', 'plaine'].includes(terrain);
+    if (type === 'spatioport') return ['plaine', 'plage', 'steppe', 'desert'].includes(terrain);
+    return land.includes(terrain);
+  }
+  settlementPlacementCheck(st, type, x, y) {
+    const def = BUILDINGS[type];
+    if (!st || !def) return { ok: false, code: 'inconnu', reason: 'Colonie ou bâtiment inconnu.' };
+    const f = footprintOf(type);
+    if (x - f.w / 2 < 0.01 || y - f.h / 2 < 0.01 || x + f.w / 2 > WORLD_W - 0.01 || y + f.h / 2 > WORLD_H - 0.01)
+      return { ok: false, code: 'hors-carte', reason: 'Hors de la région de la colonie.' };
+    for (const fx of [-0.42, 0, 0.42]) for (const fy of [-0.42, 0, 0.42]) {
+      const t = regionTerrainAt(this.planet(), st, x + fx * f.w, y + fy * f.h);
+      if (!this.settlementTerrainAllowed(type, t.type)) {
+        return { ok: false, code: 'terrain', terrain: t.type,
+          reason: t.type === 'eau' ? 'Dans l’eau : choisis une rive ou une plaine.'
+            : `Terrain inadapté (${t.type}) pour ${def.name.toLowerCase()} à ${st.name}.` };
+      }
+    }
+    for (const b of st.buildings || []) {
+      const bf = footprintOf(b.type);
+      if (rectsOverlap({ x, y, w: f.w, h: f.h }, { x: b.x, y: b.y, w: bf.w, h: bf.h }))
+        return { ok: false, code: 'occupe', reason: `Emplacement occupé par ${BUILDINGS[b.type].name.toLowerCase()} à ${st.name}.` };
+    }
+    return { ok: true, code: 'ok', reason: 'Emplacement libre.' };
+  }
+  findSettlementSpot(st, type) {
+    // Recherche déterministe en anneaux autour du centre de la colonie.
+    const seed = hashSeed(`${this.worldSeed ?? this.seed}:${st.id || st.name}:${type}:${(st.buildings || []).length}`);
+    const rng = makeRng(seed);
+    let best = null, bestScore = Infinity;
+    for (let ring = 0; ring < 24; ring++) {
+      const r = 0.08 + ring * 0.035;
+      const steps = Math.max(12, Math.min(56, Math.floor(r * 120)));
+      for (let i = 0; i < steps; i++) {
+        const a = i / steps * Math.PI * 2 + rng() * 0.18;
+        const x = 1 + Math.cos(a) * r, y = 1 + Math.sin(a) * r * 0.92;
+        if (!this.settlementPlacementCheck(st, type, x, y).ok) continue;
+        const near = (st.buildings || []).filter(b => Math.hypot(b.x - x, b.y - y) < 0.18).length;
+        const score = r - Math.min(4, near) * 0.025 + rng() * 0.02;
+        if (score < bestScore) { bestScore = score; best = { x, y }; }
+      }
+      if (best) return best;
+    }
+    for (let y = 0.12; y < 1.9; y += 0.035)
+      for (let x = 0.12; x < 1.9; x += 0.035)
+        if (this.settlementPlacementCheck(st, type, x, y).ok) return { x, y };
+    return null;
+  }
+  buildBlockReasonAt(placeId, type) {
+    if (placeId === 'capital') return this.buildBlockReason(type);
+    const st = this.settlementById(placeId);
+    const def = BUILDINGS[type];
+    if (!st) return 'Cette colonie n’existe plus.';
+    if (!def) return 'Bâtiment inconnu.';
+    if (def.tech && !this.has(def.tech)) return 'Requiert : ' + TECHS.find(t => t.id === def.tech).name;
+    if (this.activeSites() >= this.maxSites())
+      return `Chantiers saturés (${this.activeSites()}/${this.maxSites()}) dans tout le pays.`;
+    const cap = 14 + (st.level || 1) * 10 + Math.floor(Math.sqrt(st.pop || 0));
+    if ((st.buildings || []).length >= cap)
+      return `${st.name} est pleine pour son niveau (${cap} bâtiments) : laisse-la grandir.`;
+    const missing = Object.entries(this.costOf(type)).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`).join(', ');
+    return missing ? `Il manque : ${missing}.` : '';
+  }
+  canBuildAt(placeId, type) { return !this.buildBlockReasonAt(placeId, type); }
+  buildAt(placeId, type, x, y) {
+    if (placeId === 'capital') return this.build(type, x, y);
+    const st = this.settlementById(placeId);
+    if (!st || !this.canBuildAt(placeId, type)) return false;
+    let px = x, py = y;
+    if (px === undefined || py === undefined) {
+      const spot = this.findSettlementSpot(st, type);
+      if (!spot) return false;
+      px = spot.x; py = spot.y;
+    } else if (!this.settlementPlacementCheck(st, type, px, py).ok) return false;
+    for (const [r, c] of Object.entries(this.costOf(type))) this.res[r] -= c;
+    const def = BUILDINGS[type];
+    const days = Math.round((def.days || 45) * 1.55 * (this.has('ingenierie') ? 0.78 : 1)
+      * (st.overseas ? 1.12 : 1));
+    st.buildings.push({ type, x: px, y: py, variant: Math.floor(this.rng() * 3),
+      construction: days, totalDays: days, bornDay: this.day });
+    this.pushLog(`🏗️ ${st.name} : chantier de ${def.name.toLowerCase()} ouvert (${days} jours).`, 'info');
+    return true;
+  }
+  buildAutoAt(placeId, type, qty = 1) {
+    if (placeId === 'capital') return this.buildAuto(type, qty);
+    if (!BUILDINGS[type] || !this.quantityUnlocked(qty)) return 0;
+    if (qty === 1) return this.buildAt(placeId, type) ? 1 : 0;
+    const queued = (this.projects || []).reduce((sum, pr) =>
+      sum + (pr.kind === 'groupe' ? pr.remaining : pr.plan.length), 0);
+    if (queued + qty > 400) return 0;
+    this.projects.push({ kind: 'groupe', type, remaining: qty, total: qty,
+      placeId, day: this.day, nextDay: this.day });
+    const st = this.settlementById(placeId);
+    this.pushLog(`Projet lancé à ${st?.name || 'la colonie'} : ${qty} × ${BUILDINGS[type].name.toLowerCase()}, bâtis progressivement.`, 'info');
+    return qty;
+  }
+  greatCirclePath(a, b, points = 33) {
+    const toVec = p => [Math.cos(p.lat) * Math.cos(p.lon), Math.cos(p.lat) * Math.sin(p.lon), Math.sin(p.lat)];
+    const va = toVec(a), vb = toVec(b);
+    const dot = Math.max(-1, Math.min(1, va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2]));
+    const omega = Math.acos(dot), sin = Math.sin(omega);
+    const out = [];
+    for (let i = 0; i < points; i++) {
+      const f = points === 1 ? 0 : i / (points - 1);
+      let v;
+      if (sin < 1e-6) v = va;
+      else {
+        const ka = Math.sin((1 - f) * omega) / sin, kb = Math.sin(f * omega) / sin;
+        v = va.map((x, j) => x * ka + vb[j] * kb);
+      }
+      out.push({ lat: Math.asin(Math.max(-1, Math.min(1, v[2]))),
+        lon: Math.atan2(v[1], v[0]) });
+    }
+    return out;
+  }
+  infrastructurePlan(type, fromId, toId, customPath = null) {
+    this.ensureTerritoryState();
+    const def = INFRASTRUCTURES[type];
+    const from = this.placeById(fromId), to = this.placeById(toId);
+    const reasons = [];
+    if (!def) reasons.push('Infrastructure inconnue.');
+    if (!from || !to) reasons.push('Choisis deux lieux du monde.');
+    if (fromId === toId) reasons.push('Une ligne doit relier deux lieux différents.');
+    if (def && this.tierIdx < (def.tier || 0))
+      reasons.push(`Échelle ${TIERS[def.tier].name} requise (actuelle : ${this.tier.name}).`);
+    if (def?.tech && !this.has(def.tech))
+      reasons.push('Technologie requise : ' + TECHS.find(t => t.id === def.tech).name + '.');
+    if ((this.infrastructures || []).some(i => i.type === type
+      && ((i.fromId === fromId && i.toId === toId) || (i.fromId === toId && i.toId === fromId))))
+      reasons.push('Cette ligne existe déjà entre ces deux lieux.');
+    if (!def || !from || !to || fromId === toId)
+      return { ok: false, reasons, cost: {}, km: 0, days: 0, path: [], terrain: {} };
+    const path = Array.isArray(customPath) && customPath.length >= 2
+      ? customPath : this.greatCirclePath(from, to, 41);
+    let km = 0;
+    for (let i = 1; i < path.length; i++) km += distanceKm(path[i - 1], path[i]);
+    km = Math.max(20, km);
+    const samples = path.map(p => terrainAtLatLon(this.planet(), p.lat, p.lon).type);
+    const frac = t => samples.filter(x => x === t).length / samples.length;
+    const terrain = { eau: frac('eau'), montagne: frac('montagne'), roche: frac('roche'),
+      desert: frac('desert'), glace: frac('glace') };
+    terrain.terre = 1 - terrain.eau - terrain.glace;
+    if (type === 'route' && terrain.eau > 0.28)
+      reasons.push(`Trop d’eau sur le tracé (${Math.round(terrain.eau * 100)} %) : une route ne traverse pas l’océan, vise un port ou un canal côtier.`);
+    if (type === 'rail' && terrain.eau > 0.16)
+      reasons.push(`Trop d’eau pour un rail (${Math.round(terrain.eau * 100)} %) : ponts impossibles à cette échelle.`);
+    if (type === 'aqueducLigne' && terrain.eau > 0.22)
+      reasons.push('Un aqueduc régional ne traverse pas une mer ouverte.');
+    if (type === 'canal' && terrain.eau > 0.45)
+      reasons.push('Un canal ne remplace pas l’océan : choisis une route maritime balisée.');
+    if (type === 'routeMaritime' && terrain.eau < 0.14 && !from.overseas && !to.overseas)
+      reasons.push('Route maritime inutile sur un tracé presque entièrement terrestre.');
+    if (type === 'canal' && terrain.eau < 0.06 && terrain.terre > 0.94)
+      reasons.push('Canal impossible ici : le tracé ne suit ni eau, ni côte, ni plaine inondable.');
+    if (terrain.glace > 0.2) reasons.push('Banquise sur le tracé : chantier impossible sans technologie polaire.');
+    const relief = 1 + terrain.montagne * 1.5 + terrain.roche * 0.55 + terrain.desert * 0.3 + terrain.eau * 0.45;
+    const scale = km / 1000 * relief * this.diff().cost;
+    const cost = Object.fromEntries(Object.entries(def.costPer1000Km)
+      .map(([r, c]) => [r, Math.max(1, Math.ceil(c * scale))]));
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    const days = Math.max(28, Math.round(km / (type === 'rail' ? 85 : type === 'canal' ? 38 : type === 'routeMaritime' ? 65 : type === 'ligneElectrique' ? 55 : 48) * relief));
+    const upkeep = def.upkeepPer1000Km * km / 1000 * this.diff().upkeep;
+    return { ok: reasons.length === 0, reasons, cost, km, days, upkeep, path, terrain,
+      from, to, def };
+  }
+  buildInfrastructure(type, fromId, toId, customPath = null) {
+    const plan = this.infrastructurePlan(type, fromId, toId, customPath);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    const infra = { id: 'infra-' + (this._nextPlaceSeq++), type, fromId, toId,
+      fromName: plan.from.name, toName: plan.to.name, km: plan.km,
+      path: plan.path.filter((_, i) => i % 2 === 0 || i === plan.path.length - 1),
+      terrain: plan.terrain, cost: plan.cost, upkeep: plan.upkeep,
+      construction: plan.days, totalDays: plan.days, progress: 0, condition: 1,
+      foundedDay: this.day };
+    this.infrastructures.push(infra);
+    this.pushLog(`${plan.def.icon} Chantier ouvert : ${plan.def.name.toLowerCase()} ${plan.from.name} → ${plan.to.name}, ${plan.km.toLocaleString('fr-CA')} km, environ ${plan.days} jours.`, 'tier');
+    return { ok: true, infrastructure: infra, plan };
+  }
+  infrastructureEffects(placeId) {
+    const out = { water: 0, energy: 0, trade: 1, speed: 1, lines: 0, upkeep: 0 };
+    for (const infra of this.infrastructures || []) {
+      if (infra.construction > 0) continue;
+      if (infra.fromId !== placeId && infra.toId !== placeId) continue;
+      const q = Math.max(0.25, infra.condition ?? 1);
+      out.lines++; out.upkeep += (infra.upkeep || 0) * q;
+      if (infra.type === 'aqueducLigne') out.water += q;
+      if (infra.type === 'ligneElectrique') out.energy += q;
+      if (infra.type === 'route') { out.trade += 0.08 * q; out.speed = Math.max(out.speed, 2.3); }
+      if (infra.type === 'canal') { out.trade += 0.14 * q; out.speed = Math.max(out.speed, 4.4); }
+      if (infra.type === 'routeMaritime') { out.trade += 0.16 * q; out.speed = Math.max(out.speed, 5.6); }
+      if (infra.type === 'rail') { out.trade += 0.2 * q; out.speed = Math.max(out.speed, 13.5); }
+    }
+    out.trade = Math.min(1.65, out.trade);
+    return out;
+  }
+  bestInfrastructure(fromId, toId) {
+    const rank = { rail: 6, routeMaritime: 5, canal: 4, route: 3, aqueducLigne: 0, ligneElectrique: 0 };
+    return (this.infrastructures || []).filter(i => i.construction <= 0 && rank[i.type]
+      && ((i.fromId === fromId && i.toId === toId) || (i.fromId === toId && i.toId === fromId)))
+      .sort((a, b) => rank[b.type] - rank[a.type])[0] || null;
+  }
+  stockOf(placeId) {
+    if (placeId === 'capital') return this.res;
+    return this.settlementById(placeId)?.stock || null;
+  }
+  transportPlan(fromId, toId, resource, amount) {
+    this.ensureTerritoryState();
+    const from = this.placeById(fromId), to = this.placeById(toId);
+    const reasons = [], warnings = [];
+    if (!from || !to) reasons.push('Choisis un départ et une destination.');
+    if (fromId === toId) reasons.push('Départ et destination doivent différer.');
+    if (!['nourriture', 'bois', 'pierre', 'pieces', 'savoir'].includes(resource))
+      reasons.push('Ressource non transportable.');
+    if (!(amount > 0)) reasons.push('Quantité positive requise.');
+    if (from?.kind === 'voisin') reasons.push('On ne prélève pas dans les stocks d’un voisin : envoie-lui plutôt une cargaison.');
+    if (to?.kind === 'voisin' && !(to.tradeDeal || to.allied))
+      reasons.push(`Aucun accord avec ${to.name} : signe un accord commercial ou une alliance d’abord.`);
+    if (!from || !to || fromId === toId)
+      return { ok: false, reasons, warnings, days: 0, km: 0, mode: 'caravane' };
+    const path = this.greatCirclePath(from, to, 41);
+    const km = Math.max(20, distanceKm(from, to));
+    const water = path.filter(p => terrainAtLatLon(this.planet(), p.lat, p.lon).type === 'eau').length / path.length;
+    const infra = this.bestInfrastructure(fromId, toId);
+    let mode = 'caravane';
+    if (infra?.type === 'rail') mode = 'rail';
+    else if (infra?.type === 'routeMaritime') mode = 'navire';
+    else if (infra?.type === 'canal') mode = 'canal';
+    else if (water > 0.24 || from.overseas || to.overseas) mode = 'navire';
+    else if (infra?.type === 'route') mode = 'route';
+    if (mode === 'navire' && !this.has('navigation') && (from.overseas || to.overseas || km > 900))
+      reasons.push('Navigation hauturière requise pour cette traversée.');
+    const def = TRANSPORT_MODES[mode];
+    const capacity = def.capacity;
+    if (amount > capacity) reasons.push(`Capacité ${def.name.toLowerCase()} : ${capacity} maximum par convoi.`);
+    const stock = this.stockOf(fromId);
+    if (stock && (stock[resource] || 0) < amount)
+      reasons.push(`Stock insuffisant à ${from.name} : ${Math.floor(stock[resource] || 0)} ${resource} disponibles.`);
+    const hostile = (this.neighbors || []).filter(n => !n.annexed && n.relation < -45
+      && path.some(p => angularDistance(n, p) < 0.28));
+    let risk = 0.008 + km / 90000 + (mode === 'caravane' ? 0.018 : mode === 'navire' ? 0.014 : 0.004)
+      + hostile.length * 0.035 + (this.season() === 'Hiver' && mode === 'navire' ? 0.018 : 0);
+    if (infra) risk *= 0.55;
+    risk = Math.min(0.12, risk);
+    if (risk > 0.045) warnings.push(`⚠️ Risque de perte estimé ${Math.round(risk * 100)} %${hostile.length ? ' (voisin hostile sur la route)' : ''} : perte maximale bornée, jamais toute la cargaison.`);
+    const speed = infra?.type === 'routeMaritime' ? 190 : def.speed;
+    const days = Math.max(2, Math.ceil(km / speed));
+    const fee = Math.ceil(amount * 0.012 + km / 450);
+    if (resource !== 'pieces' && this.res.pieces < fee)
+      reasons.push(`Il manque ${fee - Math.floor(this.res.pieces)} pièces pour les frais de convoi.`);
+    return { ok: reasons.length === 0, reasons, warnings, from, to, path, km, water,
+      infra, mode, modeName: def.name, icon: def.icon, capacity, days, risk, fee };
+  }
+  launchTransport(fromId, toId, resource, amount, opts = {}) {
+    const plan = this.transportPlan(fromId, toId, resource, amount);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
+    const stock = this.stockOf(fromId);
+    stock[resource] -= amount;
+    if (resource !== 'pieces' && !opts.freeFee) this.res.pieces -= plan.fee;
+    const transport = { id: 'transport-' + (this._nextPlaceSeq++),
+      fromId, toId, fromName: plan.from.name, toName: plan.to.name,
+      resource, amount, mode: plan.mode, km: plan.km, risk: plan.risk,
+      departDay: this.day, arriveDay: this.day + plan.days, days: plan.days,
+      path: plan.path.filter((_, i) => i % 2 === 0 || i === plan.path.length - 1),
+      status: 'en-route', auto: !!opts.auto, warned: plan.warnings.length > 0 };
+    this.transports.push(transport);
+    if (!opts.quiet || amount >= 180 || plan.km > 2500)
+      this.pushLog(`${plan.icon} ${plan.modeName} : ${Math.round(amount)} ${resource} de ${plan.from.name} vers ${plan.to.name}, arrivée dans ${plan.days} jours.`, 'info');
+    for (const w of plan.warnings) this.pushLog(w, 'alerte');
+    return { ok: true, transport, plan };
+  }
+  transportPosition(transport) {
+    const f = Math.max(0, Math.min(1, (this.day - transport.departDay) / Math.max(1, transport.days)));
+    const path = transport.path?.length ? transport.path
+      : this.greatCirclePath(this.placeById(transport.fromId) || CAPITAL_CENTER,
+        this.placeById(transport.toId) || CAPITAL_CENTER, 21);
+    const at = path[Math.round(f * (path.length - 1))];
+    return { ...at, progress: f };
+  }
+  transportTick() {
+    this.ensureTerritoryState();
+    for (const tr of this.transports || []) {
+      if (tr.status !== 'en-route' || this.day < tr.arriveDay) continue;
+      // Perte bornée et annoncée par le risque du plan : jamais de
+      // disparition surprise de toute une cargaison.
+      const lossRate = Math.min(0.12, (tr.risk || 0) * (0.35 + this.rng() * 0.65));
+      const lost = Math.floor(tr.amount * lossRate);
+      const delivered = tr.amount - lost;
+      tr.status = 'livré'; tr.delivered = delivered; tr.lost = lost; tr.deliveredDay = this.day;
+      const dest = this.placeById(tr.toId);
+      if (dest?.kind === 'voisin') {
+        const n = (this.neighbors || []).find(x => x.id === tr.toId);
+        if (n) n.relation = Math.min(100, n.relation + Math.min(8, delivered / 90));
+      } else {
+        const stock = this.stockOf(tr.toId);
+        if (stock) stock[tr.resource] = (stock[tr.resource] || 0) + delivered;
+      }
+      if (delivered >= 120 || tr.km > 2500 || lost > 0)
+        this.pushLog(`${TRANSPORT_MODES[tr.mode].icon} Livraison à ${tr.toName} : ${Math.round(delivered)} ${tr.resource}${lost ? ` (${lost} perdus en route, risque annoncé)` : ''}.`, lost ? 'alerte' : 'joie');
+      if (delivered >= 350 || tr.km > 4500) recordEvent(this, {
+        family: 'transport-' + tr.id, category: 'gouvernance', kind: 'joie', major: tr.km > 4500,
+        title: `La cargaison de ${tr.fromName} atteint ${tr.toName}`,
+        text: `${Math.round(delivered)} ${tr.resource} arrivent après ${tr.days} jours et ${tr.km.toLocaleString('fr-CA')} km. Le pays ne tient plus par des promesses, mais par des convois.`,
+        actors: [], place: tr.toName,
+        context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    }
+    const done = (this.transports || []).filter(t => t.status !== 'en-route');
+    if (done.length > 36) {
+      const keepDone = new Set(done.slice(-36).map(t => t.id));
+      this.transports = this.transports.filter(t => t.status === 'en-route' || keepDone.has(t.id));
+    }
+  }
+  territoryClaims() {
+    this.ensureTerritoryState();
+    const cacheKey = [this.day, this.tierIdx, this.countryPop(), this.buildings.length,
+      (this.settlements || []).map(st => `${st.id}:${Math.round(st.pop)}:${(st.buildings || []).length}`).join('|'),
+      (this.neighbors || []).map(n => `${n.id}:${Math.round(n.pop)}:${Math.round(n.relation)}:${n.annexed ? 1 : 0}`).join('|'),
+      (this.infrastructures || []).map(i => `${i.id}:${i.construction > 0 ? 0 : 1}`).join('|')].join(':');
+    if (this._claimsCache?.key === cacheKey) return this._claimsCache.claims;
+    const claims = [];
+    const radius = (pop, buildings = 0, level = 1) => Math.min(0.58,
+      0.105 + Math.sqrt(Math.max(1, pop)) * 0.0042 + buildings * 0.0016 + level * 0.006);
+    claims.push({ id: 'capital', name: 'Capitale', owner: 'joueur', kind: 'capital',
+      lat: CAPITAL_CENTER.lat, lon: CAPITAL_CENTER.lon, pop: this.pop,
+      radius: radius(this.pop, this.buildings.length, this.tierIdx + 1)
+        + this.infrastructureEffects('capital').lines * 0.008,
+      color: '#bfea3c' });
+    for (const st of this.settlements || []) claims.push({ id: st.id, name: st.name,
+      owner: 'joueur', kind: 'implantation', lat: st.lat, lon: st.lon, pop: st.pop,
+      radius: radius(st.pop, (st.buildings || []).length, st.level || 1)
+        + this.infrastructureEffects(st.id).lines * 0.01, color: '#e9b949' });
+    for (const n of this.neighbors || []) {
+      if (n.annexed || n.lat === undefined) continue;
+      claims.push({ id: n.id, name: n.name, owner: 'rival', kind: 'voisin',
+        lat: n.lat, lon: n.lon, pop: n.pop, relation: n.relation,
+        radius: radius(n.pop, 0, (n.techEra || 0) + 1),
+        color: n.allied ? '#7fc8e8' : n.relation < -45 ? '#ff8a70' : '#d8dcc8' });
+    }
+    for (const claim of claims) {
+      claim.disputedWith = claims.filter(other => other !== claim
+        && other.owner !== claim.owner
+        && angularDistance(claim, other) < (claim.radius + other.radius) * 0.92)
+        .map(other => other.name);
+      claim.disputed = claim.disputedWith.length > 0;
+    }
+    this._claimsCache = { key: cacheKey, claims };
+    return claims;
   }
 
   // ---------- échelle pays : implantations secondaires ----------
@@ -2304,7 +2812,8 @@ export class Sim {
   }
   settlementCap(st) {
     const mult = st.type === 'capitale' ? 6 : st.type === 'port' || st.type === 'colonie' ? 3 : 1.8;
-    return Math.round(95 * Math.pow(st.level || 1, 1.48) * mult);
+    const housing = st.buildings ? this.settlementStats(st).housing : 0;
+    return Math.round(95 * Math.pow(st.level || 1, 1.48) * mult + housing * 1.35);
   }
   canFoundSettlement(type) {
     const def = SETTLEMENT_TYPES[type];
@@ -2319,10 +2828,18 @@ export class Sim {
     const spot = this.settlementSpots()[0];
     const names = ['Val-des-Brumes', 'Port-Lumière', 'Haute-Rive', 'Clairval', 'Roc-Aube', 'Sableclair'];
     const ll = worldToLatLon(spot.x, spot.y);
-    const settlement = { type, name: name || names[this.settlements.length % names.length],
+    this.ensureTerritoryState();
+    const settlement = { id: 'implantation-' + (this._nextPlaceSeq++), type,
+      name: name || names[this.settlements.length % names.length],
       x: spot.x, y: spot.y, lat: ll.lat, lon: ll.lon, continentId: 0, overseas: false,
-      pop: 24, foundedDay: this.day, level: 1 };
+      pop: 24, foundedDay: this.day, level: 1, buildings: [], autoExport: true, mood: 64,
+      stock: { nourriture: 220, bois: 90, pierre: 40, pieces: 50, savoir: 0, foi: 0 } };
     this.settlements.push(settlement);
+    for (const btype of ['hutte', 'hutte', 'ferme']) {
+      const bspot = this.findSettlementSpot(settlement, btype);
+      if (bspot) settlement.buildings.push({ type: btype, x: bspot.x, y: bspot.y,
+        variant: settlement.buildings.length % 3, construction: 0, totalDays: 0, bornDay: this.day });
+    }
     this.pushLog(`FONDATION : ${settlement.name} (${def.name.toLowerCase()}) naît au loin. Le pays prend forme.`, 'tier');
     recordEvent(this, {
       family: 'implantation-' + type, category: 'gouvernance', kind: 'tier', major: true,
@@ -2335,30 +2852,134 @@ export class Sim {
   }
   settlementTick() {
     if (!this.settlements?.length || this.day % 30 !== 0) return;
-    const svcIdx = this.services().index;
+    this.ensureTerritoryState();
     for (const st of this.settlements) {
       st.level = st.level || 1;
       const fx = biomeEffects(st, this.planet());
+      const stats = this.settlementStats(st);
       const cap = this.settlementCap(st) * (0.85 + fx.growth * 0.15);
-      const growth = (0.0009 + svcIdx * 0.0032 + Math.max(0, (this.avgMood ?? 60) - 55) * 0.00012
-        + (this.attractivityBonus || 0) * 0.001) * this.diff().growth * fx.growth;
+      // Consommation locale réelle : une colonie sans fermes ni convois
+      // finit par avoir faim, avec alertes graduées avant la crise.
+      const need = st.pop * 0.5 * 30 * this.diff().consume;
+      const eaten = Math.min(st.stock.nourriture || 0, need);
+      st.stock.nourriture = Math.max(0, (st.stock.nourriture || 0) - eaten);
+      const foodRatio = need ? eaten / need : 1;
+      st.foodRatio = foodRatio;
+      const moodTarget = Math.max(8, Math.min(96, 34 + stats.serviceIndex * 52
+        + (foodRatio - 0.85) * 28 + stats.infra.water * 4 + stats.infra.energy * 3));
+      st.mood = Math.max(5, Math.min(98, (st.mood ?? 62) + (moodTarget - (st.mood ?? 62)) * 0.09));
+      const housingFactor = stats.housing >= st.pop * 0.72 ? 1.12 : stats.housing >= st.pop * 0.4 ? 0.88 : 0.68;
+      const growth = (0.0021 + stats.serviceIndex * 0.004
+        + Math.max(0, (st.mood ?? 60) - 55) * 0.0001
+        + (this.attractivityBonus || 0) * 0.001)
+        * this.diff().growth * fx.growth * housingFactor
+        * (foodRatio > 0.9 ? 1 : foodRatio > 0.65 ? 0.45 : -0.7);
       st.pop = Math.max(8, Math.min(cap, st.pop * (1 + growth * this.rand(0.6, 1.4))));
       if (st.pop > cap * 0.9 && st.level < 12) {
         st.level++;
         this.pushLog(`${st.name} grandit : niveau ${st.level}, ${Math.round(st.pop)} habitants.`, 'joie');
       }
-      // contributions mensuelles à la capitale, à l'échelle de la ville
-      if (st.type === 'village') this.res.nourriture += st.pop * 0.12 * fx.food;
-      if (st.type === 'port') this.res.pieces += st.pop * 0.04 * fx.trade;
-      if (st.type === 'capitale') { this.res.pieces += st.pop * 0.045 * fx.pieces; this.res.savoir += st.pop * 0.004 * fx.savoir; }
-      if (st.type === 'colonie') {
-        this.res.pieces += st.pop * 0.06 * fx.pieces * fx.trade;
-        this.res.savoir += st.pop * 0.003 * fx.savoir;
-        this.res.nourriture += st.pop * 0.05 * fx.food;
-        this.res.bois += st.pop * 0.018 * fx.wood;
-        this.res.pierre += st.pop * 0.016 * fx.stone;
+      // Production de base + bâtiments locaux, vers le stock LOCAL.
+      // Elle ne devient nationale qu'après un transport réel, sauf les
+      // taxes en pièces qui remontent au trésor.
+      const c = stats.counts;
+      const workers = Math.min(st.pop * 0.52, Math.max(4, stats.jobs || st.pop * 0.24));
+      const jobShare = type => Math.min(1, ((BUILDINGS[type]?.jobs || 0) * (c[type] || 0)) / Math.max(1, workers));
+      // Cueillette, bois mort et pierre locale : même sans bâtiments,
+      // une implantation vit et peut financer son développement organique.
+      st.stock.nourriture += st.pop * 0.045 * fx.food;
+      st.stock.bois += st.pop * 0.028 * fx.wood;
+      st.stock.pierre += st.pop * 0.02 * fx.stone;
+      if (st.type === 'village') st.stock.nourriture += st.pop * 0.16 * fx.food;
+      if (st.type === 'port') st.stock.pieces += st.pop * 0.055 * fx.trade * stats.infra.trade;
+      if (st.type === 'capitale') {
+        st.stock.pieces += st.pop * 0.06 * fx.pieces;
+        st.stock.savoir += st.pop * 0.006 * fx.savoir;
       }
+      if (st.type === 'colonie') {
+        st.stock.pieces += st.pop * 0.075 * fx.pieces * fx.trade * stats.infra.trade;
+        st.stock.savoir += st.pop * 0.004 * fx.savoir;
+        st.stock.nourriture += st.pop * 0.075 * fx.food;
+        st.stock.bois += st.pop * 0.026 * fx.wood;
+        st.stock.pierre += st.pop * 0.023 * fx.stone;
+      }
+      // Même échelle que la capitale : une ferme nourrit ~30 habitants,
+      // mais seulement si la colonie a les bras pour la faire tourner.
+      const staffing = stats.jobs ? Math.min(1, workers / stats.jobs) : 1;
+      const seasonFactor = { Printemps: 1, Été: 1.25, Automne: 1.1, Hiver: 0.58 }[this.season()];
+      st.stock.nourriture += (c.ferme || 0) * 480 * staffing * seasonFactor * fx.food
+        * (this.has('agriculture') ? 1.3 : 1) / (1 + (c.ferme || 0) / 70);
+      st.stock.bois += (c.bucheron || 0) * 104 * staffing * fx.wood / (1 + (c.bucheron || 0) / 45);
+      st.stock.pierre += (c.carriere || 0) * 104 * staffing * fx.stone / (1 + (c.carriere || 0) / 40);
+      st.stock.pieces += ((c.marche || 0) * 54 + (c.atelier || 0) * 42 + (c.usine || 0) * 150)
+        * staffing * fx.pieces * stats.infra.trade;
+      st.stock.savoir += ((c.ecole || 0) * 34 + (c.universite || 0) * 142
+        + (c.laboratoire || 0) * 164 + (c.temple || 0) * 5) * staffing * fx.savoir;
+      st.stock.foi += (c.temple || 0) * 36 * staffing;
+      void jobShare;
       this.res.pieces += st.pop * 0.016 * (this.laws.taxes / 10) * fx.pieces;
+      const autoUpkeep = (st.buildings || []).filter(b => b.auto && !(b.construction > 0))
+        .reduce((n, b) => n + (BUILDINGS[b.type]?.upkeep || 0), 0) * 30;
+      st.stock.pieces = Math.max(0, (st.stock.pieces || 0) - autoUpkeep);
+      // Plafonds locaux : entrepôts/greniers repoussent la perte graduelle.
+      const localCap = 1200 + (c.grenier || 0) * 1000 + (c.entrepot || 0) * 900 + st.pop * 6;
+      for (const r of ['nourriture', 'bois', 'pierre', 'pieces', 'savoir']) {
+        if (st.stock[r] > localCap) st.stock[r] = localCap + (st.stock[r] - localCap) * 0.82;
+      }
+      // Développement organique : les habitants bâtissent eux-mêmes
+      // l'essentiel avec le stock local. Le joueur peut accélérer et
+      // orienter en bâtissant directement, mais une colonie ignorée
+      // ne doit pas rester un campement figé pendant 50 ans.
+      if (!stats.sites && this.day - (st.lastAutoBuildDay || -9999) >= 60) {
+        const c2 = this.settlementBuildingCounts(st, false);
+        const wishes = [];
+        if (stats.foodDays < 55 && (c2.ferme || 0) < st.pop / 26 + 1) wishes.push('ferme');
+        if (stats.housing < st.pop * 0.95) wishes.push(this.has('maconnerie') && st.pop > 90 ? 'maison' : 'hutte');
+        if ((st.stock.bois || 0) < 90 && (c2.bucheron || 0) < st.pop / 90 + 1) wishes.push('bucheron');
+        if ((st.stock.pierre || 0) < 70 && (c2.carriere || 0) < st.pop / 110 + 1) wishes.push('carriere');
+        if (st.pop > 65 && !(c2.marche || 0) && this.has('monnaie')) wishes.push('marche');
+        if (st.pop > 80 && !(c2.temple || 0)) wishes.push('temple');
+        if (st.pop > 95 && !(c2.ecole || 0) && this.has('education')) wishes.push('ecole');
+        if (st.pop > 115 && !(c2.clinique || 0) && this.has('medecine')) wishes.push('clinique');
+        if (st.pop > 140 && !(c2.parc || 0)) wishes.push('parc');
+        if (st.pop > 190 && !(c2.garde || 0)) wishes.push('garde');
+        if (st.pop > 320 && !(c2.aqueduc || 0) && this.has('ingenierie')) wishes.push('aqueduc');
+        if (st.pop > 650 && !(c2.universite || 0) && this.has('imprimerie')) wishes.push('universite');
+        if (stats.housing < st.pop * 1.25) wishes.push(this.has('maconnerie') && st.pop > 90 ? 'maison' : 'hutte');
+        for (const type of wishes) {
+          const def = BUILDINGS[type];
+          if (!def || (def.tech && !this.has(def.tech))) continue;
+          if (!Object.entries(def.cost).every(([r, cost]) => (st.stock[r] || 0) >= cost)) continue;
+          const spot = this.findSettlementSpot(st, type);
+          if (!spot) continue;
+          for (const [r, cost] of Object.entries(def.cost)) st.stock[r] -= cost;
+          st.buildings.push({ type, x: spot.x, y: spot.y,
+            construction: def.days, totalDays: def.days, auto: true });
+          st.lastAutoBuildDay = this.day;
+          if (!['hutte', 'ferme'].includes(type))
+            this.pushLog(`${st.name} se développe : les habitants ouvrent un chantier de ${def.name.toLowerCase()}.`, 'info');
+          break;
+        }
+      }
+      // Export automatique du surplus : un vrai convoi visible, pas un
+      // téléport comptable. Réserve locale conservée, capacité bornée.
+      if (st.autoExport && this.day - (st.lastExportDay || -9999) >= 30) {
+        const reserves = { nourriture: st.pop * 18, bois: 90, pierre: 70, pieces: 80, savoir: 30 };
+        const candidates = Object.entries(reserves)
+          .map(([r, reserve]) => [r, Math.floor((st.stock[r] || 0) - reserve)])
+          .filter(([, amount]) => amount >= 90)
+          .sort((a, b) => b[1] - a[1]);
+        if (candidates.length) {
+          const [resource, surplus] = candidates[0];
+          const plan = this.transportPlan(st.id, 'capital', resource, Math.min(surplus, 900));
+          if (plan.ok || plan.capacity) {
+            const amount = Math.min(surplus, plan.capacity || surplus);
+            const sent = this.launchTransport(st.id, 'capital', resource, amount,
+              { auto: true, quiet: amount < 220 });
+            if (sent.ok) st.lastExportDay = this.day;
+          }
+        }
+      }
     }
   }
   // ---------- colonisation planétaire (planète jouable) ----------
@@ -2426,13 +3047,21 @@ export class Sim {
     this.expeditions = this.expeditions.filter(e => this.day < e.arriveDay);
     for (const e of arrived) {
       const local = latLonToWorld(e.lat, e.lon);
+      this.ensureTerritoryState();
       const settlement = {
+        id: 'implantation-' + (this._nextPlaceSeq++),
         type: 'colonie', name: e.name, pop: e.pop, level: 1,
         x: local.x, y: local.y, lat: e.lat, lon: e.lon,
         continentId: e.continentId, continentName: e.continentName, rareBiome: e.rareBiome || null,
-        overseas: true, foundedDay: this.day,
+        overseas: true, foundedDay: this.day, buildings: [], autoExport: true, mood: 66,
+        stock: { nourriture: 320, bois: 130, pierre: 60, pieces: 90, savoir: 0, foi: 0 },
       };
       this.settlements.push(settlement);
+      for (const btype of ['hutte', 'hutte', 'ferme', 'grenier']) {
+        const bspot = this.findSettlementSpot(settlement, btype);
+        if (bspot) settlement.buildings.push({ type: btype, x: bspot.x, y: bspot.y,
+          variant: settlement.buildings.length % 3, construction: 0, totalDays: 0, bornDay: this.day });
+      }
       this.discoverContinent(e.continentId);
       this.pushLog(`⛵ ${e.name} est fondée sur ${e.continentName || 'un autre continent'} ! La planète devient un pays.`, 'tier');
       recordEvent(this, {
@@ -2727,6 +3356,16 @@ export class Sim {
       if (!n.annexed && n.relation < -45) out.push({ level: 2, text: `⚠️ ${n.name} est hostile (relation ${Math.round(n.relation)}) : prépare la garde et les réserves, ou apaise par un don.` });
     }
     if (this.wars?.length) out.push({ level: 2, text: `⚔️ Campagne en cours contre ${this.wars[0].neighbor} (avantage ${this.wars[0].progress >= 0 ? 'pour toi' : 'contre toi'}).` });
+    for (const st of this.settlements || []) {
+      const stats = this.settlementStats(st);
+      if (st.pop > 25 && stats.foodDays < 18)
+        out.push({ level: stats.foodDays < 8 ? 3 : 2, text: `${stats.foodDays < 8 ? '🚨' : '⚠️'} ${st.name} : ${stats.foodDays} jours de nourriture locale. Envoie un convoi ou bâtis des fermes là-bas.` });
+    }
+    for (const infra of this.infrastructures || [])
+      if (infra.construction <= 0 && (infra.condition ?? 1) < 0.55)
+        out.push({ level: 1, text: `🔧 ${INFRASTRUCTURES[infra.type].name} ${infra.fromName} → ${infra.toName} se dégrade (${Math.round(infra.condition * 100)} %) : le trésor doit suivre l’entretien.` });
+    for (const claim of this.territoryClaims().filter(c => c.owner === 'joueur' && c.disputed))
+      out.push({ level: 1, text: `🗺️ Frontière disputée autour de ${claim.name} avec ${claim.disputedWith.join(', ')} : population, bâtiments et infrastructures renforcent la revendication.` });
     return out.sort((a, b) => b.level - a.level);
   }
   serialize() {
@@ -2743,6 +3382,7 @@ export class Sim {
       inequality: this.inequality || 0, tradeCooldown: this._tradeCooldown || {},
       traditions: this.traditions, pendingTradition: this.pendingTradition,
       projects: this.projects || [], settlements: this.settlements || [], expeditions: this.expeditions || [],
+      infrastructures: this.infrastructures || [], transports: this.transports || [], nextPlaceSeq: this._nextPlaceSeq || 1,
       parties: this.parties || [], prodigies: this.prodigies || [], awards: this.awards || [],
       lastAwardYear: this._lastAwardYear || 0, lastElectionYear: this._lastElectionYear || 0, wars: this.wars || [],
       favor: this.favor ?? 35, miracleCooldowns: this._miracleCooldowns || {},
@@ -2804,6 +3444,9 @@ export class Sim {
     s.traditions = d.traditions || []; s.pendingTradition = d.pendingTradition || null;
     s.projects = d.projects || []; s.settlements = d.settlements || [];
     s.expeditions = Array.isArray(d.expeditions) ? d.expeditions : [];
+    s.infrastructures = Array.isArray(d.infrastructures) ? d.infrastructures : [];
+    s.transports = Array.isArray(d.transports) ? d.transports : [];
+    s._nextPlaceSeq = d.nextPlaceSeq || 1;
     // Planète jouable : les anciennes parties reçoivent leurs coordonnées
     // planétaires et les civilisations des autres continents, sans rien
     // perdre de la capitale (bâtiments, population, stocks intacts).
@@ -2860,6 +3503,7 @@ export class Sim {
     for (const st of s.settlements || [])
       if (st.rareBiome === undefined)
         st.rareBiome = s.planet().continents[st.continentId]?.rareBiome || null;
+    s.ensureTerritoryState();
     delete s.rngState; delete s.lawShock; delete s.stagnation; delete s.aggregateMood;
     delete s.miracleCooldowns; delete s.lastReliefDay; delete s.lastAbove14Day;
     nextId = d.nextId || 100000;

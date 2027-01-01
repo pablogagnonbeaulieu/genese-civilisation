@@ -81,7 +81,9 @@ ok(specialSeen, 'terrain spécial du biome rare présent au sol');
       continentId: 1, continentName: 'Loin', rareBiome, lat: 0, lon: 1 }];
     sim.res = { nourriture: 0, bois: 0, pierre: 0, pieces: 0, savoir: 0 };
     sim.settlementTick();
-    return sim.res;
+    // Phase 1 : la production vit d'abord dans le stock local, puis
+    // voyage par convoi ; seules les taxes remontent directement.
+    return { ...sim.settlements[0].stock, pieces: sim.settlements[0].stock.pieces + sim.res.pieces };
   };
   const neutral = mk(null), archipel = mk('archipel'), jungle = mk('jungle');
   ok(archipel.pieces > neutral.pieces, 'archipel : commerce et pièces supérieurs');

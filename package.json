@@ -13,7 +13,8 @@
     "test:30": "node tests/ameliorations30.test.mjs",
     "test:pwa": "node tests/pwa.test.mjs",
     "test:planete-jouable": "node tests/planet-playable.test.mjs",
-    "test:graines-biomes-rivaux": "node tests/graines-biomes-rivaux.test.mjs"
+    "test:graines-biomes-rivaux": "node tests/graines-biomes-rivaux.test.mjs",
+    "test:phase1": "node tests/phase1-territoire.test.mjs"
   },
   "license": "MIT"
 }

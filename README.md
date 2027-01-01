@@ -128,6 +128,16 @@ temps de traversée réel, puis un vrai foyer zoomable qui grandit et contribue 
 pays. Rendu canvas 2D par projection orthographique (`src/planet.js`, pur et
 testé), zéro dépendance.
 
+Le sol est un **territoire** : on bâtit directement dans ses colonies
+(automatique, quantités ou au doigt), on trace routes, aqueducs, canaux,
+routes maritimes, voies ferrées et lignes électriques entre lieux réels,
+et des **convois visibles** transportent nourriture, bois, pierre,
+pièces et savoir en jours réels, risque annoncé et perte bornée. Les
+**frontières** du joueur et des rivaux se dessinent sur le continent et
+la sphère, grandissent avec population, bâtiments et infrastructures, et
+les zones disputées sont signalées. Les surplus des colonies partent en
+convois automatiques ; une colonie ignorée se développe aussi d'elle-même.
+
 Sur **iPhone**, les menus vivent en **navigation basse fixe** (7 domaines au
 pouce, safe-area) avec panneau en **feuille glissante** à trois hauteurs
 (fermée / moitié / pleine) : la carte reste plein écran derrière, les cibles
@@ -269,6 +279,7 @@ node tests/gameplay.test.mjs # faveur/miracles, édits, anti-soft-lock, migratio
 node tests/ameliorations30.test.mjs # chantier 30 points : cohortes, pays, file, rôles, saisons
 node tests/pwa.test.mjs     # manifeste, icônes, service worker, transfert de sauvegarde
 node tests/planet-playable.test.mjs # planète jouable : focal, colonisation, migration
+npm run test:phase1          # territoire : colonies constructibles, lignes, convois, frontières
 ```
 
 Attention aux durées : un run viable de 40 ans coûte ~15-35 s, 80 ans ~45 s et
