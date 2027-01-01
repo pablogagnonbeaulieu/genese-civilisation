@@ -160,7 +160,13 @@ export function play({ seed = 42, regime = 'equilibre', difficulty = 'equilibre'
     batiments: s.buildings.length, techs: [...s.techs], snapshots,
     res: Object.fromEntries(Object.entries(s.res).map(([k, v]) => [k, Math.round(v)])),
     services: Object.fromEntries(Object.entries(s.services()).map(([k, v]) => [k, +v.toFixed(2)])),
-    revoltes: s.stats.revoltes, morts: s.stats.morts, migrants: s.stats.migrants };
+    revoltes: s.stats.revoltes, morts: s.stats.morts, migrants: s.stats.migrants,
+    countryPop: Math.round(s.countryPop()),
+    settlements: (s.settlements || []).map(st => ({ name: st.name, type: st.type,
+      pop: Math.round(st.pop), level: st.level, buildings: (st.buildings || []).length,
+      foodDays: s.settlementStats(st).foodDays, mood: Math.round(st.mood ?? 0) })),
+    infrastructures: (s.infrastructures || []).length,
+    transports: (s.transports || []).length };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

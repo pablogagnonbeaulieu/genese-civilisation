@@ -177,3 +177,29 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
   les variables `--safe-top/right/bottom/left` (`env(safe-area-inset-*)`)
   de `style.css` — en-tête, modales, feuille, navigation, carte. Ne pas
   réintroduire de padding/offset fixe sur un bord sans l'inset.
+
+## Territoire — Phase 1 feuille de route (2027-01-01)
+- **Lieux stables** : capitale `capital`, implantations
+  `implantation-N`, voisins par slug. `territoryPlaces()`,
+  `placeById()`, `settlementById()` sont le registre ; ne pas
+  réintroduire d'identité par nom seul dans les nouveaux systèmes.
+- **Colonies réelles** : `buildings`, `stock`, `autoExport`, `mood`
+  par implantation, sérialisés ; `ensureTerritoryState()` complète les
+  anciennes sauvegardes sans perte (noyau hutte/hutte/ferme).
+  Construction joueur via `buildAt/buildAutoAt` (coûts nationaux
+  croissants, anti-superposition locale) ; développement organique
+  `auto:true` payé par le stock local, exclu des coûts nationaux et
+  des chantiers du joueur. Production locale → stock local → convois ;
+  seules les taxes remontent directement. Ne pas retéléporter les
+  contributions.
+- **Infrastructures/transports** : `INFRASTRUCTURES`,
+  `infrastructurePlan/buildInfrastructure/infrastructureEffects`,
+  `TRANSPORT_MODES`, `transportPlan/launchTransport/transportTick`.
+  Refus avec raisons, risque annoncé, perte ≤ 12 %, jamais de perte
+  surprise majeure. Tracé UI automatique au grand cercle ; le moteur
+  accepte `customPath` pour un futur tracé au doigt.
+- **Frontières** : `territoryClaims()` (cache par jour/population/
+  bâtiments/lignes), rendu local + sphère clippée, disputé = bord en
+  tirets + alerte. Légende dans Monde → Territoire.
+- Tests : `npm run test:phase1`. Phase 2 branchera épidémies sur les
+  convois/lignes et catastrophes sur lignes/stocks locaux.

@@ -7,6 +7,7 @@ import {
   WORLD_CENTER, WONDER_FOOTPRINT, footprintOf, riverY,
   DIFFICULTIES, DISTRICT_PROJECTS, SETTLEMENT_TYPES, TALENTS, TALENT_NAMES,
   QUANTITY_UNLOCK, ERA_TIER, UPGRADES, MIRACLES, EDICTS, rivalPace,
+  INFRASTRUCTURES, TRANSPORT_MODES,
 } from './sim.js';
 import { worldToLatLon, projectLatLon, inverseProject, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
 import {
@@ -48,6 +49,9 @@ let cam = { x: 1, y: 1.04, zoom: 1 };
 let lastLogDay = -1;
 // État d'interface par domaine
 let buildMode = 'auto';            // 'auto' (défaut) | 'manuel'
+let buildTargetId = 'capital';     // Phase 1 : capitale ou colonie constructible
+let infraForm = { type: 'route', fromId: 'capital', toId: '' };
+let transportForm = { fromId: 'capital', toId: '', resource: 'nourriture', amount: 200 };
 let buildQty = 1;
 let subTab = { institutions: 'savoir', politique: 'partis' };
 let talentFilter = 'tout';
@@ -75,13 +79,30 @@ const globe = { rot: 0.6, tilt: 0.38, zoom: 1, vRot: 0, vTilt: 0, intro: 0, sele
 // du monde planétaire que la carte locale 0..2 regarde. Capitale par
 // défaut ; zoomer sur un autre continent déplace le focus là-bas, le
 // terrain se continue sans rectangle, ⌂ ramène à la capitale.
-let focus = { kind: 'capital', name: null, lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0 };
+let focus = { id: 'capital', kind: 'capital', name: null, lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0 };
 const isCapitalFocus = () => focus.kind === 'capital';
+function currentBuildTarget() {
+  if (buildTargetId !== 'capital' && sim.settlementById?.(buildTargetId)) return buildTargetId;
+  if (focus.kind === 'implantation' && focus.id && sim.settlementById?.(focus.id)) return focus.id;
+  return 'capital';
+}
+function buildTargetPlace() {
+  const id = currentBuildTarget();
+  return id === 'capital' ? { id, name: colonyName, kind: 'capital' }
+    : { ...sim.settlementById(id), kind: 'implantation' };
+}
+function placementCheckCurrent(type, x, y) {
+  const id = currentBuildTarget();
+  return id === 'capital' ? sim.placementCheck(type, x, y)
+    : sim.settlementPlacementCheck(sim.settlementById(id), type, x, y);
+}
+function canBuildCurrent(type) { return sim.canBuildAt(currentBuildTarget(), type); }
+function buildBlockReasonCurrent(type) { return sim.buildBlockReasonAt(currentBuildTarget(), type); }
 const focusGeoKey = () => focus.lat.toFixed(3) + ':' + focus.lon.toFixed(3);
 function planet() { return planetFor(sim.worldSeed ?? sim.seed ?? 0); }
 function allPlaces() {
   return [
-    { kind: 'capital', name: colonyName, pop: sim.pop, lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0, color: '#bfea3c' },
+    { id: 'capital', kind: 'capital', name: colonyName, pop: sim.pop, lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0, color: '#bfea3c' },
     ...(sim.settlements || []).map(st => ({ ...st, kind: 'implantation', color: '#e9b949' })),
     ...(sim.neighbors || []).filter(n => n.lat !== undefined)
       .map(n => ({ ...n, kind: 'voisin', color: relationColor(n) })),
@@ -101,6 +122,7 @@ function setFocus(place) {
     if (found) toast(`${found.icon} Découverte : ${found.name}`);
   }
   focus = {
+    id: place.id || null,
     kind: place.kind || 'region', name: place.name || null,
     lat: place.lat, lon: place.lon,
     continentId: place.continentId ?? -1,
@@ -809,7 +831,7 @@ function drawScaffold(b, season) {
   ctx.beginPath(); ctx.roundRect(p.x - bw / 2, p.y + 5, bw, 7, 3.5); ctx.fill();
   ctx.fillStyle = '#e9b949';
   if (prog > 0.02) { ctx.beginPath(); ctx.roundRect(p.x - bw / 2 + 1, p.y + 6, (bw - 2) * prog, 5, 2.5); ctx.fill(); }
-  labelPill(`🏗️ ${BUILDINGS[b.upgradingTo || b.type].name} ${Math.round(prog * 100)} %`,
+  if (u > 430) labelPill(`🏗️ ${BUILDINGS[b.upgradingTo || b.type].name} ${Math.round(prog * 100)} %`,
     p.x, yTop - 8, { size: 11, color: '#e9b949' });
 }
 
@@ -947,6 +969,136 @@ function drawSettlementMarker(x, y, pop, color, label, sub, below = false, dy = 
   if (label) labelPill(sub ? `${label} · ${sub}` : label, p.x, (below ? p.y + r + 20 : p.y - r - 7) + dy, { size: u < 80 ? 11 : 12 });
   return p;
 }
+// ---------- Phase 1 : frontières, lignes et convois ----------
+const INFRA_STYLE = {
+  route: { color: 'rgba(230,220,196,.82)', width: 2.6, dash: [] },
+  aqueducLigne: { color: 'rgba(127,200,232,.9)', width: 2.4, dash: [2, 4] },
+  canal: { color: 'rgba(96,186,220,.92)', width: 3.2, dash: [] },
+  routeMaritime: { color: 'rgba(127,200,232,.72)', width: 2.2, dash: [7, 6] },
+  rail: { color: 'rgba(242,239,227,.95)', width: 3, dash: [10, 4] },
+  ligneElectrique: { color: 'rgba(233,185,73,.9)', width: 2, dash: [3, 5] },
+};
+function claimFill(color, alpha) {
+  const n = parseInt(color.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+function drawClaimsLocal(center, level) {
+  const claims = sim.territoryClaims();
+  const u = unit();
+  for (const claim of claims) {
+    const lp = latLonToLocal(center, claim.lat, claim.lon);
+    if (lp.x < -3 || lp.x > 5 || lp.y < -3 || lp.y > 5) continue;
+    const p = worldToScreen(lp.x, lp.y);
+    const rx = claim.radius / 0.55 * u, ry = claim.radius / 0.42 * u;
+    if (rx < 7) continue;
+    ctx.fillStyle = claimFill(claim.color, ['village','ville'].includes(level.id) ? 0.045 : claim.owner === 'joueur' ? 0.13 : 0.065);
+    ctx.strokeStyle = claimFill(claim.color, claim.disputed ? 0.95 : 0.62);
+    ctx.lineWidth = claim.disputed ? 2.4 : 1.7;
+    ctx.setLineDash(claim.disputed ? [7, 5] : []);
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, rx, ry, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.setLineDash([]);
+    if (claim.disputed && claim.owner === 'joueur' && level.id === 'pays')
+      labelPill(`⚠️ frontière disputée · ${claim.name}`, p.x, p.y - ry - 8,
+        { size: 11, color: '#ffb9a8', bg: 'rgba(9,13,8,.62)' });
+  }
+}
+function drawInfraLocal(center, level) {
+  const far = ['pays', 'continent', 'planete'].includes(level.id);
+  ctx.lineCap = 'round';
+  for (const infra of sim.infrastructures || []) {
+    const style = INFRA_STYLE[infra.type] || INFRA_STYLE.route;
+    const pts = (infra.path || []).map(p => {
+      const lp = latLonToLocal(center, p.lat, p.lon);
+      return worldToScreen(lp.x, lp.y);
+    }).filter(p => p.x > -80 && p.x < W + 80 && p.y > -80 && p.y < H + 80);
+    if (pts.length < 2) continue;
+    ctx.strokeStyle = style.color;
+    ctx.lineWidth = far ? style.width : Math.max(2, style.width * 1.25);
+    ctx.setLineDash(infra.construction > 0 ? [5, 7] : style.dash);
+    ctx.globalAlpha = infra.construction > 0 ? 0.55 : Math.max(0.45, infra.condition ?? 1);
+    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+    for (const p of pts.slice(1)) ctx.lineTo(p.x, p.y);
+    ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    if (far && infra.construction > 0) {
+      const rawMid = (infra.path || [])[Math.floor((infra.path || []).length / 2)];
+      const lpMid = rawMid ? latLonToLocal(center, rawMid.lat, rawMid.lon) : null;
+      const mid = lpMid ? worldToScreen(lpMid.x, lpMid.y) : null;
+      if (!mid || mid.x < 70 || mid.x > W - 70 || mid.y < 60 || mid.y > H - 60) continue;
+      labelPill(`🏗️ ${INFRASTRUCTURES[infra.type].name} ${Math.round((infra.progress || 0) * 100)} %`,
+        mid.x, mid.y - 12, { size: 11, color: '#e9b949' });
+    }
+  }
+}
+function drawTransportsLocal(center, level) {
+  for (const tr of sim.transports || []) {
+    if (tr.status !== 'en-route') continue;
+    const pos = sim.transportPosition(tr);
+    const lp = latLonToLocal(center, pos.lat, pos.lon);
+    if (lp.x < -2.5 || lp.x > 4.5 || lp.y < -2.5 || lp.y > 4.5) continue;
+    const p = worldToScreen(lp.x, lp.y);
+    ctx.fillStyle = 'rgba(9,13,8,.82)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#e9b949'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(TRANSPORT_MODES[tr.mode]?.icon || '📦', p.x, p.y + 0.5);
+    ctx.textBaseline = 'alphabetic';
+    if (['pays','continent','planete'].includes(level?.id) && p.x > 80 && p.x < W - 80 && p.y > 70 && p.y < H - 50)
+      labelPill(`${Math.round(tr.amount)} ${tr.resource} → ${tr.toName}`, p.x, p.y - 20, { size: 10.5 });
+  }
+}
+function drawTerritoryLocal(center, level) {
+  drawClaimsLocal(center, level);
+  drawInfraLocal(center, level);
+  drawTransportsLocal(center, level);
+}
+function drawTerritoryGlobe(cx, cy, R, proj) {
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
+  // Revendications : disques translucides projetés, bord disputé en tirets.
+  for (const claim of sim.territoryClaims()) {
+    const p = proj(claim);
+    if (p.z <= 0.03) continue;
+    const r = Math.max(8, Math.sin(claim.radius) * R);
+    ctx.fillStyle = claimFill(claim.color, claim.owner === 'joueur' ? 0.17 : 0.055);
+    ctx.strokeStyle = claimFill(claim.color, claim.disputed ? 0.95 : claim.owner === 'joueur' ? 0.72 : 0.34);
+    ctx.lineWidth = claim.disputed ? 2.2 : 1.4;
+    ctx.setLineDash(claim.disputed ? [6, 5] : []);
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, r, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  // Lignes réelles par type, distinctes des routes commerciales décoratives.
+  ctx.lineCap = 'round';
+  for (const infra of sim.infrastructures || []) {
+    const style = INFRA_STYLE[infra.type] || INFRA_STYLE.route;
+    ctx.strokeStyle = style.color;
+    ctx.lineWidth = style.width;
+    ctx.setLineDash(infra.construction > 0 ? [5, 7] : style.dash);
+    ctx.globalAlpha = infra.construction > 0 ? 0.58 : Math.max(0.5, infra.condition ?? 1);
+    ctx.beginPath();
+    let pen = false;
+    for (const point of infra.path || []) {
+      const q = projectLatLon(point.lat, point.lon, globe.rot, globe.tilt);
+      if (q.z <= 0.02) { pen = false; continue; }
+      const sx = cx + q.x * R, sy = cy - q.y * R;
+      if (!pen) { ctx.moveTo(sx, sy); pen = true; } else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  }
+  for (const tr of sim.transports || []) {
+    if (tr.status !== 'en-route') continue;
+    const pos = sim.transportPosition(tr);
+    const p = proj(pos);
+    if (p.z <= 0.04) continue;
+    ctx.fillStyle = 'rgba(9,13,8,.86)';
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, 11, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#e9b949'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(TRANSPORT_MODES[tr.mode]?.icon || '📦', p.sx, p.sy + 0.5);
+    ctx.textBaseline = 'alphabetic';
+  }
+  ctx.restore();
+}
+
 function drawFrontierAndRoutes(level) {
   const own = [{ x: WORLD_CENTER.x, y: WORLD_CENTER.y },
     ...(sim.settlements || []).filter(s => s.x >= -2 && s.x <= 4 && s.y >= -2 && s.y <= 4).map(s => ({ x: s.x, y: s.y }))];
@@ -987,22 +1139,7 @@ function drawFrontierAndRoutes(level) {
       dot(n.x, n.y, hash(n.name.length, 9), '#7fc8e8');
     }
   }
-  // frontière : enveloppe sobre autour du territoire propre
-  if (own.length > 1 || sim.tierIdx >= 3) {
-    const cx = own.reduce((s, p) => s + p.x, 0) / own.length;
-    const cy = own.reduce((s, p) => s + p.y, 0) / own.length;
-    const r = Math.max(0.34, ...own.map(p => Math.hypot(p.x - cx, p.y - cy) + 0.3));
-    const c = worldToScreen(cx, cy);
-    ctx.strokeStyle = 'rgba(233,185,73,.75)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([10, 7]);
-    ctx.beginPath(); ctx.ellipse(c.x, c.y, r * unit(), r * unit() * 0.92, 0, 0, 7); ctx.stroke();
-    ctx.setLineDash([]);
-    if (level.id === 'pays') {
-      labelPill(`Frontière de ${colonyName}`, c.x, c.y - r * unit() * 0.92 - 8,
-        { size: 11, color: '#e9b949', bg: 'rgba(9,13,8,.55)' });
-    }
-  }
+  drawTerritoryLocal(CAPITAL_CENTER, level);
 }
 let districtCache = { at: 0, version: -1, rows: [] };
 function districtRows() {
@@ -1059,7 +1196,7 @@ function globeMarkers() {
       arriveIn: Math.max(0, Math.ceil(e.arriveDay - sim.day)) };
   });
   return [
-    { name: colonyName, pop: sim.pop, kind: 'capital', color: '#bfea3c',
+    { id: 'capital', name: colonyName, pop: sim.pop, kind: 'capital', color: '#bfea3c',
       lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0 },
     ...(sim.settlements || []).filter(st => st.lat !== undefined)
       .map(st => ({ ...st, kind: 'implantation', color: '#e9b949' })),
@@ -1112,6 +1249,7 @@ function drawGlobe(t) {
   };
   const markers = globeMarkers().map(m => ({ m, p: proj(m) }));
   const cap = markers[0];
+  drawTerritoryGlobe(cx, cy, R, proj);
   // routes commerciales animées (grands cercles, points qui voyagent)
   ctx.lineCap = 'round';
   for (const { m, p } of markers.slice(1)) {
@@ -1513,7 +1651,7 @@ function drawMap(t) {
   ctx.globalAlpha = 1;
   drawNightAndWeather(t, season, level, night, dawnDusk);
   drawJuice();
-  if (placing && pointerPos && isCapitalFocus()) drawGhost(season);
+  if (placing && pointerPos && (isCapitalFocus() || focus.kind === 'implantation')) drawGhost(season);
   drawMinimap(t);
   updateScaleBadge();
   const dt = performance.now() - frameStart;
@@ -1543,6 +1681,7 @@ function drawVisitedRegion(level, season, t, inView) {
     locals.push({ ...pl, lx: lp.x, ly: lp.y });
   }
   if (far) {
+    drawTerritoryLocal(focus, level);
     // Routes entre lieux visibles de la région.
     ctx.strokeStyle = 'rgba(242,239,227,.30)';
     ctx.lineWidth = 1.4;
@@ -1572,7 +1711,23 @@ function drawVisitedRegion(level, season, t, inView) {
     if (focus.kind === 'voisin') {
       drawNeighborCluster({ ...focus, x: 1, y: 1, pop: focus.pop || 300 }, season, level.id === 'village');
     } else if (focus.kind === 'implantation') {
-      drawSettlementCluster({ ...focus, x: 1, y: 1, pop: focus.pop || 36 }, season);
+      drawTerritoryLocal(focus, level);
+      const st = sim.settlementById(focus.id) || (sim.settlements || []).find(x => x.name === focus.name);
+      if (st?.buildings?.length) {
+        const sorted = [...st.buildings].sort((a, b) => a.y - b.y);
+        for (const b of sorted) {
+          if (!inView(b.x, b.y, 0.16)) continue;
+          const bp = worldToScreen(b.x, b.y), bf = footprintOf(b.type);
+          ctx.fillStyle = 'rgba(8,12,6,.24)';
+          ctx.beginPath(); ctx.ellipse(bp.x, bp.y + 2, bf.w * u * 0.62, bf.h * u * 0.34, 0, 0, 7); ctx.fill();
+          if (b.construction > 0) drawScaffold(b, season);
+          else if (level.id === 'village') blitSprite(spriteFor('batiment', b.type, b.variant || 0, season),
+            b.x, b.y, bf.w * Math.min(2.0, SPRITE_SCALE[b.type] || 1.9));
+          else drawBuildingLOD(b, season);
+        }
+        labelPill(`🏡 ${st.name} · ${fmtC(st.pop)} hab. · ${st.buildings.length} bâtiments`,
+          worldToScreen(1, 1).x, worldToScreen(1, 1).y - 64, { size: 12, color: '#e9b949' });
+      } else drawSettlementCluster({ ...focus, x: 1, y: 1, pop: focus.pop || 36 }, season);
     } else {
       const p = worldToScreen(1, 1);
       const terr = terrainAtLatLon(planet(), focus.lat, focus.lon);
@@ -1647,8 +1802,8 @@ function drawSettlementCluster(s, season) {
 }
 function drawGhost(season) {
   const u = unit();
-  const check = sim.placementCheck(placing, pointerPos.x, pointerPos.y);
-  const afford = sim.canBuild(placing);
+  const check = placementCheckCurrent(placing, pointerPos.x, pointerPos.y);
+  const afford = canBuildCurrent(placing);
   const ok = check.ok && afford;
   const f = footprintOf(placing);
   const p = worldToScreen(pointerPos.x, pointerPos.y);
@@ -1664,7 +1819,7 @@ function drawGhost(season) {
   ctx.setLineDash(ok ? [] : [7, 5]);
   ctx.strokeRect(p.x - fw / 2, p.y - fh / 2, fw, fh);
   ctx.setLineDash([]);
-  const reason = afford ? check.reason : (sim.buildBlockReason(placing) || 'Ressources insuffisantes');
+  const reason = afford ? check.reason : (buildBlockReasonCurrent(placing) || 'Ressources insuffisantes');
   const label = ok ? `✓ ${BUILDINGS[placing].name}` : `✕ ${reason}`;
   labelPill(label, p.x, Math.max(34, p.y - fh / 2 - 16),
     { size: 12.5, color: ok ? '#bfea3c' : '#ffb9a8', bg: 'rgba(9,13,8,.88)' });
@@ -1778,6 +1933,12 @@ function showInspector(html) {
     const place = allPlaces().find(pl => pl.name === b.dataset.visitName);
     if (place) { goToPlace(place, 'ville'); box.hidden = true; sfx.click(); toast(`📍 ${place.name} — zoome jusqu’au sol, ⌂ pour la capitale`); }
   });
+  box.querySelectorAll('[data-build-place]').forEach(b => b.onclick = () => {
+    buildTargetId = b.dataset.buildPlace;
+    const st = sim.settlementById(buildTargetId);
+    if (st) goToPlace({ ...st, kind: 'implantation' }, 'ville');
+    tab = 'construire'; box.hidden = true; renderPanel(); openSheet('half'); sfx.click();
+  });
   box.querySelectorAll('[data-colonize]').forEach(b => b.onclick = () => {
     const [lat, lon] = b.dataset.colonize.split(',').map(Number);
     box.hidden = true;
@@ -1890,11 +2051,31 @@ canvas.addEventListener('click', e => {
     return;
   }
   if (!isCapitalFocus()) {
+    const st = focus.kind === 'implantation'
+      ? (sim.settlementById(focus.id) || (sim.settlements || []).find(v => v.name === focus.name)) : null;
+    const localBuilding = st?.buildings?.find(b => {
+      const f = footprintOf(b.type);
+      return Math.abs(x - b.x) <= f.w / 2 + 0.025 && Math.abs(y - b.y) <= f.h / 2 + 0.025;
+    });
+    if (localBuilding) {
+      const def = BUILDINGS[localBuilding.type];
+      const prog = constructionProgress(localBuilding);
+      showInspector(`
+        <h4>${def.icon} ${def.name} — ${esc(st.name)}</h4>
+        <p>${esc(def.desc)}</p>
+        ${localBuilding.construction > 0 ? `<p>🏗️ Chantier : <b>${Math.round(prog * 100)} %</b> · encore ~${Math.ceil(localBuilding.construction)} jours</p>${bar(prog * 100)}` : ''}
+        <p class="muted">${def.housing ? `${def.housing} places de logement · ` : ''}${def.jobs ? `${def.jobs} emplois locaux · ` : ''}${def.service ? `service ${def.service} pour ~${fmtC(def.serviceCap)} hab. · ` : ''}entretien ${fmtFr(def.upkeep, 3)}/jour</p>
+        <button data-build-place="${st.id}">🏗️ Bâtir à ${esc(st.name)}</button>
+        <button data-goto="monde">Territoire et convois</button>`);
+      return;
+    }
+    const stats = st ? sim.settlementStats(st) : null;
     showInspector(`
       <h4>📍 ${esc(focus.name || 'Terres inconnues')}</h4>
       <p>${focus.pop ? fmtC(focus.pop) + ' habitants · ' : ''}${fmtC(Math.round(distanceKm(CAPITAL_CENTER, focus)))} km de la capitale.</p>
-      <p class="muted">${focus.kind === 'voisin' ? 'Civilisation voisine : diplomatie dans Monde.' : focus.kind === 'implantation' ? 'Implantation de ton pays.' : 'Terre libre : une colonie peut y naître.'}</p>
+      <p class="muted">${focus.kind === 'voisin' ? 'Civilisation voisine : diplomatie dans Monde, construction impossible chez elle.' : st ? `${stats.buildings} bâtiments · logement ${fmtC(stats.housing)} · services ${Math.round(stats.serviceIndex * 100)} % · nourriture locale ${stats.foodDays} jours.` : 'Terre libre : une colonie peut y naître.'}</p>
       ${focus.kind === 'region' ? `<button data-colonize="${focus.lat},${focus.lon}">⛵ Fonder une colonie ici</button>` : ''}
+      ${st ? `<button data-build-place="${st.id}">🏗️ Bâtir ici</button>` : ''}
       <button data-goto="monde">Ouvrir le Monde</button>`);
     return;
   }
@@ -2131,25 +2312,25 @@ function updatePlacingBar() {
     confirm.disabled = true;
     return;
   }
-  const check = sim.placementCheck(placing, pos.x, pos.y);
-  const afford = sim.canBuild(placing);
+  const check = placementCheckCurrent(placing, pos.x, pos.y);
+  const afford = canBuildCurrent(placing);
   const ok = check.ok && afford;
   text.textContent = ok
     ? `${BUILDINGS[placing].name} · ${costText(sim.costOf(placing))}`
-    : `${BUILDINGS[placing].name} : ${afford ? check.reason : (sim.buildBlockReason(placing) || 'Ressources insuffisantes')}`;
+    : `${BUILDINGS[placing].name} à ${buildTargetPlace().name} : ${afford ? check.reason : (buildBlockReasonCurrent(placing) || 'Ressources insuffisantes')}`;
   confirm.disabled = !ok;
   confirm.textContent = ok ? `✓ Bâtir ici` : 'Emplacement refusé';
 }
 $('#confirmPlace').onclick = () => {
   if (!placing || !placingCandidate) return;
   const { x, y } = placingCandidate;
-  const check = sim.placementCheck(placing, x, y);
+  const check = placementCheckCurrent(placing, x, y);
   if (!check.ok) { toast('✕ ' + check.reason); sfx.error(); return; }
-  if (!sim.canBuild(placing)) { toast(sim.buildBlockReason(placing) || 'Ressources insuffisantes.'); sfx.error(); return; }
-  if (sim.build(placing, x, y)) {
-    toast(`🏗️ ${BUILDINGS[placing].name} : chantier ouvert (${BUILDINGS[placing].days} j)`);
+  if (!canBuildCurrent(placing)) { toast(buildBlockReasonCurrent(placing) || 'Ressources insuffisantes.'); sfx.error(); return; }
+  if (sim.buildAt(currentBuildTarget(), placing, x, y)) {
+    toast(`🏗️ ${BUILDINGS[placing].name} à ${buildTargetPlace().name} : chantier ouvert`);
     sfx.build(); burst(x, y); floater(x, y - 0.03, `+ ${BUILDINGS[placing].name}`);
-    if (!sim.canBuild(placing)) placing = null;
+    if (!canBuildCurrent(placing)) placing = null;
     placingCandidate = null;
     updatePlacingBar(); renderHUD(); renderPanel(true); save();
   }
@@ -2775,7 +2956,14 @@ const BUILD_CATEGORIES = [
   ['🏭 Industrie et futur', ['atelier', 'usine', 'spatioport']],
 ];
 function sitesCard() {
-  const sites = sim.buildings.filter(b => b.construction > 0);
+  const sites = [
+    ...sim.buildings.filter(b => b.construction > 0).map(b => ({ ...b, placeName: colonyName })),
+    ...(sim.settlements || []).flatMap(st => (st.buildings || [])
+      .filter(b => b.construction > 0 && !b.auto).map(b => ({ ...b, placeName: st.name }))),
+    ...(sim.infrastructures || []).filter(i => i.construction > 0)
+      .map(i => ({ type: i.type, infra: true, placeName: `${i.fromName} → ${i.toName}`,
+        construction: i.construction, totalDays: i.constructionTotal })),
+  ];
   const projects = sim.projects || [];
   if (!sites.length && !projects.length) {
     return `<div class="card"><b>🏗️ Chantiers : 0/${sim.maxSites()}</b>
@@ -2783,7 +2971,8 @@ function sitesCard() {
   }
   return `<div class="card"><div class="obj-kicker">🏗️ File de chantiers · ${sim.activeSites()}/${sim.maxSites()} actifs</div>
     ${sites.slice(0, 10).map(b => `
-      <div class="person"><span>${BUILDINGS[b.upgradingTo || b.type].icon} <b>${BUILDINGS[b.upgradingTo || b.type].name}</b>
+      <div class="person"><span>${(b.infra ? INFRASTRUCTURES[b.type] : BUILDINGS[b.upgradingTo || b.type]).icon} <b>${(b.infra ? INFRASTRUCTURES[b.type] : BUILDINGS[b.upgradingTo || b.type]).name}</b>
+        <span class="muted">· ${esc(b.placeName)}</span>
         ${b.upgradingTo ? `<span class="muted">(amélioration de ${BUILDINGS[b.type].name.toLowerCase()})</span>` : ''}
         ${b.upgradingLevel ? `<span class="muted">(densification niveau ${b.upgradingLevel})</span>` : ''}</span>
         <span class="meta">${Math.round(constructionProgress(b) * 100)} % · ~${Math.ceil(b.construction)} j</span></div>
@@ -2796,10 +2985,13 @@ function sitesCard() {
 }
 function buildCard(id) {
   const b = BUILDINGS[id];
-  const done = sim.countB(id);
-  const total = sim.totalB(id);
+  const targetId = currentBuildTarget();
+  const targetBuildings = targetId === 'capital' ? sim.buildings
+    : (sim.settlementById(targetId)?.buildings || []);
+  const total = targetBuildings.filter(x => x.type === id).length;
+  const done = targetBuildings.filter(x => x.type === id && !(x.construction > 0)).length;
   const inProgress = total - done;
-  const reason = sim.buildBlockReason(id);
+  const reason = buildBlockReasonCurrent(id);
   const cost = sim.costOf(id);
   const qtyLocked = buildMode === 'auto' && !sim.quantityUnlocked(buildQty);
   const disabled = !!reason || qtyLocked;
@@ -2831,7 +3023,7 @@ function viewBuild() {
   const needle = buildFilter.trim().toLowerCase();
   const visibleIds = ids => ids.filter(id => {
     const def = BUILDINGS[id];
-    if (buildOnlyReady && sim.buildBlockReason(id)) return false;
+    if (buildOnlyReady && buildBlockReasonCurrent(id)) return false;
     if (needle && !(def.name + ' ' + def.desc).toLowerCase().includes(needle)) return false;
     return true;
   });
@@ -2871,9 +3063,18 @@ function viewBuild() {
         <button data-wonder="${w.id}" ${locked ? 'disabled' : ''} style="margin-top:6px">${locked ? '🔒 ' + why : 'Ouvrir le chantier'}</button>` : ''}
       </div></div>`;
   }).join('');
-  return `<h2>Construire</h2>
-  <p class="muted">Par défaut, la ville place chaque bâtiment <b>logiquement</b> : logements près des avenues, fermes en ceinture, industrie à l’écart.
-  Logement effectif <b>${fmtC(sim.effectiveHousing())}</b> pour ${fmtC(sim.pop)} habitants. Les coûts montent avec le nombre de bâtiments du même type.</p>
+  const targetId = currentBuildTarget();
+  const target = buildTargetPlace();
+  const targetStats = targetId === 'capital' ? null : sim.settlementStats(target);
+  const targetButtons = [{ id: 'capital', name: colonyName, icon: '👑' },
+    ...(sim.settlements || []).map(st => ({ id: st.id, name: st.name, icon: SETTLEMENT_TYPES[st.type]?.icon || '🏡' }))]
+    .map(pl => `<button data-build-target="${pl.id}" class="${targetId === pl.id ? 'on' : ''}">${pl.icon} ${esc(pl.name)}</button>`).join('');
+  return `<h2>Construire — ${esc(target.name)}</h2>
+  <p class="muted">Choisis le lieu, puis bâtis comme dans la capitale : mêmes coûts croissants, chantiers dans le temps et zéro superposition. Les villes rivales restent visitables, jamais constructibles.</p>
+  <div class="segmented territory-targets" role="group" aria-label="Lieu de construction">${targetButtons}</div>
+  ${targetStats ? `<div class="card"><b>${esc(target.name)}</b> · ${fmtC(target.pop)} habitants · ${targetStats.buildings} bâtiments · logement local ${fmtC(targetStats.housing)} · services ${Math.round(targetStats.serviceIndex * 100)} % · nourriture locale ${targetStats.foodDays} jours.<br>
+    <span class="muted">Stocks locaux : ${Object.entries(target.stock || {}).filter(([, v]) => v >= 1).map(([r, v]) => `${RES_ICON[r] || ''} ${fmtC(v)}`).join(' · ') || 'vides'} — les surplus partent en convois visibles si l’export automatique est actif (Monde → Territoire).</span></div>`
+  : `<p class="muted">Logement effectif <b>${fmtC(sim.effectiveHousing())}</b> pour ${fmtC(sim.pop)} habitants. Les coûts montent avec le nombre de bâtiments du même type dans tout le pays.</p>`}
   <div class="segmented" role="group" aria-label="Mode de construction">
     <button data-buildmode="auto" class="${buildMode === 'auto' ? 'on' : ''}">✨ Automatique</button>
     <button data-buildmode="manuel" class="${buildMode === 'manuel' ? 'on' : ''}">📍 Manuel précis</button>
@@ -2894,12 +3095,24 @@ function viewBuild() {
   </div>
   ${sitesCard()}
   ${categories}
-  <h3>🏘️ Quartiers-projets</h3>
-  <p class="muted">Des morceaux de ville pensés comme des ensembles, qui grandissent organiquement rue après rue.</p>
-  ${districtProjects}
-  <h3>Grands projets — merveilles</h3>${wonders}`;
+  ${targetId === 'capital'
+    ? `<h3>🏘️ Quartiers-projets</h3>
+       <p class="muted">Des morceaux de ville pensés comme des ensembles, qui grandissent organiquement rue après rue.</p>
+       ${districtProjects}
+       <h3>Grands projets — merveilles</h3>${wonders}`
+    : `<div class="card"><b>🏘️ Quartiers-projets et merveilles : capitale seulement pour cette phase.</b>
+       <span class="muted">Ici, bâtis bâtiment par bâtiment, en automatique, en quantités ou au doigt ; les habitants développent aussi l’essentiel eux-mêmes avec le stock local.</span></div>`}`;
 }
 function bindBuild() {
+  document.querySelectorAll('[data-build-target]').forEach(b => b.onclick = () => {
+    buildTargetId = b.dataset.buildTarget;
+    placing = null; placingCandidate = null; $('#placing').hidden = true;
+    const place = buildTargetPlace();
+    if (place.id === 'capital') homeCam();
+    else goToPlace({ ...place, kind: 'implantation' }, 'ville');
+    renderPanel(true); sfx.click();
+    toast(`🏗️ Construction à ${place.name}`);
+  });
   const search = $('#buildSearch');
   if (search) search.oninput = () => { buildFilter = search.value; renderPanel(true); };
   const only = $('#buildOnlyReady');
@@ -2937,8 +3150,10 @@ function bindBuild() {
     const type = b.dataset.build;
     if (buildMode === 'manuel') {
       placing = type;
-      const spot = sim.findBuildSpot ? sim.findBuildSpot(type) : null;
-      placingCandidate = spot ? { x: spot.x, y: spot.y } : { ...WORLD_CENTER };
+      const targetId = currentBuildTarget();
+      const spot = targetId === 'capital' ? sim.findBuildSpot(type)
+        : sim.findSettlementSpot(sim.settlementById(targetId), type);
+      placingCandidate = spot ? { x: spot.x, y: spot.y } : { x: 1, y: 1 };
       pointerPos = { ...placingCandidate };
       if (scaleLevel().id !== 'village' && scaleLevel().id !== 'ville') setScaleView('village');
       if (isMobileUI()) setSheet('closed');
@@ -2946,18 +3161,20 @@ function bindBuild() {
       toast(`📍 Glisse l’aperçu, puis « Bâtir ici »`);
       return;
     }
-    const placed = sim.buildAuto(type, buildQty);
+    const placed = sim.buildAutoAt(currentBuildTarget(), type, buildQty);
     if (placed > 0) {
       sfx.build();
-      const newest = sim.buildings[sim.buildings.length - 1];
+      const targetBuildings = currentBuildTarget() === 'capital' ? sim.buildings
+        : (sim.settlementById(currentBuildTarget())?.buildings || []);
+      const newest = targetBuildings[targetBuildings.length - 1];
       if (newest) { burst(newest.x, newest.y); floater(newest.x, newest.y - 0.03, `+ ${BUILDINGS[type].name}`); }
       toast(buildQty > 1
-        ? `📦 Projet lancé : ${placed} × ${BUILDINGS[type].name}, bâtis progressivement`
-        : `🏗️ ${BUILDINGS[type].name} : chantier ouvert au bon endroit`);
+        ? `📦 Projet lancé à ${buildTargetPlace().name} : ${placed} × ${BUILDINGS[type].name}, bâtis progressivement`
+        : `🏗️ ${BUILDINGS[type].name} à ${buildTargetPlace().name} : chantier ouvert au bon endroit`);
       renderHUD(); renderPanel(true); save();
     } else {
       sfx.error();
-      toast(sim.buildBlockReason(type) || 'Construction impossible ici');
+      toast(buildBlockReasonCurrent(type) || 'Construction impossible ici');
     }
   });
 }
@@ -3518,12 +3735,98 @@ function neighborsCard() {
     <p class="muted">Commerce, alliances, conquêtes : on peut perdre des territoires, <b>jamais la partie</b>.
     Avant toute guerre, les alertes graduées de la Vue préviennent nourriture, moral et trésor.</p></div>`;
 }
+function territoryCard() {
+  sim.ensureTerritoryState();
+  const places = sim.territoryPlaces(true);
+  const playerPlaces = places.filter(p => p.kind !== 'voisin');
+  if (!places.some(p => p.id === infraForm.fromId)) infraForm.fromId = 'capital';
+  if (!places.some(p => p.id === infraForm.toId) || infraForm.toId === infraForm.fromId)
+    infraForm.toId = (places.find(p => p.id !== infraForm.fromId) || {}).id || '';
+  if (!playerPlaces.some(p => p.id === transportForm.fromId)) transportForm.fromId = 'capital';
+  if (!places.some(p => p.id === transportForm.toId) || transportForm.toId === transportForm.fromId)
+    transportForm.toId = (places.find(p => p.id !== transportForm.fromId) || {}).id || '';
+  const placeOptions = (list, selected) => list.map(p =>
+    `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${p.kind === 'capital' ? '👑' : p.kind === 'voisin' ? '🏳️' : '🏡'} ${esc(p.name)}</option>`).join('');
+  const infraPlan = infraForm.toId
+    ? sim.infrastructurePlan(infraForm.type, infraForm.fromId, infraForm.toId) : null;
+  const transportPlan = transportForm.toId
+    ? sim.transportPlan(transportForm.fromId, transportForm.toId,
+      transportForm.resource, Math.max(1, transportForm.amount || 1)) : null;
+  const claims = sim.territoryClaims();
+  const disputed = claims.filter(c => c.owner === 'joueur' && c.disputed);
+  const infraRows = (sim.infrastructures || []).map(infra => {
+    const def = INFRASTRUCTURES[infra.type];
+    return `<div class="person"><span>${def.icon} <b>${def.name}</b> · ${esc(infra.fromName)} → ${esc(infra.toName)}<br>
+      <span class="muted">${fmtC(infra.km)} km · entretien ${fmtFr(infra.upkeep, 2)} pièces/j${infra.construction > 0
+        ? ` · chantier ${Math.round((infra.progress || 0) * 100)} %` : ` · état ${Math.round((infra.condition ?? 1) * 100)} %`}</span></span>
+      <span class="meta">${infra.construction > 0 ? '🏗️ en chantier' : '✅ en service'}</span></div>
+      ${infra.construction > 0 ? bar((infra.progress || 0) * 100) : ''}`;
+  }).join('');
+  const transportRows = [...(sim.transports || [])].slice(-8).reverse().map(tr => {
+    const pos = tr.status === 'en-route' ? sim.transportPosition(tr) : null;
+    return `<div class="person"><span>${TRANSPORT_MODES[tr.mode]?.icon || '📦'} <b>${Math.round(tr.amount)} ${esc(tr.resource)}</b>
+      · ${esc(tr.fromName)} → ${esc(tr.toName)}<br>
+      <span class="muted">${TRANSPORT_MODES[tr.mode]?.name || tr.mode} · ${fmtC(tr.km)} km · ${tr.status === 'en-route'
+        ? `arrivée dans ${Math.max(0, Math.ceil(tr.arriveDay - sim.day))} jours · ${Math.round(pos.progress * 100)} % du trajet · risque annoncé ${Math.round((tr.risk || 0) * 100)} %`
+        : `livré : ${Math.round(tr.delivered || 0)}${tr.lost ? ` · ${tr.lost} perdus` : ''}`}</span></span>
+      <span class="meta">${tr.status === 'en-route' ? '🧭 en route' : '✅ livré'}</span></div>
+      ${pos ? bar(pos.progress * 100) : ''}`;
+  }).join('');
+  return `<h3>🗺️ Territoire — frontières, lignes et convois</h3>
+  <div class="card">
+    <p><span class="claim-dot player"></span> Ton territoire
+      <span class="claim-dot colony"></span> Colonies
+      <span class="claim-dot ally"></span> Alliés
+      <span class="claim-dot hostile"></span> Hostiles
+      <span class="muted">· bord en tirets = zone disputée. Les revendications grandissent avec population, bâtiments et infrastructures.</span></p>
+    ${disputed.length ? `<p class="blocked">⚠️ Zones disputées : ${disputed.map(c =>
+      `${esc(c.name)} contre ${c.disputedWith.map(esc).join(', ')}`).join(' · ')}</p>`
+      : '<p class="muted">Aucune frontière disputée pour le moment.</p>'}
+    <h4>🏗️ Tracer une infrastructure</h4>
+    <div class="territory-form">
+      <label>Type<select id="infraType">${Object.entries(INFRASTRUCTURES).map(([id, def]) =>
+        `<option value="${id}" ${infraForm.type === id ? 'selected' : ''}>${def.icon} ${def.name}</option>`).join('')}</select></label>
+      <label>De<select id="infraFrom">${placeOptions(places, infraForm.fromId)}</select></label>
+      <label>Vers<select id="infraTo">${placeOptions(places, infraForm.toId)}</select></label>
+    </div>
+    ${infraPlan ? `<p class="muted">${esc(infraPlan.def.desc)}<br>
+      Tracé automatique au grand cercle : <b>${fmtC(infraPlan.km)} km</b> · chantier ~${infraPlan.days} jours ·
+      coût <b>${costText(infraPlan.cost)}</b> · entretien ${fmtFr(infraPlan.upkeep, 2)} pièces/j ·
+      terrain : ${Math.round((infraPlan.terrain.eau || 0) * 100)} % eau, ${Math.round((infraPlan.terrain.montagne || 0) * 100)} % montagne.</p>
+      ${infraPlan.ok ? '<button id="buildInfraBtn">🏗️ Ouvrir ce chantier</button>'
+        : `<p class="blocked">🔒 ${infraPlan.reasons.map(esc).join(' ')}</p>`}` : ''}
+    ${infraRows ? `<h4>Lignes du pays</h4>${infraRows}` : '<p class="muted">Aucune ligne tracée. Une route vers un voisin ou une route maritime vers une colonie change immédiatement les délais de transport.</p>'}
+    <h4>📦 Envoyer un convoi réel</h4>
+    <div class="territory-form">
+      <label>Départ<select id="transportFrom">${placeOptions(playerPlaces, transportForm.fromId)}</select></label>
+      <label>Destination<select id="transportTo">${placeOptions(places, transportForm.toId)}</select></label>
+      <label>Ressource<select id="transportResource">${['nourriture', 'bois', 'pierre', 'pieces', 'savoir'].map(r =>
+        `<option value="${r}" ${transportForm.resource === r ? 'selected' : ''}>${RES_ICON[r]} ${r}</option>`).join('')}</select></label>
+      <label>Quantité<input id="transportAmount" type="number" min="1" max="1600" step="10" value="${transportForm.amount}"></label>
+    </div>
+    ${transportPlan ? `<p class="muted">${transportPlan.icon} <b>${transportPlan.modeName}</b> · ${fmtC(transportPlan.km)} km ·
+      arrivée dans <b>${transportPlan.days} jours</b> · capacité ${transportPlan.capacity} · frais ${transportPlan.fee} pièces ·
+      risque annoncé ${Math.round(transportPlan.risk * 100)} % (perte bornée).</p>
+      ${transportPlan.warnings.map(w => `<p class="blocked">${esc(w)}</p>`).join('')}
+      ${transportPlan.ok ? '<button id="launchTransportBtn">🧭 Lancer le convoi</button>'
+        : `<p class="blocked">🔒 ${transportPlan.reasons.map(esc).join(' ')}</p>`}` : ''}
+    ${transportRows ? `<h4>Convois récents</h4>${transportRows}` : '<p class="muted">Aucun convoi pour le moment. Les surplus des colonies partent automatiquement quand leur export est actif.</p>'}
+  </div>`;
+}
 function settlementsCard() {
-  const existing = (sim.settlements || []).map(s => `
+  const existing = (sim.settlements || []).map(s => {
+    const stats = sim.settlementStats(s);
+    return `
     <div class="person"><span>${SETTLEMENT_TYPES[s.type]?.icon || '🏡'} <b>${esc(s.name)}</b>
       <span class="muted">· ${SETTLEMENT_TYPES[s.type]?.name || s.type}${s.annexed ? ' · annexée' : ''} · niveau ${s.level || 1}</span><br>
-      <span class="muted">fondée en l’an ${Math.floor((s.foundedDay || 0) / 360) + 1} · capacité ~${fmtC(sim.settlementCap(s))} · contribue à la capitale</span></span>
-      <span class="meta nowrap"><b>${fmtC(s.pop)}</b> hab.<br><button data-visit-name="${esc(s.name)}">📍 Visiter</button></span></div>`).join('');
+      <span class="muted">${stats.buildings} bâtiments · logement ${fmtC(stats.housing)} · services ${Math.round(stats.serviceIndex * 100)} % · nourriture locale ${stats.foodDays} jours · moral ${Math.round(s.mood ?? 62)} %</span><br>
+      <span class="muted">Stocks : ${Object.entries(s.stock || {}).filter(([, v]) => v >= 1).map(([r, v]) => `${RES_ICON[r] || ''} ${fmtC(v)}`).join(' · ') || 'vides'}</span>
+      <label class="switch compact-switch"><span><b>Export automatique des surplus</b><br><span class="muted">Convois visibles vers la capitale, réserve locale conservée.</span></span>
+        <input type="checkbox" data-auto-export="${s.id}" ${s.autoExport ? 'checked' : ''}></label></span>
+      <span class="meta nowrap"><b>${fmtC(s.pop)}</b> hab.<br>
+      <button data-visit-name="${esc(s.name)}">📍 Visiter</button>
+      <button data-build-place="${s.id}">🏗️ Bâtir ici</button></span></div>`;
+  }).join('');
   const cards = Object.entries(SETTLEMENT_TYPES).filter(([id]) => id !== 'colonie').map(([id, def]) => {
     const lockedTier = sim.tierIdx < def.tier;
     const can = sim.canFoundSettlement(id);
@@ -3566,6 +3869,7 @@ function viewMonde() {
       avantage ${w.progress >= 0 ? 'pour toi' : 'contre toi'} (${fmtFr(w.progress)}).
       Pertes humaines estimées : ${fmtC(w.losses || 0)}. Surveille nourriture, moral et trésor : une défaite coûte un territoire, pas la partie.</p>`).join('')}
   </div>` : ''}
+  ${territoryCard()}
   <div class="card"><div class="obj-kicker">🐢 Rythme des rivaux</div>
     <p class="muted">Les civilisations adverses avancent à <b>${Math.round(rivalPace(sim.year(), sim.difficulty) * 100)} %</b> de leur rythme plein en l’an ${sim.year()} (${DIFFICULTIES[sim.difficulty]?.name}) : lents au départ pour te laisser l’avantage, ils rattrapent ensuite. Graine de la planète : <b class="seed-code">${esc(currentSeedLabel())}</b></p></div>
   ${continentsCard()}
@@ -3573,6 +3877,49 @@ function viewMonde() {
   ${neighborsCard()}`;
 }
 function bindMonde() {
+  const rerenderTerritory = () => renderPanel(true);
+  const infraType = $('#infraType'), infraFrom = $('#infraFrom'), infraTo = $('#infraTo');
+  if (infraType) infraType.onchange = () => { infraForm.type = infraType.value; rerenderTerritory(); };
+  if (infraFrom) infraFrom.onchange = () => { infraForm.fromId = infraFrom.value; rerenderTerritory(); };
+  if (infraTo) infraTo.onchange = () => { infraForm.toId = infraTo.value; rerenderTerritory(); };
+  const buildInfraBtn = $('#buildInfraBtn');
+  if (buildInfraBtn) buildInfraBtn.onclick = () => {
+    const plan = sim.infrastructurePlan(infraForm.type, infraForm.fromId, infraForm.toId);
+    if (!plan.ok) { toast('🔒 ' + plan.reasons.join(' ')); sfx.error(); return; }
+    if (!confirm(`Tracer ${plan.def.name} de ${plan.from.name} à ${plan.to.name} ?\n\n${fmtC(plan.km)} km · chantier ~${plan.days} jours\nCoût : ${costText(plan.cost)}\nEntretien : ${fmtFr(plan.upkeep, 2)} pièces/jour`)) return;
+    const res = sim.buildInfrastructure(infraForm.type, infraForm.fromId, infraForm.toId);
+    if (res.ok) { sfx.tier(); toast(`${plan.def.icon} Chantier ouvert : ${plan.def.name}`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  };
+  const tFrom = $('#transportFrom'), tTo = $('#transportTo'),
+    tRes = $('#transportResource'), tAmount = $('#transportAmount');
+  if (tFrom) tFrom.onchange = () => { transportForm.fromId = tFrom.value; rerenderTerritory(); };
+  if (tTo) tTo.onchange = () => { transportForm.toId = tTo.value; rerenderTerritory(); };
+  if (tRes) tRes.onchange = () => { transportForm.resource = tRes.value; rerenderTerritory(); };
+  if (tAmount) tAmount.onchange = () => {
+    transportForm.amount = Math.max(1, Math.min(1600, +tAmount.value || 1));
+    rerenderTerritory();
+  };
+  const launchTransportBtn = $('#launchTransportBtn');
+  if (launchTransportBtn) launchTransportBtn.onclick = () => {
+    const res = sim.launchTransport(transportForm.fromId, transportForm.toId,
+      transportForm.resource, transportForm.amount);
+    if (res.ok) {
+      sfx.objective();
+      toast(`${res.plan.icon} Convoi lancé : arrivée dans ${res.plan.days} jours`);
+      renderHUD(); renderPanel(true); save();
+    } else { sfx.error(); toast(res.reasons.join(' ')); }
+  };
+  document.querySelectorAll('[data-auto-export]').forEach(el => el.onchange = () => {
+    const st = sim.settlementById(el.dataset.autoExport);
+    if (st) { st.autoExport = el.checked; toast(`${el.checked ? '📦 Export automatique actif' : '📦 Export automatique arrêté'} à ${st.name}`); save(); }
+  });
+  document.querySelectorAll('[data-build-place]').forEach(b => b.onclick = () => {
+    buildTargetId = b.dataset.buildPlace;
+    const st = sim.settlementById(buildTargetId);
+    if (st) goToPlace({ ...st, kind: 'implantation' }, 'ville');
+    tab = 'construire'; renderPanel(); openSheet('half'); sfx.click();
+  });
   document.querySelectorAll('[data-scale]').forEach(b => b.onclick = () => {
     setScaleView(b.dataset.scale);
     sfx.click();
