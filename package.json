@@ -1,7 +1,7 @@
 {
   "name": "genese-civilisation",
   "version": "1.0.0",
-  "description": "GENÈSE — simulation de civilisation par agents, de 3 habitants à une planète.",
+  "description": "GENÈSE — gouverne un pays de 10 000 habitants par budgets, grands projets et mandats, jusqu'à la civilisation planétaire.",
   "type": "module",
   "private": true,
   "scripts": {
@@ -20,7 +20,8 @@
     "test:phase4": "node tests/phase4-politique-mondiale.test.mjs",
     "test:phase5": "node tests/phase5-economie.test.mjs",
     "test:phase6": "node tests/phase6-futur.test.mjs",
-    "test:phase7": "node tests/phase7-ame-du-jeu.test.mjs"
+    "test:phase7": "node tests/phase7-ame-du-jeu.test.mjs",
+    "test:da-planetaire": "node tests/da-planetaire.test.mjs"
   },
   "license": "MIT"
 }

@@ -622,3 +622,182 @@ input,select{font-size:16px}
 
 .decision-grid button{border-radius:14px;padding:12px;line-height:1.35;text-align:center}
 .economy-card .meta{white-space:nowrap;text-align:right;margin-left:10px}
+
+/* ============================================================
+   DA HYBRIDE B (2027-01-01) — cartes crème, bordures nettes,
+   pastilles colorées, gros boutons tactiles. La carte réelle
+   (sphère, continents, frontières) reste la scène ; l'interface
+   autour devient simple, belle, finie et intuitive au pouce.
+   Aucun logo permanent : barre du haut compacte.
+   ============================================================ */
+:root{
+  --ink:#17233b; --ink-soft:#33415c; --muted:#64748b;
+  --bg:#0b1d33; --panel:#fff7e6; --card:#fffdf4; --card-raised:#ffffff;
+  --line:#17233b; --line-soft:#d8cfb8;
+  --accent:#a3e635; --accent-deep:#65a30d; --accent2:#f59e0b;
+  --danger:#e11d48; --blue:#0ea5e9; --parchment:#fff7e6; --on-accent:#17233b;
+  --radius:18px; --radius-lg:24px;
+  --shadow-card:0 3px 0 rgba(23,35,59,.9);
+  --shadow-float:0 18px 50px rgba(2,12,27,.45);
+}
+body{background:var(--bg)}
+button{border:2px solid var(--line);background:var(--card);color:var(--ink);
+  border-radius:16px;min-height:48px;font-weight:700;
+  box-shadow:0 3px 0 rgba(23,35,59,.9);
+  transition:transform .16s cubic-bezier(.34,1.56,.64,1),background .16s,box-shadow .16s}
+button:hover{background:#fff;border-color:var(--line);transform:translateY(-1px)}
+button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(23,35,59,.9)}
+button.on{background:var(--accent);color:var(--on-accent);border-color:var(--line)}
+button.primary,button.primary-btn{background:var(--accent);color:var(--on-accent);
+  border:2px solid var(--line);border-radius:18px;min-height:54px;width:100%;
+  font-weight:900;font-size:16px}
+input,select{background:#fff;color:var(--ink);border:2px solid var(--line);border-radius:14px;min-height:48px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:34px;background:transparent;border:0;box-shadow:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:14px;border-radius:999px;
+  background:linear-gradient(90deg,var(--domain,#a3e635),#e7dfc8);border:2px solid var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:32px;margin-top:-11px;
+  border-radius:50%;background:#fff;border:3px solid var(--line);
+  box-shadow:0 3px 0 rgba(23,35,59,.9);transition:transform .15s}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}
+input[type=range]::-moz-range-track{height:14px;border-radius:999px;background:#e7dfc8;border:2px solid var(--line)}
+input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;background:#fff;border:3px solid var(--line)}
+
+/* Barre du haut compacte, sans logo permanent */
+#topbar{gap:8px;padding:calc(6px + var(--safe-top)) calc(10px + var(--safe-right)) 6px calc(10px + var(--safe-left));
+  background:rgba(255,247,230,.96);border-bottom:2px solid var(--line);flex-wrap:nowrap}
+#eraChip{background:var(--accent);border:2px solid var(--line);border-radius:999px;
+  padding:7px 12px;font-weight:900;white-space:nowrap;box-shadow:0 3px 0 rgba(23,35,59,.9);
+  max-width:38vw;overflow:hidden;text-overflow:ellipsis}
+#resources{gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+#resources::-webkit-scrollbar{display:none}
+.res{background:#fff;border:2px solid var(--line);border-radius:999px;padding:5px 11px;
+  font-weight:800;box-shadow:0 2px 0 rgba(23,35,59,.85)}
+.res:nth-child(1){background:#ecfccb}.res:nth-child(2){background:#ffedd5}
+.res:nth-child(3){background:#fef9c3}.res:nth-child(4){background:#fce7f3}
+.res b{color:var(--ink)}
+.clockbox{display:flex;align-items:center;gap:8px}
+#dateLabel{margin:0;background:#fff;border:2px solid var(--line);border-radius:999px;padding:6px 11px;white-space:nowrap}
+.speed button{min-width:44px;min-height:44px;border-radius:50%;padding:4px}
+.speed button.on{background:var(--accent)}
+
+/* Panneau / feuille : crème lisible, modules colorés */
+#panel{background:var(--panel);color:var(--ink);border-left:2px solid var(--line)}
+#tabContent{padding:14px}
+#tabContent h2{font-size:24px;line-height:1.15;margin:4px 0 6px}
+#tabContent h3{color:var(--ink);font-size:17px;margin:20px 0 8px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:20px;
+  box-shadow:var(--shadow-card);padding:14px;margin:10px 0;color:var(--ink)}
+.card .muted,.muted{color:var(--muted)}
+.obj-kicker{color:#7c3aed;font-weight:900;letter-spacing:.08em;text-transform:uppercase;font-size:12px}
+.bar{height:14px;border-radius:999px;background:#e7dfc8;border:2px solid var(--line);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:999px;
+  background:linear-gradient(90deg,#65a30d,var(--accent));transition:width .45s cubic-bezier(.22,1,.36,1)}
+.bar.warn i{background:linear-gradient(90deg,#e11d48,#fb7185)}
+.subtabs{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;scrollbar-width:none}
+.subtabs::-webkit-scrollbar{display:none}
+.subtabs button{flex:0 0 auto;min-height:52px;border-radius:16px;padding:8px 16px;font-weight:900}
+.subtabs button.on{background:var(--accent)}
+.segmented button,.chron-filters button{min-height:48px;border-radius:14px}
+.person{border-bottom:1px solid var(--line-soft);padding:9px 0}
+.log-item{border-bottom:1px solid var(--line-soft)}
+.checklist li{padding:5px 0}
+details{border:2px solid var(--line);border-radius:18px;background:var(--card);
+  box-shadow:var(--shadow-card);padding:10px 14px;margin:10px 0}
+details>summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:900}
+
+/* Navigation basse : gros modules intuitifs */
+#tabs{background:rgba(255,247,230,.98);border-top:2px solid var(--line);
+  padding:8px calc(8px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(8px + var(--safe-left));gap:6px}
+#tabs button{border:2px solid transparent;background:transparent;box-shadow:none;border-radius:18px;
+  min-height:62px;font-weight:900;color:var(--ink)}
+#tabs button .tab-ic{font-size:22px}
+#tabs button.on{background:var(--accent);border-color:var(--line);box-shadow:0 3px 0 rgba(23,35,59,.9)}
+#sheetBar{background:var(--panel);border-bottom:2px solid var(--line)}
+#sheetHandle,#sheetToggle,#sheetClose{min-height:48px;border-radius:14px}
+
+/* Outils carte et badges : ronds crème nets */
+#mapTools button,#scaleBadge,#tierProgress{background:rgba(255,253,244,.96);color:var(--ink);
+  border:2px solid var(--line);box-shadow:0 3px 0 rgba(23,35,59,.9);font-weight:900}
+#mapTools button{border-radius:50%;width:54px;height:54px;font-size:20px}
+#scaleBadge{border-radius:999px;min-height:50px}
+#tierProgress{border-radius:18px;overflow:hidden}
+#tierBar{background:linear-gradient(90deg,#65a30d,var(--accent))}
+#toast{background:#fffdf4;color:var(--ink);border:2px solid var(--line);border-radius:18px;
+  box-shadow:var(--shadow-float);font-weight:800;animation:popIn .28s cubic-bezier(.34,1.56,.64,1)}
+#inspector{background:rgba(255,253,244,.97);color:var(--ink);border:2px solid var(--line);
+  border-radius:22px;box-shadow:var(--shadow-float);animation:popIn .28s cubic-bezier(.34,1.56,.64,1)}
+@keyframes popIn{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+
+/* Pop-ups / modales */
+#dilemma,#tradition,#victory,#intro{background:rgba(2,12,27,.62);backdrop-filter:blur(6px)}
+.dilemma-card,.intro-card{background:var(--panel);color:var(--ink);border:3px solid var(--line);
+  border-radius:28px;box-shadow:0 8px 0 rgba(23,35,59,.95),var(--shadow-float);
+  animation:popIn .32s cubic-bezier(.34,1.56,.64,1)}
+.dilemma-card h2,.intro-card h1{color:var(--ink)}
+#dilemmaChoices button,#traditionChoices button{border-radius:18px;min-height:58px;text-align:left}
+#startBtn,#continueBtn{background:var(--accent);border:2px solid var(--line);border-radius:20px;
+  min-height:60px;font-weight:900;font-size:17px;width:100%}
+.difficulty-card{border-radius:18px;min-height:64px;text-align:left}
+.seed-box{background:#fff;border:2px solid var(--line);border-radius:20px;padding:12px}
+
+/* Gouverner : budgets, projets, mandats */
+.budget-grid,.project-grid{display:grid;grid-template-columns:1fr;gap:10px}
+@media(min-width:700px){.budget-grid,.project-grid{grid-template-columns:1fr 1fr}}
+.budget-card,.grand-project{border-top:8px solid var(--domain,#a3e635);margin:0}
+.budget-head,.project-head{display:flex;gap:12px;align-items:flex-start}
+.budget-icon,.project-icon{width:52px;height:52px;flex:0 0 52px;display:grid;place-items:center;
+  font-size:26px;background:var(--domain,#a3e635);border:2px solid var(--line);border-radius:16px}
+.budget-title{flex:1;display:flex;flex-direction:column}
+.budget-share{font-size:22px;font-weight:900;font-variant-numeric:tabular-nums}
+.budget-meta{display:flex;justify-content:space-between;gap:10px;font-weight:700;margin:2px 0 8px}
+.budget-summary{background:#ecfccb}
+.mandate-card{border-top:8px solid #8b5cf6}
+.mandate-actions{display:flex;flex-wrap:wrap;gap:8px}
+.mandate-actions button{flex:1 1 140px}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.btn-row button{flex:1 1 160px}
+.era-card{border-top:8px solid var(--accent2)}
+.quick-fix{background:#ffedd5}
+.graded-alert{border:2px solid var(--line);border-radius:14px;padding:9px;margin:7px 0;background:#fff}
+.level-tag{font-weight:900;margin-right:8px}
+.switch{border:2px solid var(--line);border-radius:16px;background:#fff;padding:12px;margin:8px 0}
+.switch input{width:28px;height:28px;accent-color:#65a30d}
+.miracle{border-radius:18px;min-height:96px}
+.stat .v{font-size:28px;font-weight:900}
+.service{background:#fff;border:2px solid var(--line-soft);border-radius:14px;padding:9px}
+.market-good,.chain-place,.company-card{background:#fff;border:2px solid var(--line-soft);border-radius:16px}
+.price-curve{background:#fff;border:2px solid var(--line-soft)}
+.clause-btn{border-radius:18px;background:#fff}
+.clause-btn.on{background:#fef9c3;border-color:var(--line);color:var(--ink)}
+#pwaUpdate{background:#fffdf4;color:var(--ink);border:2px solid var(--line);border-radius:18px;box-shadow:var(--shadow-float)}
+
+@media(max-width:860px){
+  #topbar{flex-wrap:wrap}
+  #eraChip{max-width:52vw}
+  .clockbox{margin-left:auto}
+  #dateLabel{display:none}
+  #resources{order:3;flex-basis:100%}
+  #tabs button{min-height:64px}
+  #tabContent{padding:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}
+}
+
+/* Corrections boucle 1 playtest DA */
+.subtabs{background:transparent;border:0;box-shadow:none}
+#tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+#tabs::-webkit-scrollbar{display:none}
+#tabs button{flex:1 1 0;min-width:0;padding:6px 2px}
+#tabs button .tab-lb{font-size:11.5px;white-space:nowrap}
+#eraChip{font-size:14px}
+.budget-share{white-space:nowrap}
+.budget-title .muted{font-size:13px;line-height:1.35}
+@media(max-width:860px){
+  #tabs button .tab-lb{font-size:10.5px}
+  #tabs button .tab-ic{font-size:20px}
+  #eraChip{max-width:62vw}
+}
+.subtabs{background:none!important}
+#tabs button .tab-lb{letter-spacing:-.3px}
+@media(max-width:860px){#tabs button .tab-lb{font-size:9.5px}}

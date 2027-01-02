@@ -1,24 +1,24 @@
 ---
 version: alpha
-name: GENÈSE — Chronique vivante
-description: Système de design de GENÈSE, simulation de civilisation. Forêt profonde, parchemin, or des décisions, vert pousse de la croissance.
+name: GENÈSE — Hybride B planétaire
+description: DA hybride B choisie par Pablo le 2027-01-01 : cartes crème très lisibles à bordures nettes, pastilles colorées, gros boutons tactiles, vraie carte planète au centre. Aucun logo permanent.
 colors:
-  ink: "#F2EFE3"
-  ink-soft: "#D8DCC8"
-  muted: "#A9B39B"
-  bg: "#0C120C"
-  panel: "#131A12"
-  card: "#1A2318"
-  card-raised: "#212D1F"
-  line: "#2E3B2A"
-  line-soft: "#232E20"
-  sprout: "#BFEA3C"
-  sprout-deep: "#7FB069"
-  gold: "#E9B949"
-  river: "#7FC8E8"
-  ember: "#FF8A70"
-  parchment: "#E6DCC4"
-  on-sprout: "#141A0C"
+  ink: "#17233B"
+  ink-soft: "#33415C"
+  muted: "#64748B"
+  bg: "#0B1D33"
+  panel: "#FFF7E6"
+  card: "#FFFDF4"
+  card-raised: "#FFFFFF"
+  line: "#17233B"
+  line-soft: "#D8CFB8"
+  sprout: "#A3E635"
+  sprout-deep: "#65A30D"
+  gold: "#F59E0B"
+  river: "#0EA5E9"
+  ember: "#E11D48"
+  parchment: "#FFF7E6"
+  on-sprout: "#17233B"
 typography:
   display:
     fontFamily: "Iowan Old Style, Palatino Linotype, Palatino, Georgia, serif"
@@ -395,3 +395,29 @@ lisible à toutes les échelles :
   scroll interne contenu (`overscroll-behavior: contain`) sans
   conflit avec le pan/zoom de la carte. Chaque écran principal est
   accessible en ≤ 2 taps depuis la carte.
+
+
+## DA hybride B + axe planétaire (2027-01-01, choix de Pablo)
+
+Hybride des concepts 1 (verre vivant) et 4 (néo-brutalisme doux),
+variante B plus lisible : la **vraie carte** reste la scène (sphère,
+continents, frontières, villes, zoom continu pays → planète →
+système), l'interface autour devient crème, nette et tactile.
+
+- **Aucun logo GENÈSE permanent** : barre du haut compacte (chip
+  d'ère lime, pastilles ressources colorées lime/orange/jaune/rose,
+  date, vitesses rondes). Logo seulement à l'accueil et dans Vue.
+- **Cartes crème** `#FFFDF4` sur panneau `#FFF7E6`, bordures nettes
+  2 px encre `#17233B`, ombre dure décalée, rayons 18-24 px.
+- **Gros boutons** ≥ 48 px, primaires lime `#A3E635` ≥ 54 px,
+  animations ressort fluides, `prefers-reduced-motion` respecté,
+  safe-areas iPhone inchangées.
+- **Navigation basse** en modules : Vue, Gouverner, Peuple, Instit.,
+  Politique, Monde, Chronique. Gouverner regroupe Budgets (sliders
+  colorés par domaine, effets chiffrés), Grands projets (cartes,
+  placement au doigt) et Mandats (accepter/négocier/refuser).
+- **Pop-ups** cartes crème à bordure 3 px, flou d'arrière-plan,
+  entrée en ressort. Objectif = carte mandat/ère claire, plus de
+  barre « Village 2/3 ».
+- Départ unique : **pays de 10 000 habitants**. Aucun mode Origines,
+  aucun achat individuel de bâtiments dans l'UI par défaut.

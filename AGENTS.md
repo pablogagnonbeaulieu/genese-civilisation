@@ -375,3 +375,12 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
 - Tests : `npm run test:phase7` (58 vérifications, arc 100 M par bot).
   Feuille de route 28 points / 7 phases complétée — aucun nouveau
   chantier sans demande explicite de Pablo.
+
+- **DA hybride B + axe planétaire (2027-01-01)** : départ unique pays
+  10 000 habitants (`foundCountry`), gouverner par budgets (sliders,
+  construction visible trimestrielle), grands projets (au doigt pour
+  fonder-ville/colonisation) et mandats négociables ; ères Royaume
+  naissant → Nation 250 k → continentale 5 M → planétaire 100 M →
+  système 400 M. Aucun mode Origines, aucun achat individuel dans
+  l'UI, aucun logo permanent. Module pur `src/governance.js`, état
+  `sim.governance`, tests `npm run test:da-planetaire` (32).
