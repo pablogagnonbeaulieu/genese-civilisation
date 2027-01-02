@@ -8,7 +8,7 @@ import {
   DIFFICULTIES, DISTRICT_PROJECTS, SETTLEMENT_TYPES, TALENTS, TALENT_NAMES,
   QUANTITY_UNLOCK, ERA_TIER, UPGRADES, MIRACLES, EDICTS, rivalPace,
   INFRASTRUCTURES, TRANSPORT_MODES, DISASTERS, SPECIES_ROLES,
-  CULTURE_TRAITS, QUEST_KINDS,
+  CULTURE_TRAITS, QUEST_KINDS, TREATY_CLAUSES, RESOLUTIONS, CYCLE_PHASES,
 } from './sim.js';
 import { worldToLatLon, projectLatLon, inverseProject, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
 import {
@@ -53,6 +53,7 @@ let buildMode = 'auto';            // 'auto' (défaut) | 'manuel'
 let buildTargetId = 'capital';     // Phase 1 : capitale ou colonie constructible
 let infraForm = { type: 'route', fromId: 'capital', toId: '' };
 let transportForm = { fromId: 'capital', toId: '', resource: 'nourriture', amount: 200 };
+let treatyForm = { neighborId: '', clauses: ['commerce', 'respect'], years: 10 };
 let buildQty = 1;
 let subTab = { institutions: 'savoir', politique: 'partis', peuple: 'talents' };
 let talentFilter = 'tout';
@@ -1149,11 +1150,54 @@ function drawLivingGlobe(cx, cy, R, proj) {
   }
   ctx.restore();
 }
+
+function drawArmiesLocal(center, level) {
+  for (const war of sim.wars || []) {
+    sim.ensureWarShape(war);
+    // Route de campagne : ligne braise en tirets le long du chemin réel.
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,138,112,.72)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    let pen = false;
+    for (const point of war.path || []) {
+      const lp = latLonToLocal(center, point.lat, point.lon);
+      if (lp.x < -3 || lp.x > 5 || lp.y < -3 || lp.y > 5) { pen = false; continue; }
+      const p = worldToScreen(lp.x, lp.y);
+      if (!pen) { ctx.moveTo(p.x, p.y); pen = true; } else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+    const pos = sim.armyPosition(war);
+    const lp = latLonToLocal(center, pos.lat, pos.lon);
+    if (lp.x < -2.5 || lp.x > 4.5 || lp.y < -2.5 || lp.y > 4.5) continue;
+    const p = worldToScreen(lp.x, lp.y);
+    const far = ['pays', 'continent', 'planete'].includes(level?.id);
+    const r = far ? 15 : 18;
+    ctx.fillStyle = 'rgba(9,13,8,.88)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#ff8a70'; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.font = `${far ? 16 : 19}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('⚔️', p.x, p.y + 0.5);
+    ctx.textBaseline = 'alphabetic';
+    if (p.x > 90 && p.x < W - 90 && p.y > 70 && p.y < H - 50)
+      labelPill(`⚔️ ${war.phase} · ${fmtC(war.troops)}`, p.x, p.y - r - 26,
+        { size: 11, color: '#ffb9a8' });
+    if (war.phase === 'siege' || war.phase === 'bataille') {
+      ctx.strokeStyle = 'rgba(255,138,112,.9)';
+      ctx.lineWidth = 3; ctx.setLineDash([7, 5]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + 13 + Math.sin(performance.now() / 420) * 2, 0, 7); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+}
 function drawTerritoryLocal(center, level) {
   drawClaimsLocal(center, level);
   drawInfraLocal(center, level);
   drawLivingLocal(center, level);
   drawTransportsLocal(center, level);
+  drawArmiesLocal(center, level);
 }
 function drawTerritoryGlobe(cx, cy, R, proj) {
   ctx.save();
@@ -1199,6 +1243,31 @@ function drawTerritoryGlobe(cx, cy, R, proj) {
     ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(TRANSPORT_MODES[tr.mode]?.icon || '📦', p.sx, p.sy + 0.5);
     ctx.textBaseline = 'alphabetic';
+  }
+  for (const war of sim.wars || []) {
+    sim.ensureWarShape(war);
+    ctx.strokeStyle = 'rgba(255,138,112,.78)';
+    ctx.lineWidth = 2.4; ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    let pen = false;
+    for (const point of war.path || []) {
+      const q = projectLatLon(point.lat, point.lon, globe.rot, globe.tilt);
+      if (q.z <= 0.02) { pen = false; continue; }
+      const sx = cx + q.x * R, sy = cy - q.y * R;
+      if (!pen) { ctx.moveTo(sx, sy); pen = true; } else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+    const pos = sim.armyPosition(war);
+    const p = proj(pos);
+    if (p.z <= 0.04) continue;
+    ctx.fillStyle = 'rgba(9,13,8,.9)';
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, 14, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#ff8a70'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.font = '15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('⚔️', p.sx, p.sy + 0.5);
+    ctx.textBaseline = 'alphabetic';
+    if (p.z > 0.35) labelPill(`${war.phase} · ${war.neighbor}`, p.sx, p.sy - 24,
+      { size: 11, color: '#ffb9a8' });
   }
   ctx.restore();
 }
@@ -4228,6 +4297,129 @@ function culturesCard() {
     ${eduPlan.reasons.length ? `<p class="muted">🔒 ${eduPlan.reasons.map(esc).join(' ')}</p>` : ''}
   </div>`;
 }
+function politicsCard() {
+  const P = sim.ensurePoliticsState();
+  const neighbors = (sim.neighbors || []).filter(n => !n.annexed);
+  if (!neighbors.some(n => n.id === treatyForm.neighborId))
+    treatyForm.neighborId = neighbors[0]?.id || '';
+  const plan = treatyForm.neighborId
+    ? sim.treatyPlan(treatyForm.neighborId, treatyForm.clauses, treatyForm.years) : null;
+  const clauseButtons = Object.entries(TREATY_CLAUSES).map(([id, def]) => {
+    const detail = plan?.details.find(d => d.id === id);
+    const on = treatyForm.clauses.includes(id);
+    return `<button data-treaty-clause="${id}" class="clause-btn ${on ? 'on' : ''}"
+      aria-pressed="${on}"><b>${def.icon} ${def.name}</b>
+      <span>${esc(def.desc)}</span>
+      <span class="clause-meta">Coût : ${esc(def.cost)}<br>Gain : ${esc(def.gain)}${detail ? `<br>Affinité de ce peuple : ${detail.affinity >= 0 ? '+' : ''}${detail.affinity}` : ''}</span>
+    </button>`;
+  }).join('');
+  const treatyRows = sim.activeTreaties().map(t => {
+    const yearsLeft = Math.max(0, (t.expiresDay - sim.day) / 360);
+    return `<div class="person"><span>📜 <b>${esc(t.name)}</b><br>
+      <span class="muted">${t.clauses.map(c => `${TREATY_CLAUSES[c].icon} ${TREATY_CLAUSES[c].name}`).join(' · ')}
+      · encore ${fmtFr(yearsLeft)} an${yearsLeft >= 2 ? 's' : ''}${t.clauses.includes('tribut') ? ` · tribut ${t.tributDirection === 'recoit' ? 'reçu' : 'payé'} ${fmtC(t.tributAmount || 0)} pièces/an` : ''}${t.marriage ? ` · 💍 ${esc(t.marriage.localName || t.marriage.lineage || 'lignée')} × ${esc(t.marriage.spouseName || t.marriage.foreignLineage || '')}` : ''}</span></span>
+      <span class="meta"><button data-break-treaty="${t.id}" class="danger-btn">Rompre</button></span></div>`;
+  }).join('');
+  const proposalRows = P.proposals.map(p => {
+    const pPlan = sim.treatyPlan(p.neighborId, p.clauses, p.durationYears, { free: true });
+    return `<div class="living-event"><p>📜 <b>${esc(p.neighborName)} propose</b>
+      <span class="muted">· ${p.durationYears} ans · expire dans ${Math.max(0, Math.ceil((p.expiresDay - sim.day) / 30))} mois</span><br>
+      <span class="muted">${esc(p.text)} Clauses : ${p.clauses.map(c => `${TREATY_CLAUSES[c].icon} ${TREATY_CLAUSES[c].name}`).join(' · ')}.
+      Culture : ${esc(pPlan.culture?.name || 'inconnue')}, langue ${esc(pPlan.culture?.language || 'inconnue')}.</span></p>
+      <div class="btn-row"><button data-accept-proposal="${p.id}">✅ Accepter et signer</button>
+      <button data-refuse-proposal="${p.id}">Refuser poliment</button></div></div>`;
+  }).join('');
+  const war = (sim.wars || [])[0] ? sim.ensureWarShape(sim.wars[0]) : null;
+  const warHtml = war ? `<div class="living-event danger-card">
+    <p>⚔️ <b>${esc(war.armyName)}</b> <span class="muted">· commandée par ${esc(war.commanderName)}${war.commanderLineage ? ` (${esc(war.commanderLineage)})` : ''}</span><br>
+    <span class="muted">${esc(war.originName)} → ${esc(war.neighbor)} · ${fmtC(war.km)} km · phase <b>${esc(war.phase)}</b>
+    · ${fmtC(war.troops)} combattants contre ~${fmtC(war.enemyTroops)} · pertes ${fmtC(war.losses)} / ${fmtC(war.enemyLosses)}</span></p>
+    <div class="service-grid">
+      <span class="service"><span>Marche / siège</span><b>${war.phase === 'marche' ? Math.round(sim.armyPosition(war).progress * 100) : Math.round(war.siegeProgress * 100)} %</b>${bar((war.phase === 'marche' ? sim.armyPosition(war).progress : war.siegeProgress) * 100)}</span>
+      <span class="service"><span>Ravitaillement</span><b>${Math.round(war.supply * 100)} %</b>${bar(war.supply * 100, war.supply < 0.35)}</span>
+      <span class="service"><span>Moral</span><b>${Math.round(war.morale * 100)} %</b>${bar(war.morale * 100, war.morale < 0.35)}</span>
+      <span class="service"><span>Avantage</span><b>${fmtFr(war.progress)}</b>${bar(Math.max(0, Math.min(100, 50 + war.progress * 16)), war.progress < -1.5)}</span>
+    </div>
+    <p class="muted">L’armée est visible sur la carte, au Pays et sur la sphère. Météo, terrain, infrastructures et lignées comptent.
+    Une paix négociée reste possible à tout moment ; une défaite coûte un territoire, jamais la partie.</p>
+    <div class="btn-row"><button data-negotiate-peace>🕊️ Négocier la paix (non-agression + respect)</button></div>
+  </div>` : '<p class="muted">Aucune campagne en cours. La guerre se déclare depuis un peuple voisin, à l’échelle Ville, avec armée, ravitaillement et siège visibles.</p>';
+  const unlocked = sim.assemblyUnlocked();
+  const resolutionRows = Object.entries(RESOLUTIONS).map(([id, def]) => {
+    const rPlan = sim.resolutionPlan(id);
+    const active = P.assembly.active.find(r => r.id === id && r.untilDay > sim.day);
+    return `<div class="person"><span>${def.icon} <b>${def.name}</b>
+      <span class="muted">· ${active ? `en vigueur encore ${fmtFr((active.untilDay - sim.day) / 360)} ans` : `vote estimé ${rPlan.yesPercent} % de oui pondéré`}</span><br>
+      <span class="muted">${esc(def.desc)} ${esc(def.effect)}${rPlan.campaign ? ` Campagne diplomatique +${rPlan.campaign}.` : ''}</span>
+      ${bar(rPlan.yesPercent, rPlan.yesPercent < 50, `Soutien à ${def.name}`)}</span>
+      <span class="meta">
+        <button data-campaign-resolution="${id}" ${unlocked && !active ? '' : 'disabled'}>Campagne</button>
+        <button data-propose-resolution="${id}" ${rPlan.ok ? '' : 'disabled'}
+          title="${esc(rPlan.ok ? costText(rPlan.cost) : rPlan.reasons.join(' '))}">Proposer (${costText(rPlan.cost)})</button>
+      </span></div>`;
+  }).join('');
+  const seatRows = unlocked ? sim.assemblySeats().slice(0, 8).map(seat =>
+    `<span class="era-chip">${seat.player ? '👑' : '🏳️'} ${esc(seat.name)} · ${Math.round(seat.share * 100)} % des voix</span>`).join(' ') : '';
+  const sanctions = P.assembly.sanctions;
+  const sanctionsHtml = sanctions.level > 0 && sanctions.untilDay > sim.day
+    ? `<div class="living-event danger-card"><p>🚫 <b>Sanctions niveau ${sanctions.level}</b>
+      <span class="muted">· ${esc(sanctions.reason || '')} · encore ${fmtFr((sanctions.untilDay - sim.day) / 360)} ans · commerce ×${fmtFr(sim.politicsEffects().trade, 2)}</span></p>
+      <div class="btn-row"><button data-sanction-action="conformer">🏛️ Se conformer et réparer</button>
+      <button data-sanction-action="defier" class="danger-btn">🚫 Défier l’embargo</button></div></div>` : '';
+  const ind = sim.cycleIndicators();
+  const cycleDef = CYCLE_PHASES[P.cycle.phase];
+  const cycleActions = ['reforme', 'redistribution', 'mecenat', 'austerite'].map(action => {
+    const aPlan = sim.cycleActionPlan(action);
+    return `<button data-cycle-action="${action}" ${aPlan.ok ? '' : 'disabled'}
+      title="${esc(aPlan.ok ? aPlan.desc : aPlan.reasons.join(' '))}">${aPlan.icon} ${aPlan.name} (${costText(aPlan.cost)})</button>`;
+  }).join('');
+  return `<h3>🏛️ Politique mondiale — traités, campagnes, assemblée, cycles</h3>
+  <div class="card">
+    <div class="grid2">
+      <div class="card stat"><div class="v">${Math.round(P.reputation)}/100</div><div class="l">réputation diplomatique</div></div>
+      <div class="card stat"><div class="v">${sim.activeTreaties().length}</div><div class="l">traités actifs</div></div>
+    </div>
+    <h4>📜 Négocier un traité, clause par clause</h4>
+    <div class="territory-form">
+      <label>Peuple<select id="treatyNeighbor">${neighbors.map(n =>
+        `<option value="${n.id}" ${treatyForm.neighborId === n.id ? 'selected' : ''}>${esc(n.name)} · relations ${Math.round(n.relation)}</option>`).join('')}</select></label>
+      <label>Durée (années)<input id="treatyYears" type="number" min="1" max="30" step="1" value="${treatyForm.years}"></label>
+    </div>
+    ${plan?.neighbor ? `<p class="muted">${esc(plan.neighbor.name)} · ${esc(plan.neighbor.temperament)} ·
+      culture ${esc(plan.culture?.name || 'inconnue')}, langue ${esc(plan.culture?.language || 'inconnue')} ·
+      ${fmtC(plan.neighbor.pop)} habitants · ère ${ERA_TIER[plan.neighbor.techEra || 0] || plan.neighbor.techEra || 0}.
+      Acceptation estimée : <b>${plan.score}/100</b> (${esc(plan.verdict)}). Coût de signature : <b>${costText(plan.cost)}</b>${plan.clauses.includes('tribut') ? ` · tribut ${plan.tributDirection === 'recoit' ? 'reçu' : 'payé'} ${fmtC(plan.tributAmount)} pièces/an` : ''}.</p>` : ''}
+    <div class="clause-grid">${clauseButtons}</div>
+    ${plan ? (plan.ok
+      ? `<div class="btn-row"><button id="signTreatyBtn" class="primary-btn">📜 Proposer ce traité (${plan.score}/100)</button></div>
+         <p class="muted">À 55+ il signe, entre 42 et 54 il contre-propose, sous 42 il refuse. Rompre plus tard coûte réputation et relations.</p>`
+      : `<p class="blocked">🔒 ${plan.reasons.map(esc).join(' ')}</p>`) : ''}
+    ${proposalRows ? `<h4>Propositions reçues</h4>${proposalRows}` : ''}
+    <h4>Traités actifs</h4>
+    ${treatyRows || '<p class="muted">Aucun traité actif. Commerce, passage, protection, mariage dynastique et respect des cultures changent réellement convois, frontières et confiance.</p>'}
+    <h4>⚔️ Campagne au sol</h4>
+    ${warHtml}
+    <h4>🏛️ ${esc(P.assembly.name)}</h4>
+    ${unlocked ? `<p class="muted">Sièges pondérés par population, échelle et ère technique. Propose, fais campagne auprès des indécis, puis vote.</p>
+      <p>${seatRows}</p>${resolutionRows}${sanctionsHtml}`
+      : `<p class="muted">🔒 L’assemblée planétaire naîtra à l’ère moderne : échelle Cité, ou Ville lettrée de 900 habitants avec Imprimerie, ou Électricité.
+        Résolutions prévues : ports ouverts, santé mondiale, espèces, droits des cultures, sanctions contre les agresseurs.</p>`}
+    <h4>${cycleDef.icon} Cycle de civilisation — ${cycleDef.name}</h4>
+    <p class="muted">${esc(cycleDef.desc)} Depuis l’an ${Math.floor(P.cycle.sinceDay / 360) + 1} ·
+      corruption ${Math.round(P.cycle.corruption * 100)} % · inégalités ${Math.round(sim.inequality * 100)} %.</p>
+    <div class="service-grid">
+      <span class="service"><span>Prospérité</span><b>${ind.prosperity}</b>${bar(ind.prosperity, ind.prosperity < 40)}</span>
+      <span class="service"><span>Culture</span><b>${ind.culture}</b>${bar(ind.culture, ind.culture < 40)}</span>
+      <span class="service"><span>Stabilité</span><b>${ind.stability}</b>${bar(ind.stability, ind.stability < 40)}</span>
+      <span class="service"><span>Éducation</span><b>${ind.education} %</b>${bar(ind.education, ind.education < 30)}</span>
+    </div>
+    <p class="muted">Effets actuels : commerce ×${fmtFr(sim.politicsEffects().trade, 2)}, savoir ×${fmtFr(sim.politicsEffects().savoir, 2)},
+      moral ${sim.politicsEffects().mood >= 0 ? '+' : ''}${fmtFr(sim.politicsEffects().mood)}, agitation ${sim.politicsEffects().unrest >= 0 ? '+' : ''}${fmtFr(sim.politicsEffects().unrest)}.
+      Une génération alphabétisée porte le renouveau après une décadence.</p>
+    <div class="btn-row">${cycleActions}</div>
+  </div>`;
+}
+
 function settlementsCard() {
   const existing = (sim.settlements || []).map(s => {
     const stats = sim.settlementStats(s);
@@ -4280,11 +4472,13 @@ function viewMonde() {
       `<button data-scale="${id}" class="${level.id === id ? 'on' : ''}">${label}</button>`).join('')}
   </div>
   ${wars.length ? `<div class="card" style="border-color:var(--danger)"><div class="obj-kicker">⚔️ Campagne en cours</div>
-    ${wars.map(w => `<p>Guerre contre <b>${esc(w.neighbor)}</b> depuis l’an ${Math.floor(w.startDay / 360) + 1} ·
-      avantage ${w.progress >= 0 ? 'pour toi' : 'contre toi'} (${fmtFr(w.progress)}).
-      Pertes humaines estimées : ${fmtC(w.losses || 0)}. Surveille nourriture, moral et trésor : une défaite coûte un territoire, pas la partie.</p>`).join('')}
+    ${wars.map(w => { sim.ensureWarShape(w); return `<p><b>${esc(w.armyName)}</b> contre <b>${esc(w.neighbor)}</b> depuis l’an ${Math.floor(w.startDay / 360) + 1} ·
+      phase ${esc(w.phase)}, siège ${Math.round((w.siegeProgress || 0) * 100)} %, ravitaillement ${Math.round((w.supply ?? 1) * 100)} %,
+      moral ${Math.round((w.morale ?? 0.7) * 100)} %, pertes ${fmtC(w.losses || 0)}.
+      Paix négociable ci-dessous ; une défaite coûte un territoire, pas la partie.</p>`; }).join('')}
   </div>` : ''}
   ${territoryCard()}
+  ${politicsCard()}
   ${livingCard()}
   ${culturesCard()}
   <div class="card"><div class="obj-kicker">🐢 Rythme des rivaux</div>
@@ -4295,6 +4489,81 @@ function viewMonde() {
 }
 function bindMonde() {
   const rerenderTerritory = () => renderPanel(true);
+  const treatyNeighbor = $('#treatyNeighbor'), treatyYears = $('#treatyYears');
+  if (treatyNeighbor) treatyNeighbor.onchange = () => { treatyForm.neighborId = treatyNeighbor.value; renderPanel(true); };
+  if (treatyYears) treatyYears.onchange = () => {
+    treatyForm.years = Math.max(1, Math.min(30, +treatyYears.value || 10));
+    renderPanel(true);
+  };
+  document.querySelectorAll('[data-treaty-clause]').forEach(b => b.onclick = () => {
+    const id = b.dataset.treatyClause;
+    treatyForm.clauses = treatyForm.clauses.includes(id)
+      ? treatyForm.clauses.filter(c => c !== id) : [...treatyForm.clauses, id];
+    sfx.click(); renderPanel(true);
+  });
+  const signTreatyBtn = $('#signTreatyBtn');
+  if (signTreatyBtn) signTreatyBtn.onclick = () => {
+    const plan = sim.treatyPlan(treatyForm.neighborId, treatyForm.clauses, treatyForm.years);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (!confirm(`Proposer ce traité à ${plan.neighbor.name} ?\n\nClauses : ${plan.clauses.map(c => TREATY_CLAUSES[c].name).join(', ')}\nDurée : ${plan.durationYears} ans · acceptation estimée ${plan.score}/100 (${plan.verdict})\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.signTreaty(treatyForm.neighborId, treatyForm.clauses, treatyForm.years);
+    if (res.ok) { sfx.tier(); toast(`📜 ${res.treaty.name} signé`); }
+    else if (res.counterProposal) { sfx.alert(); toast('📜 Contre-proposition reçue'); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+    renderHUD(); renderPanel(true); save();
+  };
+  document.querySelectorAll('[data-break-treaty]').forEach(b => b.onclick = () => {
+    const treaty = sim.activeTreaties().find(t => t.id === b.dataset.breakTreaty);
+    if (!treaty) return;
+    if (!confirm(`Rompre le ${treaty.name} ?\n\nRéputation et relations chuteront, et des sanctions sont possibles si la résolution est active.`)) return;
+    const res = sim.breakTreaty(treaty.id);
+    if (res.ok) { sfx.alert(); toast(`📜 Traité rompu · réputation −${Math.round(res.severity)}`); renderHUD(); renderPanel(true); save(); }
+  });
+  document.querySelectorAll('[data-accept-proposal]').forEach(b => b.onclick = () => {
+    const res = sim.acceptProposal(b.dataset.acceptProposal);
+    if (res.ok) { sfx.tier(); toast(`📜 ${res.treaty.name} signé`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  document.querySelectorAll('[data-refuse-proposal]').forEach(b => b.onclick = () => {
+    if (sim.refuseProposal(b.dataset.refuseProposal)) { sfx.click(); toast('📜 Proposition refusée'); renderPanel(true); save(); }
+  });
+  document.querySelectorAll('[data-negotiate-peace]').forEach(b => b.onclick = () => {
+    if (!confirm('Négocier la paix ?\n\nIndemnité selon l’avantage et les pertes, puis traité de non-agression et de respect pour 12 ans.')) return;
+    const res = sim.negotiatePeace();
+    if (res.ok) { sfx.tier(); toast('🕊️ Paix signée'); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  document.querySelectorAll('[data-campaign-resolution]').forEach(b => b.onclick = () => {
+    const res = sim.campaignResolution(b.dataset.campaignResolution);
+    if (res.ok) { sfx.objective(); toast(`🏛️ Campagne : soutien estimé ${res.plan.yesPercent} %`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  document.querySelectorAll('[data-propose-resolution]').forEach(b => b.onclick = () => {
+    const plan = sim.resolutionPlan(b.dataset.proposeResolution);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (!confirm(`Proposer « ${plan.def.name} » à l’assemblée ?\n\nVote estimé : ${plan.yesPercent} % de oui pondéré\nCoût : ${costText(plan.cost)}\n${plan.def.effect}`)) return;
+    const res = sim.proposeResolution(b.dataset.proposeResolution);
+    if (res.ok) { sfx.tier(); toast(res.passed ? `🏛️ Résolution adoptée (${res.record.yesPercent} %)` : `🏛️ Résolution rejetée (${res.record.yesPercent} %)`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  document.querySelectorAll('[data-sanction-action]').forEach(b => b.onclick = () => {
+    const action = b.dataset.sanctionAction;
+    if (!confirm(action === 'conformer'
+      ? 'Se conformer aux sanctions et payer les réparations ?'
+      : 'Défier les sanctions ? L’embargo durera un an de plus et ta réputation chutera.')) return;
+    const res = sim.sanctionAction(action);
+    if (res.ok) { sfx.alert(); toast(action === 'conformer' ? '🏛️ Sanctions allégées' : '🚫 Sanctions défiées'); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  document.querySelectorAll('[data-cycle-action]').forEach(b => b.onclick = () => {
+    const plan = sim.cycleActionPlan(b.dataset.cycleAction);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (!confirm(`${plan.icon} ${plan.name} ?\n\n${plan.desc}\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.actOnCycle(b.dataset.cycleAction);
+    if (res.ok) { sfx.objective(); toast(`${plan.icon} ${plan.name} appliquée`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+
   document.querySelectorAll('[data-people-policy]').forEach(b => b.onclick = () => {
     const [kind, id] = b.dataset.peoplePolicy.split(':');
     const ok = kind === 'culture' ? sim.setCulturePolicy(id) : sim.setReligionPolicy(id);
@@ -4462,7 +4731,8 @@ function bindMonde() {
   });
   document.querySelectorAll('[data-war]').forEach(b => b.onclick = () => {
     const n = sim.neighbors[+b.dataset.war];
-    if (!confirm(`Déclarer la guerre à ${n.name} ?\n\nCampagne longue : nourriture, moral et trésor seront mis à l’épreuve. Une défaite peut coûter un territoire — jamais la partie. Des alertes graduées te préviendront avant toute perte majeure.`)) return;
+    const warPlan = sim.warPlan(+b.dataset.war);
+    if (!confirm(`Déclarer la guerre à ${n.name} ?\n\nArmée levée à la capitale : ${fmtC(warPlan.troops)} combattants contre ~${fmtC(warPlan.enemyTroops)}\nMarche visible : ${fmtC(warPlan.km)} km, arrivée dans ${warPlan.travelDays} jours\nCoût : ${costText(warPlan.cost)}${warPlan.warnings.length ? '\n' + warPlan.warnings.join('\n') : ''}\n\nSiège, ravitaillement, moral et lignées seront mis à l’épreuve. Une défaite peut coûter un territoire — jamais la partie. Paix négociable dans Monde → Politique mondiale.`)) return;
     const res = sim.declareWar(+b.dataset.war);
     if (res === true || res?.ok) {
       sfx.alert(); toast(`⚔️ Guerre déclarée à ${n.name}`); renderPanel(true); save();

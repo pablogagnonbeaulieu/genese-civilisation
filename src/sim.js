@@ -16,6 +16,8 @@ import { generateSpecies, DISASTERS, disasterCandidates, diseaseName, SPECIES_RO
 export { DISASTERS, SPECIES_ROLES };
 import { generateCulture, CULTURE_TRAITS, lineageMotto, religionName, schismName, QUEST_KINDS } from './people.js';
 export { CULTURE_TRAITS, QUEST_KINDS };
+import { TREATY_CLAUSES, RESOLUTIONS, CYCLE_PHASES, treatyName, armyName, assemblyName } from './politics.js';
+export { TREATY_CLAUSES, RESOLUTIONS, CYCLE_PHASES };
 
 export const MAX_AGENTS = 1200;
 
@@ -338,6 +340,7 @@ export class Sim {
     this.transports = []; // Phase 1 : cargaisons réelles en transit/livrées
     this.living = null; // Phase 2 : faune, catastrophes, santé publique
     this.people = null; // Phase 3 : lignées, cultures, religions, éducation, quêtes
+    this.politics = null; // Phase 4 : traités, campagnes, assemblée, cycles
     this._nextPlaceSeq = 1;
     this.parties = []; this.prodigies = []; this.awards = []; this.wars = [];
     this._lastAwardYear = 0; this._lastElectionYear = 0;
@@ -387,6 +390,7 @@ export class Sim {
     this.neighbors = this.makeNeighbors();
     this.ensureLivingState();
     this.ensurePeopleState();
+    this.ensurePoliticsState();
     this.wonders = {}; // id -> {progress 0..1, built, day}
     this.regime = null; // constitution choisie à l'échelle Ville
     this.traditions = []; this.pendingTradition = null;
@@ -1053,13 +1057,14 @@ export class Sim {
       }
       let drift = this.rand(-2.2, 2.2)
         + (this.laws.immigration - 50) / 60
-        + (n.tradeDeal ? 1.1 : 0)
+        + (n.tradeDeal ? 1.1 : 0) + this.treatyRelationDrift(n)
         + (n.temperament === 'expansionniste' && this.pop > n.pop * 1.6 ? -1.6 : 0)
         + (n.temperament === 'pacifique' ? 0.7 : 0);
       n.relation = Math.max(-100, Math.min(100, n.relation + drift));
       if (n.tradeDeal && this.has('monnaie')) {
         this.res.pieces += Math.max(0, (3 + n.relation * 0.09) * (1 + this.tierIdx * 0.35))
-          * (n.allied ? 1.8 : 1) * (n.overseas ? 2.6 : 1) * fx.trade * this.infrastructureEffects(n.id).trade * this.livingEffects(n.id).trade;
+          * (n.allied ? 1.8 : 1) * (n.overseas ? 2.6 : 1) * fx.trade * this.infrastructureEffects(n.id).trade * this.livingEffects(n.id).trade
+          * this.politicsEffects().trade * (this.hasTreatyClause(n.id, 'commerce') ? 1.22 : 1);
       }
       if (n.allied) this.attractivityBonus = Math.min(14, (this.attractivityBonus || 0) + 0.15);
     }
@@ -1078,9 +1083,8 @@ export class Sim {
   proposeTrade(idx) {
     const n = this.neighbors[idx];
     if (!n || n.tradeDeal || !this.has('monnaie') || n.relation < 5 || this.overseasBlock(n)) return false;
-    n.tradeDeal = true;
-    n.relation = Math.min(100, n.relation + 6);
-    this.pushLog(`Accord commercial signé avec ${n.name} (${n.specialty}). Les caravanes vont circuler.`, 'joie');
+    const res = this.signTreaty(n.id, ['commerce'], 10, { force: true, free: true, origin: 'commerce' });
+    if (!res.ok) return false;
     return true;
   }
   // Quartiers : découpage spatial, noms générés une fois la ville émergente.
@@ -1662,6 +1666,7 @@ export class Sim {
     this.divineTick(); // faveur, édits mensuels, relèvement anti-soft-lock
     this.neighborTick();
     this.warTick();
+    this.politicsTick();
     this.wonderTick();
     tickEvents(this);
     this.calendarTick();
@@ -1877,8 +1882,9 @@ export class Sim {
     if (this.hasTradition('ecoles-ouvertes')) savoir *= 1.25;
     // Phase 3 : alphabétisation et culture du savoir, effets bornés.
     const peopleFx = this.peopleEffects('capital');
-    savoir *= peopleFx.savoir;
-    pieces *= 0.97 + peopleFx.trade * 0.03;
+    const politicsFx = this.politicsEffects();
+    savoir *= peopleFx.savoir * politicsFx.savoir;
+    pieces *= (0.97 + peopleFx.trade * 0.03) * politicsFx.trade;
     const cohort = this.cohortFlows();
     food += cohort.food; wood += cohort.wood; stone += cohort.stone;
     savoir += cohort.savoir; pieces += cohort.pieces; foi += cohort.foi;
@@ -1996,7 +2002,7 @@ export class Sim {
         - this.inequality * (this.laws.aideSociale < 25 ? 9 : 4)
         - (this.foodRatio < 0.85 ? (0.85 - this.foodRatio) * 26 : 0)
         - (this._deficit && this.pop >= 150 ? 2.5 : 0) // services publics en faillite
-        + eventModifier(this, 'mood') + livingMood + peopleFx.mood;
+        + eventModifier(this, 'mood') + livingMood + peopleFx.mood + this.politicsEffects().mood;
       a.mood += (Math.max(2, Math.min(98, target)) - a.mood) * 0.06;
       moodSum += a.mood;
     }
@@ -2257,7 +2263,7 @@ export class Sim {
         + (svc.index - 0.55) * 1.1 + (jobsFree > 4 ? 0.35 : 0)
         + (this.pop < 20 ? 0.8 : 0) + (this.hasWonder('phare') ? 0.3 : 0)
         + (this.hasTradition('accueil') ? 0.35 : 0) + (this.attractivityBonus || 0) * 0.09 - this.unrest / 130
-        + (this.peopleEffects('capital').recruit - 1) * 1.4;
+        + (this.peopleEffects('capital').recruit - 1) * 1.4 + this.politicsEffects().recruit;
       // Édit d'accueil : +35 % d'attractivité quand elle est positive, plus
       // un socle qui aide même une colonie mal aimée à attirer quelqu'un.
       const attract = baseAttract + (this.edicts?.accueil ? 0.22 + Math.max(0, baseAttract) * 0.35 : 0);
@@ -2752,8 +2758,8 @@ export class Sim {
     if (from?.kind === 'voisin') reasons.push('On ne prélève pas dans les stocks d’un voisin : envoie-lui plutôt une cargaison.');
     if (this.isQuarantined(fromId)) reasons.push(`Quarantaine à ${from.name} : aucun convoi ne part.`);
     if (this.isQuarantined(toId)) reasons.push(`Quarantaine à ${to.name} : aucun convoi n’entre.`);
-    if (to?.kind === 'voisin' && !(to.tradeDeal || to.allied))
-      reasons.push(`Aucun accord avec ${to.name} : signe un accord commercial ou une alliance d’abord.`);
+    if (to?.kind === 'voisin' && !(to.tradeDeal || to.allied || this.hasTreatyClause(to.id, 'passage') || this.hasTreatyClause(to.id, 'commerce')))
+      reasons.push(`Aucun accord avec ${to.name} : signe un traité de commerce ou de passage d’abord (Monde → Politique mondiale).`);
     if (!from || !to || fromId === toId)
       return { ok: false, reasons, warnings, days: 0, km: 0, mode: 'caravane' };
     const path = this.greatCirclePath(from, to, 41);
@@ -2777,17 +2783,19 @@ export class Sim {
     if (stock && (stock[resource] || 0) < amount)
       reasons.push(`Stock insuffisant à ${from.name} : ${Math.floor(stock[resource] || 0)} ${resource} disponibles.`);
     const hostile = (this.neighbors || []).filter(n => !n.annexed && n.relation < -45
+      && !this.hasTreatyClause(n.id, 'nonAgression') && !this.hasTreatyClause(n.id, 'protection')
       && path.some(p => angularDistance(n, p) < 0.28));
     let risk = 0.008 + km / 90000 + (mode === 'caravane' ? 0.018 : mode === 'navire' ? 0.014 : 0.004)
       + hostile.length * 0.035 + (this.season() === 'Hiver' && mode === 'navire' ? 0.018 : 0);
     if (infra) risk *= 0.55;
+    if (to?.kind === 'voisin' && this.hasTreatyClause(to.id, 'passage')) risk *= 0.45;
     risk = Math.min(0.12, risk);
     const prevalence = this.prevalenceAt(fromId);
     if (prevalence > 0.002) warnings.push(`🦠 Épidémie au départ (${Math.round(prevalence * 1000) / 10} % de cas) : ce convoi peut transporter la maladie vers ${to.name}. Quarantaine possible dans Monde → Monde vivant.`);
     if (risk > 0.045) warnings.push(`⚠️ Risque de perte estimé ${Math.round(risk * 100)} %${hostile.length ? ' (voisin hostile sur la route)' : ''} : perte maximale bornée, jamais toute la cargaison.`);
     const speed = infra?.type === 'routeMaritime' ? 190 : def.speed;
     const days = Math.max(2, Math.ceil(km / speed));
-    const fee = Math.ceil(amount * 0.012 + km / 450);
+    const fee = Math.ceil((amount * 0.012 + km / 450) * (to?.kind === 'voisin' && this.hasTreatyClause(to.id, 'passage') ? 0.55 : 1));
     if (resource !== 'pieces' && this.res.pieces < fee)
       reasons.push(`Il manque ${fee - Math.floor(this.res.pieces)} pièces pour les frais de convoi.`);
     return { ok: reasons.length === 0, reasons, warnings, from, to, path, km, water,
@@ -4892,94 +4900,1007 @@ export class Sim {
 
   // ---------- sérialisation ----------
 
+  // ---------- Phase 4 : politique mondiale ----------
+  ensurePoliticsState() {
+    this.ensureTerritoryState();
+    if (!this.politics || typeof this.politics !== 'object') this.politics = {};
+    const P = this.politics;
+    if (P._ready && Array.isArray(P.treaties) && P.cycle && P.assembly) return P;
+    P.reputation = typeof P.reputation === 'number' ? Math.max(0, Math.min(100, P.reputation)) : 50;
+    P.treaties = Array.isArray(P.treaties) ? P.treaties : [];
+    P.proposals = Array.isArray(P.proposals) ? P.proposals : [];
+    P.history = Array.isArray(P.history) ? P.history : [];
+    P.seq = P.seq || 1;
+    P.rollSeq = P.rollSeq || 0;
+    P.lastProposalDay = P.lastProposalDay ?? -9999;
+    P.lastReformDay = P.lastReformDay ?? -9999;
+    P.assembly = P.assembly && typeof P.assembly === 'object' ? P.assembly : {};
+    P.assembly.name = P.assembly.name || assemblyName(this.worldSeed ?? this.seed ?? 0);
+    P.assembly.foundedDay = P.assembly.foundedDay ?? null;
+    P.assembly.resolutions = Array.isArray(P.assembly.resolutions) ? P.assembly.resolutions : [];
+    P.assembly.active = Array.isArray(P.assembly.active) ? P.assembly.active : [];
+    P.assembly.campaigns = P.assembly.campaigns && typeof P.assembly.campaigns === 'object'
+      ? P.assembly.campaigns : {};
+    P.assembly.sanctions = P.assembly.sanctions && typeof P.assembly.sanctions === 'object'
+      ? P.assembly.sanctions : { level: 0, untilDay: 0, reason: null, defied: false };
+    P.cycle = P.cycle && typeof P.cycle === 'object' ? P.cycle : {};
+    P.cycle.phase = CYCLE_PHASES[P.cycle.phase] ? P.cycle.phase : 'essor';
+    P.cycle.sinceDay = P.cycle.sinceDay ?? this.day;
+    P.cycle.score = typeof P.cycle.score === 'number' ? P.cycle.score : 50;
+    P.cycle.corruption = typeof P.cycle.corruption === 'number' ? P.cycle.corruption : 0.08;
+    P.cycle.history = Array.isArray(P.cycle.history) ? P.cycle.history : [];
+    P.cycle.lastDecisionDay = P.cycle.lastDecisionDay ?? -9999;
+    // Migration douce : anciens accords commerciaux et alliances
+    // deviennent de vrais traités datés, sans rien retirer au joueur.
+    for (const n of this.neighbors || []) {
+      if (n.annexed) continue;
+      const clauses = [];
+      if (n.tradeDeal) clauses.push('commerce');
+      if (n.allied) clauses.push('protection', 'nonAgression');
+      if (clauses.length && !P.treaties.some(t => t.neighborId === n.id && t.status === 'actif')) {
+        P.treaties.push({
+          id: 'traite-' + (P.seq++), neighborId: n.id, neighborName: n.name,
+          name: treatyName(this.worldSeed ?? this.seed ?? 0, n.name, clauses, P.seq),
+          clauses, signedDay: this.day, expiresDay: this.day + 3600,
+          durationYears: 10, status: 'actif', origin: 'heritage', reputationAtSigning: P.reputation,
+        });
+      }
+    }
+    for (const w of this.wars || []) this.ensureWarShape(w);
+    P._ready = true;
+    if (this.day % 30 === 0) this.updateCycle(false);
+    return P;
+  }
+  politicsRoll() {
+    const P = this.ensurePoliticsState();
+    P.rollSeq = (P.rollSeq || 0) + 1;
+    return makeRng(hashSeed(`${this.worldSeed ?? this.seed ?? 0}:politique:${this.day}:${P.rollSeq}`))();
+  }
+  neighborRef(ref) {
+    this.ensureTerritoryState();
+    if (typeof ref === 'number') return this.neighbors?.[ref] || null;
+    return (this.neighbors || []).find(n => n.id === ref || n.name === ref) || null;
+  }
+  activeTreaties(neighborId = null) {
+    return this.ensurePoliticsState().treaties.filter(t => t.status === 'actif'
+      && t.expiresDay > this.day && (!neighborId || t.neighborId === neighborId));
+  }
+  hasTreatyClause(neighborId, clause) {
+    if (!neighborId) return false;
+    return this.activeTreaties(neighborId).some(t => t.clauses.includes(clause));
+  }
+  treatyRelationDrift(n) {
+    if (!n?.id) return 0;
+    let drift = 0;
+    for (const t of this.activeTreaties(n.id)) {
+      if (t.clauses.includes('respect')) drift += 0.9;
+      if (t.clauses.includes('mariage')) drift += 0.8;
+      if (t.clauses.includes('protection')) drift += 0.6;
+      if (t.clauses.includes('tribut') && t.tributDirection === 'recoit') drift -= 0.7;
+    }
+    return drift;
+  }
+  syncNeighborTreatyFlags(n) {
+    if (!n) return;
+    const clauses = new Set(this.activeTreaties(n.id).flatMap(t => t.clauses));
+    n.tradeDeal = clauses.has('commerce');
+    n.allied = clauses.has('protection');
+  }
+  politicsEffects() {
+    const P = this.ensurePoliticsState();
+    const phase = P.cycle.phase;
+    const out = { trade: 1, savoir: 1, mood: 0, unrest: 0, recruit: 0, health: 1, species: 1, culture: 1 };
+    if (phase === 'ageOr') { out.trade *= 1.08; out.savoir *= 1.08; out.mood += 3; out.unrest -= 3; out.recruit += 0.18; }
+    else if (phase === 'essor' || phase === 'renouveau') { out.trade *= 1.04; out.savoir *= 1.04; out.mood += 1.2; out.recruit += 0.1; }
+    else if (phase === 'maturite') { out.trade *= 1.01; out.savoir *= 1.02; }
+    else if (phase === 'decadence') { out.trade *= 0.94; out.savoir *= 0.96; out.mood -= 2.5; out.unrest += 5; out.recruit -= 0.12; }
+    else if (phase === 'effondrement') { out.trade *= 0.88; out.savoir *= 0.92; out.mood -= 5; out.unrest += 9; out.recruit -= 0.25; }
+    for (const r of P.assembly.active) {
+      if (r.untilDay <= this.day) continue;
+      if (r.id === 'commerce') out.trade *= 1.09;
+      if (r.id === 'sante') out.health *= 0.72;
+      if (r.id === 'especes') out.species *= 0.62;
+      if (r.id === 'cultures') { out.culture *= 0.68; out.mood += 1; }
+      if (r.id === 'sanctions') out.trade *= 1.02;
+    }
+    const sanctions = P.assembly.sanctions;
+    if (sanctions.level > 0 && sanctions.untilDay > this.day) {
+      out.trade *= Math.max(0.55, 1 - sanctions.level * 0.16);
+      out.mood -= sanctions.level * 0.8;
+      out.unrest += sanctions.level * 1.5;
+    }
+    return out;
+  }
+  treatyPlan(ref, clauses = ['commerce'], durationYears = 10, opts = {}) {
+    const P = this.ensurePoliticsState();
+    const n = this.neighborRef(ref);
+    const chosen = [...new Set((clauses || []).filter(c => TREATY_CLAUSES[c]))];
+    const years = Math.max(1, Math.min(30, Math.round(durationYears || 10)));
+    const reasons = [];
+    if (!n) reasons.push('Peuple voisin inconnu.');
+    if (!chosen.length) reasons.push('Choisis au moins une clause.');
+    if (n?.annexed) reasons.push(`${n.name} fait déjà partie de ton pays.`);
+    if (n && this.overseasBlock(n)) reasons.push(this.overseasBlock(n));
+    if (n && (this.wars || []).some(w => w.neighborId === n.id || w.neighbor === n.name))
+      reasons.push(`Une campagne est en cours contre ${n.name} : négocie d’abord une paix.`);
+    const duplicate = n ? chosen.filter(c => this.hasTreatyClause(n.id, c)) : [];
+    if (duplicate.length)
+      reasons.push(`Clause déjà active : ${duplicate.map(c => TREATY_CLAUSES[c].name.toLowerCase()).join(', ')}.`);
+    if (chosen.includes('commerce')) {
+      if (!this.has('monnaie')) reasons.push('Technologie Monnaie requise pour le commerce libre.');
+      if (n && n.relation < -10) reasons.push(`Relations trop froides pour commercer (${Math.round(n.relation)}).`);
+    }
+    if (chosen.includes('passage') && n && n.relation < 0 && !chosen.includes('commerce'))
+      reasons.push('Passage refusé sans confiance minimale ou clause commerciale.');
+    if (chosen.includes('protection')) {
+      if (this.tierIdx < 2) reasons.push('Échelle Bourg requise pour une protection mutuelle.');
+      if (n && n.relation < 20) reasons.push('Relations ≥ 20 requises pour une protection mutuelle.');
+    }
+    if (chosen.includes('mariage')) {
+      if (this.tierIdx < 2) reasons.push('Échelle Bourg requise pour un mariage dynastique.');
+      if (n && n.relation < 30) reasons.push('Relations ≥ 30 requises pour unir les lignées.');
+    }
+    if (chosen.includes('tribut') && n && n.relation < -20)
+      reasons.push('Un tribut ne se négocie pas avec un peuple hostile.');
+    const culture = n ? this.cultureOf(n.id) : null;
+    const religionShare = n ? Math.max(0, ...Object.values(
+      this.ensurePeopleState().religions.map(r => r.adherents[n.id] || 0)), 0) : 0;
+    const pace = rivalPace(this.year(), this.difficulty);
+    let score = n ? 42 + n.relation * 0.42 + (P.reputation - 50) * 0.28 : 0;
+    const details = chosen.map(id => {
+      const def = TREATY_CLAUSES[id];
+      let affinity = def.temperaments[n?.temperament] || 0;
+      if (culture) {
+        for (const [key, weight] of Object.entries(def.culture || {}))
+          affinity += ((culture.values[key] ?? 0.5) - 0.5) * weight;
+        if (id === 'respect' && culture.traits.includes('independance')) affinity += 7;
+        if (id === 'mariage' && culture.traits.includes('ancetres')) affinity += 8;
+        if (id === 'commerce' && culture.traits.includes('artisanat')) affinity += 8;
+      }
+      if (id === 'respect') affinity += religionShare * 10
+        + (this.ensurePeopleState().religionPolicy === 'tolerance' ? 6
+          : this.ensurePeopleState().religionPolicy === 'etat' ? -7 : 2);
+      if ((id === 'protection' || id === 'commerce') && pace < 0.6) affinity += 5;
+      score += affinity - def.burden * 4.2;
+      return { id, ...def, affinity: Math.round(affinity) };
+    });
+    score -= Math.max(0, years - 10) * 0.55;
+    if (chosen.length > 3) score -= (chosen.length - 3) * 3;
+    const tributDirection = n && this.countryPop() >= n.pop * 0.72 ? 'recoit' : 'paie';
+    const tributAmount = chosen.includes('tribut') && n
+      ? Math.max(12, Math.round(Math.min(this.countryPop(), n.pop) * 0.035 + years * 2)) : 0;
+    if (chosen.includes('tribut')) score += tributDirection === 'paie' ? 12 : -8;
+    const cost = { pieces: Math.round(25 + chosen.length * 18 + years * 3 + this.tierIdx * 15),
+      nourriture: Math.round(20 + chosen.length * 10) };
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length && !opts.free) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    score = Math.max(0, Math.min(100, Math.round(score)));
+    return {
+      ok: reasons.length === 0, reasons, neighbor: n, clauses: chosen, details,
+      durationYears: years, score, acceptance: score,
+      verdict: score >= 55 ? 'acceptation probable' : score >= 42 ? 'contre-proposition probable' : 'refus probable',
+      cost, tributDirection, tributAmount,
+      culture, religionShare,
+      effects: details.map(d => `${d.icon} ${d.name} : ${d.gain}`),
+    };
+  }
+  signTreaty(ref, clauses = ['commerce'], durationYears = 10, opts = {}) {
+    const plan = this.treatyPlan(ref, clauses, durationYears, opts);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
+    const P = this.ensurePoliticsState();
+    const n = plan.neighbor;
+    if (!opts.force && plan.score < 42) {
+      n.relation = Math.max(-100, n.relation - 2);
+      this.pushLog(`📜 ${n.name} refuse le traité proposé (${plan.clauses.map(c => TREATY_CLAUSES[c].name.toLowerCase()).join(', ')}) : confiance insuffisante.`, 'alerte');
+      return { ok: false, refused: true, reasons: [`${n.name} refuse : score d’acceptation ${plan.score}/100.`], plan };
+    }
+    if (!opts.force && plan.score < 55 && !opts.acceptCounter) {
+      const lighter = plan.clauses.filter(c => TREATY_CLAUSES[c].burden <= 1.6);
+      const counterClauses = lighter.length ? lighter : [plan.clauses[0]];
+      const proposal = {
+        id: 'proposition-' + (P.seq++), neighborId: n.id, neighborName: n.name,
+        clauses: counterClauses, durationYears: Math.min(plan.durationYears, 8),
+        createdDay: this.day, expiresDay: this.day + 540, origin: 'contre-proposition',
+        text: `${n.name} veut signer, mais sans ${plan.clauses.filter(c => !counterClauses.includes(c)).map(c => TREATY_CLAUSES[c].name.toLowerCase()).join(', ') || 'engagement plus long'}.`,
+      };
+      P.proposals = P.proposals.filter(p => !(p.neighborId === n.id && p.origin === 'contre-proposition'));
+      P.proposals.push(proposal);
+      this.pushLog(`📜 Contre-proposition de ${n.name} : ${proposal.text} À décider dans Monde → Politique mondiale.`, 'info');
+      return { ok: false, counterProposal: proposal, reasons: [proposal.text], plan };
+    }
+    if (!opts.free) for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    const treaty = {
+      id: 'traite-' + (P.seq++), neighborId: n.id, neighborName: n.name,
+      name: treatyName(this.worldSeed ?? this.seed ?? 0, n.name, plan.clauses, P.seq),
+      clauses: plan.clauses, signedDay: this.day,
+      expiresDay: this.day + plan.durationYears * 360,
+      durationYears: plan.durationYears, status: 'actif',
+      origin: opts.origin || 'joueur', reputationAtSigning: P.reputation,
+      tributDirection: plan.tributDirection, tributAmount: plan.tributAmount,
+      score: plan.score,
+    };
+    P.treaties.push(treaty);
+    P.history.unshift({ day: this.day, kind: 'traite', text: treaty.name });
+    P.reputation = Math.min(100, P.reputation + 1.5 + plan.clauses.length * 0.4);
+    n.relation = Math.min(100, n.relation + 5 + plan.clauses.length * 1.5);
+    this.syncNeighborTreatyFlags(n);
+    if (plan.clauses.includes('mariage')) this.celebrateDynasticMarriage(n, treaty);
+    this.pushLog(`📜 ${treaty.name} signé pour ${plan.durationYears} ans : ${plan.clauses.map(c => TREATY_CLAUSES[c].name.toLowerCase()).join(', ')}.`, 'joie');
+    recordEvent(this, {
+      family: 'traite-' + treaty.id, category: 'gouvernance', kind: 'decision', major: plan.clauses.length >= 3,
+      title: treaty.name,
+      text: `Les sceaux sont posés devant les lignées et les marchands. ${n.name} et ton peuple s’engagent pour ${plan.durationYears} ans : ${plan.clauses.map(c => TREATY_CLAUSES[c].name.toLowerCase()).join(', ')}. La parole donnée devient une frontière invisible.`,
+      actors: [], place: n.name,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+    });
+    return { ok: true, treaty, plan };
+  }
+  celebrateDynasticMarriage(n, treaty) {
+    const culture = this.cultureOf(n.id);
+    const foreignLineage = n.name.replace(/^(Port|Haute|Belle)-?/, '') || n.name;
+    this.ensureLineage(foreignLineage);
+    const local = [...this.agents].filter(a => a.age >= 18 && a.age <= 45 && !a.partner)
+      .sort((a, b) => (b.role ? 1 : 0) - (a.role ? 1 : 0) || b.wealth - a.wealth)[0];
+    let spouse = null;
+    if (local && this.agents.length < MAX_AGENTS) {
+      spouse = this.spawn(24 + Math.floor(this.politicsRoll() * 10),
+        local.sex === 'f' ? 'm' : 'f', foreignLineage, { lineage: foreignLineage });
+      spouse.faith = this.mainReligion()?.name || spouse.faith;
+      local.partner = spouse.id; spouse.partner = local.id;
+      this.registerMarriage(local, spouse);
+      treaty.marriage = { localId: local.id, localName: local.name, spouseId: spouse.id,
+        spouseName: spouse.name, lineage: local.lineage, foreignLineage };
+      this.pushLog(`💍 Mariage dynastique : ${local.name} (${local.lineage}) épouse ${spouse.name} de ${n.name}. Les lignées se reconnaissent.`, 'joie');
+    } else {
+      const top = this.lineageSummaries(1)[0];
+      if (top) this.linkLineages(top.name, foreignLineage, 'alliance', 18);
+      treaty.marriage = { lineage: top?.name || null, foreignLineage, ceremonial: true };
+    }
+    const lineage = this.ensureLineage(foreignLineage);
+    lineage.prestige = Math.min(100, lineage.prestige + 8);
+    if (culture) culture.tension = Math.max(0, (culture.tension || 0) - 0.08);
+    return spouse;
+  }
+  breakTreaty(treatyId, opts = {}) {
+    const P = this.ensurePoliticsState();
+    const treaty = P.treaties.find(t => t.id === treatyId && t.status === 'actif');
+    if (!treaty) return { ok: false, reasons: ['Traité actif introuvable.'] };
+    const n = this.neighborRef(treaty.neighborId);
+    const remainingYears = Math.max(0, (treaty.expiresDay - this.day) / 360);
+    const severity = Math.min(24, 5 + treaty.clauses.length * 3 + remainingYears * 0.8
+      + (treaty.clauses.includes('protection') ? 5 : 0)
+      + (treaty.clauses.includes('mariage') ? 4 : 0));
+    treaty.status = 'rompu'; treaty.brokenDay = this.day;
+    P.reputation = Math.max(0, P.reputation - severity);
+    if (n) {
+      n.relation = Math.max(-100, n.relation - severity * 1.5);
+      this.syncNeighborTreatyFlags(n);
+    }
+    P.history.unshift({ day: this.day, kind: 'rupture', text: treaty.name, severity });
+    this.pushLog(`📜 Rupture du ${treaty.name} : réputation −${Math.round(severity)}, ${n?.name || treaty.neighborName} s’en souviendra.`, 'danger');
+    recordEvent(this, {
+      family: 'rupture-' + treaty.id, category: 'gouvernance', kind: 'decision', major: true,
+      title: `Rupture du ${treaty.name}`,
+      text: `Les sceaux sont brisés avant le terme. Les marchands rangent leurs balances, les lignées murmurent, et les autres peuples prennent note : ta parole vaut désormais ${Math.round(P.reputation)}/100.`,
+      actors: [], place: treaty.neighborName,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+    });
+    if (this.hasResolution('sanctions') && !opts.quiet)
+      this.imposeSanctions(1, `rupture du ${treaty.name}`, 3);
+    return { ok: true, treaty, severity };
+  }
+  acceptProposal(proposalId) {
+    const P = this.ensurePoliticsState();
+    const proposal = P.proposals.find(p => p.id === proposalId);
+    if (!proposal) return { ok: false, reasons: ['Proposition introuvable.'] };
+    if (proposal.expiresDay <= this.day) {
+      P.proposals = P.proposals.filter(p => p !== proposal);
+      return { ok: false, reasons: ['Proposition expirée.'] };
+    }
+    const res = this.signTreaty(proposal.neighborId, proposal.clauses,
+      proposal.durationYears, { force: true, origin: proposal.origin });
+    if (res.ok) P.proposals = P.proposals.filter(p => p !== proposal);
+    return res;
+  }
+  refuseProposal(proposalId) {
+    const P = this.ensurePoliticsState();
+    const proposal = P.proposals.find(p => p.id === proposalId);
+    if (!proposal) return false;
+    P.proposals = P.proposals.filter(p => p !== proposal);
+    const n = this.neighborRef(proposal.neighborId);
+    if (n) n.relation = Math.max(-100, n.relation - 3);
+    this.pushLog(`📜 Proposition de ${proposal.neighborName} refusée poliment.`, 'info');
+    return true;
+  }
+  generateRivalProposal(forceNeighborId = null) {
+    const P = this.ensurePoliticsState();
+    const candidates = (this.neighbors || []).filter(n => !n.annexed && !this.overseasBlock(n)
+      && n.relation > -15 && (!forceNeighborId || n.id === forceNeighborId)
+      && !P.proposals.some(p => p.neighborId === n.id));
+    if (!candidates.length) return null;
+    const n = candidates[Math.floor(this.politicsRoll() * candidates.length)];
+    const culture = this.cultureOf(n.id);
+    const wanted = [];
+    if (n.temperament === 'marchand' || culture?.values.artisanat > 0.62) wanted.push('commerce', 'passage');
+    if (n.temperament === 'pacifique') wanted.push('nonAgression', 'respect');
+    if (n.temperament === 'fier' && n.relation > 35) wanted.push('mariage', 'respect');
+    if (n.temperament === 'méfiant' || n.temperament === 'mefiant') wanted.push('nonAgression', 'protection');
+    if (!wanted.length) wanted.push(n.relation > 25 ? 'protection' : 'commerce');
+    const clauses = [...new Set(wanted)].filter(c => !this.hasTreatyClause(n.id, c)
+      && this.treatyPlan(n.id, [c], 8, { free: true }).reasons.length === 0).slice(0, 3);
+    if (!clauses.length) return null;
+    const proposal = {
+      id: 'proposition-' + (P.seq++), neighborId: n.id, neighborName: n.name,
+      clauses, durationYears: 6 + Math.floor(this.politicsRoll() * 7),
+      createdDay: this.day, expiresDay: this.day + 720, origin: 'rival',
+      text: `${n.name} (${n.temperament}, langue ${culture?.language || 'inconnue'}) propose ${clauses.map(c => TREATY_CLAUSES[c].name.toLowerCase()).join(', ')}.`,
+    };
+    P.proposals.push(proposal);
+    P.lastProposalDay = this.day;
+    this.pushLog(`📜 ${proposal.text} À décider dans Monde → Politique mondiale.`, 'info');
+    return proposal;
+  }
+  // ---------- Campagnes au sol ----------
+  ensureWarShape(w) {
+    if (!w || typeof w !== 'object') return w;
+    const n = this.neighborRef(w.neighborId || w.neighbor);
+    if (n) { w.neighborId = n.id; w.neighbor = n.name; }
+    w.id = w.id || 'guerre-' + (this.politics?._ready ? this.politics.seq++ : (w.startDay || this.day));
+    w.startDay = w.startDay ?? this.day;
+    w.progress = w.progress || 0;
+    w.phase = w.phase || 'marche';
+    w.originId = w.originId || 'capital';
+    w.originName = w.originName || this.placeById(w.originId)?.name || 'Capitale';
+    w.targetId = w.targetId || w.neighborId;
+    w.troops = w.troops || Math.max(20, Math.round(this.countryPop() * 0.08));
+    w.enemyTroops = w.enemyTroops || Math.max(20, Math.round((n?.pop || 200) * 0.16));
+    w.supply = typeof w.supply === 'number' ? w.supply : 1;
+    w.morale = typeof w.morale === 'number' ? w.morale : 0.72;
+    w.siegeProgress = w.siegeProgress || 0;
+    w.losses = w.losses || 0;
+    w.enemyLosses = w.enemyLosses || 0;
+    if (!Array.isArray(w.path) || w.path.length < 2) {
+      const from = this.placeById(w.originId) || CAPITAL_CENTER;
+      const to = n || CAPITAL_CENTER;
+      w.path = this.greatCirclePath(from, to, 41)
+        .filter((_, i, arr) => i % 2 === 0 || i === arr.length - 1);
+    }
+    w.km = w.km || Math.max(20, distanceKm(this.placeById(w.originId) || CAPITAL_CENTER, n || CAPITAL_CENTER));
+    w.travelDays = w.travelDays || Math.max(4, Math.ceil(w.km / 42));
+    w.arriveDay = w.arriveDay || w.startDay + w.travelDays;
+    w.commanderName = w.commanderName || 'Commandant sans nom';
+    w.armyName = w.armyName || armyName(this.worldSeed ?? this.seed ?? 0, w.originName, w.neighbor, w.startDay);
+    return w;
+  }
+  armyPosition(w) {
+    this.ensureWarShape(w);
+    let f = 0;
+    if (w.phase === 'marche') f = Math.max(0, Math.min(1, (this.day - w.startDay) / Math.max(1, w.travelDays)));
+    else if (['siege', 'bataille', 'occupation'].includes(w.phase)) f = 1;
+    else if (w.phase === 'retraite') f = Math.max(0, 1 - (this.day - (w.retreatDay || this.day)) / Math.max(1, w.travelDays));
+    const path = w.path?.length ? w.path : [CAPITAL_CENTER, CAPITAL_CENTER];
+    const at = path[Math.round(f * (path.length - 1))];
+    return { ...at, progress: f };
+  }
+  warPlan(idx, originId = 'capital') {
+    const n = this.neighborRef(idx);
+    const origin = this.placeById(originId) || this.capitalPlace();
+    const reasons = [], warnings = [];
+    if (!n) reasons.push('Voisin inconnu.');
+    if (n?.annexed) reasons.push(`${n.name} fait déjà partie de ton pays.`);
+    if (n?.allied || (n && this.hasTreatyClause(n.id, 'protection')))
+      reasons.push(`${n.name} est sous protection mutuelle : romps d’abord le traité, au prix de ta réputation.`);
+    if (n && this.hasTreatyClause(n.id, 'nonAgression'))
+      reasons.push(`Traité de non-agression actif avec ${n.name} : romps-le d’abord, au prix de ta réputation.`);
+    if (this.tierIdx < 3) reasons.push('Il faut l’échelle Ville pour lever une armée.');
+    if (n && this.overseasBlock(n)) reasons.push(this.overseasBlock(n));
+    if ((this.wars || []).length) reasons.push('Une campagne est déjà en cours.');
+    if (this.res.nourriture < this.pop * 2)
+      reasons.push('Réserves de nourriture insuffisantes pour une campagne (warning : famine probable).');
+    const km = n ? Math.max(20, distanceKm(origin, n)) : 0;
+    const infra = n ? this.bestInfrastructure(origin.id, n.id) : null;
+    const path = n ? this.greatCirclePath(origin, n, 41) : [];
+    const water = path.length
+      ? path.filter(p => terrainAtLatLon(this.planet(), p.lat, p.lon).type === 'eau').length / path.length : 0;
+    const mode = infra?.type === 'rail' ? 'rail' : water > 0.24 || n?.overseas ? 'navire'
+      : infra?.type === 'route' ? 'route' : 'marche';
+    const speed = mode === 'rail' ? 260 : mode === 'navire' ? 120 : mode === 'route' ? 72 : 42;
+    const travelDays = Math.max(4, Math.ceil(km / speed));
+    const troops = Math.max(25, Math.round(Math.min(this.countryPop() * 0.16,
+      this.militaryPower() * 0.5 + this.countB('garde') * 35)));
+    const enemyTroops = n ? Math.max(20, Math.round(n.pop * (0.13 + (n.techEra || 0) * 0.018)
+      * (n.temperament === 'fier' ? 1.18 : n.temperament === 'pacifique' ? 0.82 : 1))) : 0;
+    const cost = { nourriture: Math.round(troops * 1.8 + travelDays * 2),
+      pieces: Math.round(80 + troops * 0.45 + km / 55) };
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    if (n && enemyTroops > troops * 1.15) warnings.push(`⚠️ ${n.name} peut lever environ ${enemyTroops} combattants contre tes ${troops} : campagne risquée.`);
+    if (this.hasResolution('sanctions')) warnings.push('🚫 La résolution de sanctions est active : une annexion peut déclencher un embargo.');
+    if (this.season() === 'Hiver') warnings.push('❄️ Campagne d’hiver : ravitaillement lent, moral fragile.');
+    return { ok: reasons.length === 0, reasons, warnings, neighbor: n, origin, km,
+      infra, mode, travelDays, troops, enemyTroops, cost, path, water };
+  }
+  declareWar(idx, opts = {}) {
+    const plan = this.warPlan(idx, opts.originId || 'capital');
+    if (!plan.ok) return { ok: false, reason: plan.reasons[0], reasons: plan.reasons, plan };
+    const n = plan.neighbor;
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    // Rompre les clauses incompatibles sans les clauses de paix.
+    for (const t of this.activeTreaties(n.id)) {
+      if (t.clauses.some(c => ['commerce', 'passage', 'tribut', 'mariage'].includes(c))) {
+        t.status = 'suspendu-guerre';
+      }
+    }
+    n.relation = -80; this.syncNeighborTreatyFlags(n);
+    const commander = [...this.agents].filter(a => a.age >= 18 && a.age <= 62)
+      .sort((a, b) => ((b.talentScores?.force || 0) + (b.talentScores?.politique || 0))
+        - ((a.talentScores?.force || 0) + (a.talentScores?.politique || 0)))[0];
+    const war = this.ensureWarShape({
+      id: 'guerre-' + (this.ensurePoliticsState().seq++),
+      neighbor: n.name, neighborId: n.id, targetId: n.id,
+      originId: plan.origin.id, originName: plan.origin.name,
+      startDay: this.day, progress: 0, phase: 'marche', mode: plan.mode,
+      km: plan.km, travelDays: plan.travelDays, arriveDay: this.day + plan.travelDays,
+      path: plan.path.filter((_, i) => i % 2 === 0 || i === plan.path.length - 1),
+      troops: plan.troops, enemyTroops: plan.enemyTroops,
+      power: this.militaryPower(), enemyPower: Math.round(n.pop * 0.14 * (1 + (n.techEra || 0) * 0.16) + 40),
+      supply: 1, morale: 0.74, siegeProgress: 0, losses: 0, enemyLosses: 0,
+      commanderId: commander?.id || null, commanderName: commander?.name || 'Commandant sans nom',
+      commanderLineage: commander?.lineage || null,
+      armyName: armyName(this.worldSeed ?? this.seed ?? 0, plan.origin.name, n.name, this.day),
+      infraId: plan.infra?.id || null, warned: false, warned2: false,
+    });
+    this.wars = this.wars || [];
+    this.wars.push(war);
+    const P = this.ensurePoliticsState();
+    P.reputation = Math.max(0, P.reputation - 3);
+    this.pushLog(`⚔️ ${war.armyName} quitte ${plan.origin.name} vers ${n.name} : ${war.troops} combattants, ${plan.km.toLocaleString('fr-CA')} km, arrivée dans ${plan.travelDays} jours. Une défaite coûtera un territoire, pas la partie.`, 'danger');
+    for (const warning of plan.warnings) this.pushLog(warning, 'alerte');
+    recordEvent(this, {
+      family: 'guerre-' + war.id, category: 'gouvernance', kind: 'danger', major: true,
+      title: `Campagne contre ${n.name}`,
+      text: `${war.commanderName} mène ${war.armyName} hors de ${plan.origin.name}. Les convois de vivres suivent les routes ; à la capitale, on compte les jours avant les premières nouvelles.`,
+      actors: [war.commanderName], place: n.name,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+    });
+    return { ok: true, war, plan };
+  }
+  warBlockReason(idx) {
+    const plan = this.warPlan(idx);
+    return plan.ok ? null : plan.reasons[0];
+  }
+  negotiatePeace(opts = {}) {
+    const w = (this.wars || [])[0];
+    if (!w) return { ok: false, reasons: ['Aucune campagne en cours.'] };
+    this.ensureWarShape(w);
+    const n = this.neighborRef(w.neighborId);
+    const clauses = opts.clauses || ['nonAgression', 'respect'];
+    const tribute = opts.tribute ?? Math.max(0, Math.round((1.2 - w.progress) * 90 + w.losses * 0.4));
+    const cost = { pieces: tribute, nourriture: Math.round(w.troops * 0.35) };
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) return { ok: false, reasons: ['Il manque : ' + missing.join(', ') + '.'], cost };
+    const acceptance = 48 + w.progress * 9 + (this.ensurePoliticsState().reputation - 50) * 0.25
+      + tribute / 12 + (w.phase === 'siege' ? w.siegeProgress * 18 : 0);
+    if (!opts.force && acceptance < 42)
+      return { ok: false, refused: true, acceptance: Math.round(acceptance),
+        reasons: [`${n.name} refuse cette paix : avantage insuffisant ou indemnité trop faible.`], cost };
+    for (const [r, c] of Object.entries(cost)) this.res[r] -= c;
+    this.wars = this.wars.filter(x => x !== w);
+    if (n) n.relation = Math.max(-45, Math.min(35, n.relation + 28));
+    const treatyRes = this.signTreaty(w.neighborId, clauses, opts.durationYears || 12,
+      { force: true, free: true, origin: 'paix' });
+    const P = this.ensurePoliticsState();
+    P.reputation = Math.min(100, P.reputation + 3);
+    P.history.unshift({ day: this.day, kind: 'paix', text: `Paix avec ${w.neighbor}`, losses: w.losses });
+    this.pushLog(`🕊️ Paix négociée avec ${w.neighbor} après ${Math.round((this.day - w.startDay) / 30)} mois : indemnité ${tribute} pièces, traité de ${clauses.map(c => TREATY_CLAUSES[c].name.toLowerCase()).join(', ')}.`, 'joie');
+    recordEvent(this, {
+      family: 'paix-' + w.id, category: 'gouvernance', kind: 'decision', major: true,
+      title: `Paix avec ${w.neighbor}`,
+      text: `Les tambours se taisent. ${w.commanderName} ramène les survivants, les lignées comptent leurs morts, et les sceaux remplacent les lances pour douze ans.`,
+      actors: [w.commanderName], place: w.neighbor,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+    });
+    return { ok: true, war: w, treaty: treatyRes.treaty, cost, acceptance: Math.round(acceptance) };
+  }
+  annexNeighborAfterSiege(w, n) {
+    n.annexed = true; n.relation = 20;
+    this.settlements = this.settlements || [];
+    const annexedPlace = { id: 'implantation-' + (this._nextPlaceSeq++),
+      type: n.overseas ? 'colonie' : 'village', name: n.name, pop: n.pop,
+      x: n.x, y: n.y, lat: n.lat, lon: n.lon, continentId: n.continentId,
+      rareBiome: n.rareBiome || null,
+      overseas: !!n.overseas, foundedDay: this.day, annexed: true, level: 1 };
+    this.settlements.push(annexedPlace);
+    this.ensureTerritoryState(); this.ensurePeopleState();
+    if (this.people.cultures[n.id]) {
+      this.people.cultures[annexedPlace.id] = { ...this.people.cultures[n.id],
+        placeId: annexedPlace.id, tension: 0.42 };
+      this.people.educationPlaces[annexedPlace.id] =
+        this.people.educationPlaces[n.id] || { literacy: 0.2, mobility: 0.3, brainDrain: 0 };
+    } else this.ensureCultureEducation({ ...annexedPlace, kind: 'implantation' });
+    for (const t of this.activeTreaties(n.id)) t.status = 'termine-annexion';
+    this.pushLog(`🏳️ ${n.name} capitule après le siège et rejoint ton pays. Sa culture reste distincte ; la reconstruction commence.`, 'joie');
+    recordEvent(this, {
+      family: 'annexion-' + w.id, category: 'gouvernance', kind: 'tier', major: true,
+      title: `${n.name} rejoint le pays`,
+      text: `Après ${Math.round((this.day - w.startDay) / 30)} mois de campagne et ${w.losses} morts de ton côté, les portes s’ouvrent. On ne gouverne pas un peuple annexé comme une page blanche : sa langue et ses fêtes demeurent.`,
+      actors: [w.commanderName], place: n.name,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+    });
+    if (this.hasResolution('sanctions'))
+      this.imposeSanctions(1, `annexion de ${n.name}`, 3);
+    return annexedPlace;
+  }
+  warTick() {
+    if (!this.wars?.length) return;
+    const w = this.ensureWarShape(this.wars[0]);
+    const n = this.neighborRef(w.neighborId);
+    if (!n) { this.wars.shift(); return; }
+    // Marche quotidienne visible ; bataille et ravitaillement au mois.
+    if (w.phase === 'marche' && this.day >= w.arriveDay) {
+      w.phase = 'siege';
+      this.pushLog(`⚔️ ${w.armyName} arrive devant ${n.name} : le siège commence. Ravitaillement ${Math.round(w.supply * 100)} %, moral ${Math.round(w.morale * 100)} %.`, 'danger');
+    }
+    if (this.day % 30 !== 0) return;
+    const infra = (this.infrastructures || []).find(i => i.id === w.infraId);
+    const supplyGain = infra && infra.construction <= 0 ? 0.16 : 0.05;
+    const weather = this.season() === 'Hiver' ? 0.78 : this.season() === 'Été' ? 1.08 : 1;
+    w.supply = Math.max(0.12, Math.min(1.15, w.supply + supplyGain
+      - 0.11 - (w.phase === 'siege' ? 0.05 : 0) - (this.season() === 'Hiver' ? 0.05 : 0)));
+    w.morale = Math.max(0.18, Math.min(1, w.morale + (w.supply - 0.55) * 0.08
+      + ((this.avgMood ?? 55) - 55) * 0.0015 - this.unrest * 0.0008));
+    this.res.nourriture = Math.max(0, this.res.nourriture - this.pop * 0.18 - w.troops * 0.22);
+    this.res.pieces = Math.max(0, this.res.pieces - 8 - this.tierIdx * 6 - w.troops * 0.035);
+    this.unrest = Math.min(100, (this.unrest || 0) + 0.65);
+    if (w.phase === 'marche') {
+      w.progress += 0.08 * weather;
+      return;
+    }
+    if (!['siege', 'bataille', 'occupation'].includes(w.phase)) return;
+    w.phase = 'bataille';
+    const terrain = terrainAtLatLon(this.planet(), n.lat, n.lon).type;
+    const terrainFactor = terrain === 'montagne' ? 0.78 : terrain === 'foret' ? 0.9
+      : terrain === 'desert' ? 0.86 : 1;
+    const culture = this.cultureOf(n.id);
+    const defense = 1 + (culture?.traits.includes('independance') ? 0.14 : 0)
+      + (n.temperament === 'fier' ? 0.12 : 0);
+    const playerPower = w.troops * (0.72 + w.supply * 0.38) * (0.7 + w.morale * 0.45)
+      * terrainFactor * weather * (1 + (this.has('ingenierie') ? 0.08 : 0)
+      + (this.has('electricite') ? 0.1 : 0));
+    const enemyPower = w.enemyTroops * defense * (1 + (n.techEra || 0) * 0.07)
+      * (0.9 + rivalPace(this.year(), this.difficulty) * 0.18);
+    const ratio = playerPower / Math.max(1, enemyPower);
+    const roll = 0.82 + this.politicsRoll() * 0.36;
+    const battleDelta = Math.max(-0.85, Math.min(0.85,
+      Math.log(Math.max(0.2, ratio * roll)) * 0.55));
+    w.progress += battleDelta;
+    w.siegeProgress = Math.max(0, Math.min(1, w.siegeProgress
+      + Math.max(-0.025, battleDelta) * 0.22 + (w.supply > 0.65 ? 0.025 : -0.02)));
+    const losses = Math.max(1, Math.round(w.troops * (0.012 + Math.max(0, 1.15 - ratio) * 0.025)));
+    const enemyLosses = Math.max(1, Math.round(w.enemyTroops * (0.01 + Math.max(0, Math.log(Math.max(1, ratio))) * 0.025)));
+    w.troops = Math.max(0, w.troops - losses);
+    w.enemyTroops = Math.max(0, w.enemyTroops - enemyLosses);
+    w.losses += losses; w.enemyLosses += enemyLosses;
+    this.stats.morts += losses;
+    if (this.aggregatePop > losses) this.aggregatePop -= losses;
+    else {
+      // Les lignées paient aussi : un héritier notable peut tomber,
+      // jamais en masse ni sans trace dans l'archive.
+      const heir = [...this.agents].filter(a => a.age >= 16 && a.age <= 48
+        && (a.childrenIds?.length || a.role || a.id === w.commanderId))
+        .sort((a, b) => (b.role ? 1 : 0) - (a.role ? 1 : 0))[0];
+      if (heir && this.agents.length > 35 && this.politicsRoll() < 0.42) {
+        heir.crisisMarks = [...(heir.crisisMarks || []), `campagne contre ${n.name}`];
+        const lineage = this.ensureLineage(heir.lineage, heir);
+        lineage.crisisMarks = [...new Set([...(lineage.crisisMarks || []), `guerre contre ${n.name}`])];
+        this.registerDeath(heir);
+        this.agents = this.agents.filter(a => a.id !== heir.id);
+        const partner = this.agents.find(a => a.id === heir.partner);
+        if (partner) partner.partner = null;
+        this.pushLog(`🕯️ ${heir.name}, de la lignée ${heir.lineage}, tombe devant ${n.name}. Sa maison portera le deuil.`, 'mort');
+      } else if (this.agents.length > 30) {
+        const idx = Math.floor(this.politicsRoll() * this.agents.length);
+        const [gone] = this.agents.splice(idx, 1);
+        if (gone) this.registerDeath(gone);
+      }
+    }
+    if (w.siegeProgress >= 1 || w.progress >= 3 || w.enemyTroops <= Math.max(8, n.pop * 0.025)) {
+      w.phase = 'occupation';
+      this.wars = this.wars.filter(x => x !== w);
+      this.annexNeighborAfterSiege(w, n);
+      const P = this.ensurePoliticsState();
+      P.history.unshift({ day: this.day, kind: 'annexion', text: n.name, losses: w.losses });
+    } else if (w.progress <= -3 || w.troops <= Math.max(8, this.countryPop() * 0.012) || w.supply <= 0.14 && w.morale < 0.28) {
+      w.phase = 'retraite'; w.retreatDay = this.day;
+      this.wars = this.wars.filter(x => x !== w);
+      const sorted = [...(this.settlements || [])].sort((a, b) => a.pop - b.pop);
+      const lost = sorted[0];
+      if (lost) this.settlements = this.settlements.filter(st => st !== lost);
+      this.res.pieces = Math.max(0, this.res.pieces * 0.68);
+      n.relation = -55;
+      this.pushLog(`Défaite devant ${n.name} : ${lost ? lost.name + ' est perdue, ' : ''}le trésor est pillé. La civilisation se relève, cicatrisée mais debout.`, 'danger');
+      recordEvent(this, {
+        family: 'defaite-' + w.id, category: 'gouvernance', kind: 'danger', major: true,
+        title: `Défaite devant ${n.name}`,
+        text: `${w.armyName} reflue par les routes du ravitaillement. On pleure ${w.losses} morts, on reconstruit les greniers, et la chronique refuse d’en faire une fin.`,
+        actors: [w.commanderName], place: n.name,
+        context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+      });
+    } else if (w.progress < -1.5 && !w.warned) {
+      w.warned = true;
+      this.pushLog(`⚠️ La campagne contre ${n.name} tourne mal : ravitaillement ${Math.round(w.supply * 100)} %, moral ${Math.round(w.morale * 100)} %. Négocie une paix ou prépare-toi à perdre un territoire.`, 'danger');
+    } else if (w.progress < -2.4 && !w.warned2) {
+      w.warned2 = true;
+      this.pushLog(`🚨 Dernier avertissement : la défaite contre ${n.name} est proche. Un territoire et le trésor sont en jeu — jamais la partie.`, 'danger');
+    }
+  }
+  // ---------- Assemblée planétaire ----------
+  assemblyUnlocked() {
+    return this.tierIdx >= 4 || this.has('electricite')
+      || (this.tierIdx >= 3 && this.has('imprimerie') && this.countryPop() >= 900);
+  }
+  assemblySeats() {
+    const seats = [{
+      id: 'capital', name: 'Ton peuple', pop: this.countryPop(), player: true,
+      culture: this.cultureOf('capital'), relation: 100,
+      weight: 1 + Math.log10(Math.max(10, this.countryPop())) * 1.7 + this.tierIdx * 0.55,
+    }];
+    for (const n of this.neighbors || []) {
+      if (n.annexed) continue;
+      seats.push({
+        id: n.id, name: n.name, pop: n.pop, neighbor: n, relation: n.relation,
+        culture: this.cultureOf(n.id), temperament: n.temperament,
+        weight: 1 + Math.log10(Math.max(10, n.pop)) * 1.45 + (n.techEra || 0) * 0.45,
+      });
+    }
+    const total = seats.reduce((sum, s) => sum + s.weight, 0) || 1;
+    for (const seat of seats) seat.share = seat.weight / total;
+    return seats;
+  }
+  hasResolution(id) {
+    return this.ensurePoliticsState().assembly.active
+      .some(r => r.id === id && r.untilDay > this.day);
+  }
+  resolutionPlan(id) {
+    const P = this.ensurePoliticsState();
+    const def = RESOLUTIONS[id];
+    const reasons = [];
+    if (!def) reasons.push('Résolution inconnue.');
+    if (!this.assemblyUnlocked())
+      reasons.push('Assemblée planétaire dès l’ère moderne : Cité, ou Ville lettrée de 900 habitants, ou Électricité.');
+    if (def && this.hasResolution(id)) reasons.push('Résolution déjà active.');
+    const campaign = P.assembly.campaigns[id] || 0;
+    const seats = this.assemblySeats();
+    const votes = seats.map(seat => {
+      if (seat.player) return { ...seat, support: 100, yes: true };
+      const n = seat.neighbor;
+      let support = 42 + n.relation * 0.28 + (P.reputation - 50) * 0.22 + campaign;
+      support += def?.support?.[n.temperament] || 0;
+      const culture = seat.culture;
+      if (culture) {
+        if (id === 'cultures') support += (culture.values.ouverture - 0.5) * 34;
+        if (id === 'commerce') support += (culture.values.artisanat - 0.5) * 28;
+        if (id === 'especes') support += culture.traits.includes('terre') || culture.traits.includes('mer') ? 9 : 0;
+        if (id === 'sante') support += (culture.values.savoir - 0.5) * 18;
+      }
+      if (this.hasTreatyClause(n.id, 'respect') && id === 'cultures') support += 10;
+      if (this.hasTreatyClause(n.id, 'commerce') && id === 'commerce') support += 10;
+      if (this.hasTreatyClause(n.id, 'protection')) support += 6;
+      if (this.activeOutbreak() && id === 'sante') support += 18;
+      if (id === 'sanctions' && (this.wars || []).length) support -= 8;
+      support = Math.max(0, Math.min(100, Math.round(support)));
+      return { ...seat, support, yes: support >= 50 };
+    });
+    const yesWeight = votes.filter(v => v.yes).reduce((sum, v) => sum + v.weight, 0);
+    const totalWeight = votes.reduce((sum, v) => sum + v.weight, 0) || 1;
+    const yesShare = yesWeight / totalWeight;
+    const cost = { pieces: Math.round(120 + this.tierIdx * 70 + (def?.burden || 1) * 60),
+      savoir: Math.round(60 + this.tierIdx * 45) };
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: reasons.length === 0, reasons, id, def, seats: votes,
+      yesShare, yesPercent: Math.round(yesShare * 100), campaign, cost,
+      passed: yesShare >= 0.5 };
+  }
+  campaignResolution(id) {
+    const P = this.ensurePoliticsState();
+    const plan = this.resolutionPlan(id);
+    if (!plan.def) return { ok: false, reasons: plan.reasons, plan };
+    if (!this.assemblyUnlocked()) return { ok: false, reasons: plan.reasons, plan };
+    const cost = { pieces: Math.round(45 + this.tierIdx * 25), foi: 12 };
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) return { ok: false, reasons: ['Il manque : ' + missing.join(', ') + '.'], plan, cost };
+    for (const [r, c] of Object.entries(cost)) this.res[r] -= c;
+    P.assembly.campaigns[id] = Math.min(24, (P.assembly.campaigns[id] || 0) + 7);
+    this.pushLog(`🏛️ Campagne diplomatique pour « ${plan.def.name} » : délégations, traductions, promesses de ports et de remèdes.`, 'info');
+    return { ok: true, plan: this.resolutionPlan(id), cost };
+  }
+  proposeResolution(id) {
+    const P = this.ensurePoliticsState();
+    const plan = this.resolutionPlan(id);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    if (!P.assembly.foundedDay) {
+      P.assembly.foundedDay = this.day;
+      this.pushLog(`🏛️ ${P.assembly.name} siège pour la première fois : nations et cultures votent à voix pondérée.`, 'tier');
+    }
+    const record = {
+      id, name: plan.def.name, proposedDay: this.day,
+      yesPercent: plan.yesPercent, passed: plan.passed,
+      untilDay: plan.passed ? this.day + 360 * 5 : this.day,
+      votes: plan.seats.map(v => ({ id: v.id, name: v.name, support: v.support,
+        yes: v.yes, share: Math.round(v.share * 1000) / 1000 })),
+    };
+    P.assembly.resolutions.unshift(record);
+    P.assembly.resolutions = P.assembly.resolutions.slice(0, 24);
+    P.assembly.campaigns[id] = 0;
+    if (plan.passed) {
+      P.assembly.active = P.assembly.active.filter(r => r.id !== id);
+      P.assembly.active.push(record);
+      P.reputation = Math.min(100, P.reputation + 4);
+      for (const seat of plan.seats.filter(v => !v.player && v.yes)) {
+        const n = this.neighborRef(seat.id);
+        if (n) n.relation = Math.min(100, n.relation + 3);
+      }
+      this.pushLog(`🏛️ Résolution adoptée : ${plan.def.icon} ${plan.def.name} (${plan.yesPercent} % des voix pondérées), en vigueur 5 ans.`, 'joie');
+    } else {
+      P.reputation = Math.max(0, P.reputation - 1.5);
+      this.pushLog(`🏛️ Résolution rejetée : ${plan.def.icon} ${plan.def.name} (${plan.yesPercent} % des voix). Campagne auprès des indécis, puis reviens.`, 'alerte');
+    }
+    recordEvent(this, {
+      family: 'resolution-' + id + '-' + this.day, category: 'gouvernance',
+      kind: 'decision', major: true,
+      title: `${plan.def.name} ${plan.passed ? 'adoptée' : 'rejetée'}`,
+      text: `À ${P.assembly.name}, les interprètes courent d’une langue à l’autre. Le vote pondéré donne ${plan.yesPercent} % de oui : ${plan.def.effect}`,
+      actors: [], place: P.assembly.name,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+    });
+    return { ok: true, passed: plan.passed, record, plan };
+  }
+  imposeSanctions(level = 1, reason = 'violation du droit des peuples', years = 3) {
+    const P = this.ensurePoliticsState();
+    const sanctions = P.assembly.sanctions;
+    sanctions.level = Math.max(sanctions.level || 0, Math.min(3, level));
+    sanctions.untilDay = Math.max(sanctions.untilDay || 0, this.day + years * 360);
+    sanctions.reason = reason;
+    sanctions.defied = false;
+    this.pushLog(`🚫 Sanctions internationales niveau ${sanctions.level} : ${reason}. Commerce ralenti pendant ${years} ans, sauf conformité négociée.`, 'danger');
+    return sanctions;
+  }
+  sanctionAction(action) {
+    const P = this.ensurePoliticsState();
+    const sanctions = P.assembly.sanctions;
+    if (!sanctions.level || sanctions.untilDay <= this.day)
+      return { ok: false, reasons: ['Aucune sanction active.'] };
+    if (action === 'conformer') {
+      const cost = { pieces: 180 * sanctions.level + this.tierIdx * 60,
+        nourriture: 120 * sanctions.level };
+      const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+        .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+      if (missing.length) return { ok: false, reasons: ['Il manque : ' + missing.join(', ') + '.'], cost };
+      for (const [r, c] of Object.entries(cost)) this.res[r] -= c;
+      sanctions.level = Math.max(0, sanctions.level - 1);
+      if (!sanctions.level) sanctions.untilDay = this.day;
+      P.reputation = Math.min(100, P.reputation + 5);
+      this.pushLog('🏛️ Conformité aux sanctions : réparations versées, inspecteurs accueillis, embargo allégé.', 'joie');
+      return { ok: true, cost, sanctions };
+    }
+    if (action === 'defier') {
+      sanctions.defied = true;
+      sanctions.untilDay += 360;
+      P.reputation = Math.max(0, P.reputation - 6);
+      this.unrest = Math.min(100, this.unrest + 3);
+      this.pushLog('🚫 Tu défies les sanctions : les ports étrangers se ferment un an de plus, mais les nationalistes applaudissent.', 'danger');
+      return { ok: true, sanctions };
+    }
+    return { ok: false, reasons: ['Action inconnue.'] };
+  }
+
+  // ---------- Âges d'or et décadences ----------
+  cycleIndicators() {
+    const svc = this.services();
+    const literacy = this.literacyOf('capital');
+    const culture = this.cultureEffects('capital');
+    const prosperity = Math.max(0, Math.min(100,
+      34 + svc.index * 34 + Math.min(18, this.res.pieces / Math.max(30, this.countryPop()) * 18)
+      + (this.foodRatio > 0.95 ? 10 : this.foodRatio * 6) - (this._deficit ? 14 : 0)));
+    const cultureScore = Math.max(0, Math.min(100,
+      28 + literacy * 42 + svc.culture * 24 + Math.max(0, culture.mood) * 2));
+    const stability = Math.max(0, Math.min(100,
+      72 - this.unrest * 0.65 - this.inequality * 24
+      + ((this.avgMood ?? 55) - 55) * 0.45 - ((this.wars || []).length ? 12 : 0)));
+    const education = Math.round(literacy * 100);
+    const score = Math.round(prosperity * 0.34 + cultureScore * 0.27
+      + stability * 0.27 + education * 0.12);
+    return { prosperity: Math.round(prosperity), culture: Math.round(cultureScore),
+      stability: Math.round(stability), education, score };
+  }
+  updateCycle(announce = true) {
+    const P = this.ensurePoliticsState();
+    const ind = this.cycleIndicators();
+    const c = P.cycle;
+    const ageYears = Math.max(0, (this.day - (c.sinceDay || 0)) / 360);
+    // Corruption : elle monte avec richesse, taxes lourdes et longue
+    // maturité ; éducation et aide sociale la freinent.
+    const corruptionTarget = Math.max(0.02, Math.min(0.92,
+      0.08 + Math.max(0, this.laws.taxes - 18) * 0.012 + this.inequality * 0.34
+      + (c.phase === 'ageOr' ? ageYears * 0.018 : 0)
+      + (c.phase === 'maturite' ? ageYears * 0.012 : 0)
+      - this.literacyOf('capital') * 0.22 - this.laws.aideSociale * 0.0015));
+    c.corruption += (corruptionTarget - c.corruption) * 0.08;
+    c.score = ind.score - c.corruption * 18;
+    c.indicators = ind;
+    let next = c.phase;
+    if (c.phase === 'essor' && ind.score >= 68 && ageYears >= 2) next = 'ageOr';
+    else if (c.phase === 'ageOr' && (ageYears >= 9 || c.corruption > 0.46 || ind.score < 58)) next = 'maturite';
+    else if (c.phase === 'maturite' && (c.corruption > 0.52 || ind.score < 48 || this.inequality > 0.62)) next = 'decadence';
+    else if (c.phase === 'decadence' && ind.score < 34 && this.unrest > 48) next = 'effondrement';
+    else if (c.phase === 'decadence' && ind.score >= 62 && c.corruption < 0.34) next = 'renouveau';
+    else if (c.phase === 'effondrement' && ageYears >= 2) next = 'renouveau';
+    else if (c.phase === 'renouveau' && ind.score >= 70 && ageYears >= 3) next = 'ageOr';
+    else if (c.phase === 'renouveau' && ageYears >= 8) next = 'essor';
+    if (next !== c.phase) {
+      const previous = c.phase;
+      c.phase = next; c.sinceDay = this.day;
+      c.history.unshift({ day: this.day, from: previous, to: next, score: ind.score });
+      c.history = c.history.slice(0, 24);
+      if (announce && this.day > 360) {
+        const def = CYCLE_PHASES[next];
+        this.pushLog(`${def.icon} ${def.name} : ${def.desc} (prospérité ${ind.prosperity}, culture ${ind.culture}, stabilité ${ind.stability}, corruption ${Math.round(c.corruption * 100)} %).`, next === 'ageOr' || next === 'renouveau' ? 'tier' : 'alerte');
+        recordEvent(this, {
+          family: 'cycle-' + next + '-' + this.day, category: 'gouvernance',
+          kind: next === 'ageOr' ? 'joie' : 'decision', major: true,
+          title: def.name,
+          text: `${def.desc} Les indicateurs parlent : prospérité ${ind.prosperity}, culture ${ind.culture}, stabilité ${ind.stability}, éducation ${ind.education} %. Une génération regarde l’autre et comprend que rien n’est acquis.`,
+          actors: [], place: null,
+          context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+        });
+      }
+      if (next === 'effondrement') {
+        // Perte partielle et graduée, jamais la partie.
+        this.res.pieces *= 0.72;
+        this.unrest = Math.min(100, this.unrest + 10);
+        if (this.aggregatePop > 0) this.aggregatePop *= 0.96;
+      }
+      if (next === 'ageOr') this.favor = Math.min(this.favorMax(), (this.favor || 0) + 8);
+    }
+    return c;
+  }
+  cycleActionPlan(action) {
+    const P = this.ensurePoliticsState();
+    const reasons = [];
+    if (this.day - P.cycle.lastDecisionDay < 360)
+      reasons.push('Une grande réforme par an suffit : les institutions doivent digérer.');
+    const plans = {
+      reforme: { name: 'Réforme anti-corruption', icon: '🧹',
+        cost: { pieces: 140 + this.tierIdx * 80, savoir: 60 },
+        desc: 'Audits publics, rotation des charges, corruption en baisse.' },
+      redistribution: { name: 'Redistribution', icon: '🍞',
+        cost: { pieces: 180 + this.countryPop() * 0.08 },
+        desc: 'Greniers ouverts et aide ciblée : inégalités et agitation en baisse.' },
+      mecenat: { name: 'Mécénat d’âge d’or', icon: '🎭',
+        cost: { pieces: 160 + this.tierIdx * 70, foi: 20 },
+        desc: 'Artistes, bibliothèques et fêtes : culture et fierté en hausse.' },
+      austerite: { name: 'Austérité de crise', icon: '🪙',
+        cost: { nourriture: 120 },
+        desc: 'Trésor protégé, mais moral et services sous tension.' },
+    };
+    const plan = plans[action];
+    if (!plan) reasons.push('Décision inconnue.');
+    const missing = plan ? Object.entries(plan.cost)
+      .filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${Math.ceil(c - this.res[r])} ${r}`) : [];
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: reasons.length === 0, reasons, action, ...plan,
+      cost: Object.fromEntries(Object.entries(plan?.cost || {}).map(([r, c]) => [r, Math.ceil(c)])) };
+  }
+  actOnCycle(action) {
+    const plan = this.cycleActionPlan(action);
+    if (!plan.ok) return plan;
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    const P = this.ensurePoliticsState();
+    P.cycle.lastDecisionDay = this.day;
+    if (action === 'reforme') {
+      P.cycle.corruption = Math.max(0.02, P.cycle.corruption - 0.22);
+      P.reputation = Math.min(100, P.reputation + 3);
+      this.unrest = Math.max(0, this.unrest - 4);
+    } else if (action === 'redistribution') {
+      this.inequality = Math.max(0, this.inequality - 0.18);
+      this.unrest = Math.max(0, this.unrest - 8);
+      this._boostMood?.(3);
+    } else if (action === 'mecenat') {
+      this.attractivityBonus = Math.min(16, (this.attractivityBonus || 0) + 4);
+      this.favor = Math.min(this.favorMax(), (this.favor || 0) + 5);
+      this._boostMood?.(4);
+    } else if (action === 'austerite') {
+      this.res.pieces += 120 + this.tierIdx * 60;
+      this.unrest = Math.min(100, this.unrest + 6);
+      this._boostMood?.(-3);
+    }
+    this.pushLog(`${plan.icon} ${plan.name} : ${plan.desc}`, 'info');
+    this.updateCycle(true);
+    return { ok: true, plan, cycle: P.cycle };
+  }
+  politicsTick() {
+    const P = this.ensurePoliticsState();
+    // Expirations et propositions, au rythme des jours sans coût notable.
+    let changed = false;
+    for (const treaty of P.treaties) {
+      if (treaty.status === 'actif' && treaty.expiresDay <= this.day) {
+        treaty.status = 'expire'; changed = true;
+        const n = this.neighborRef(treaty.neighborId);
+        if (n) this.syncNeighborTreatyFlags(n);
+        this.pushLog(`📜 ${treaty.name} arrive à son terme. Renouveler, élargir ou laisser les peuples respirer ?`, 'info');
+      }
+    }
+    const proposalsBefore = P.proposals.length;
+    P.proposals = P.proposals.filter(p => p.expiresDay > this.day);
+    if (P.proposals.length !== proposalsBefore) changed = true;
+    if (this.day % 30 !== 0) return;
+    P.reputation += (50 - P.reputation) * 0.012;
+    // Effets mensuels bornés des traités.
+    for (const treaty of this.activeTreaties()) {
+      const n = this.neighborRef(treaty.neighborId);
+      if (!n || n.annexed) continue;
+      if (treaty.clauses.includes('commerce'))
+        this.res.pieces += Math.min(90, 2.5 + n.pop * 0.008 + this.tierIdx * 1.4)
+          * this.politicsEffects().trade;
+      if (treaty.clauses.includes('tribut') && this.day % 360 < 30) {
+        const amount = treaty.tributAmount || 20;
+        if (treaty.tributDirection === 'recoit') this.res.pieces += amount;
+        else this.res.pieces = Math.max(0, this.res.pieces - amount);
+      }
+      if (treaty.clauses.includes('respect')) {
+        const culture = this.cultureOf(n.id);
+        if (culture) culture.tension = Math.max(0, (culture.tension || 0) - 0.006);
+        for (const st of this.settlements || []) {
+          const c = this.cultureOf(st.id);
+          if (c) c.tension = Math.max(0, (c.tension || 0) - 0.003);
+        }
+      }
+      if (treaty.clauses.includes('protection'))
+        this.attractivityBonus = Math.min(14, (this.attractivityBonus || 0) + 0.03);
+    }
+    // Résolutions expirées.
+    const activeBefore = P.assembly.active.length;
+    P.assembly.active = P.assembly.active.filter(r => r.untilDay > this.day);
+    if (P.assembly.active.length !== activeBefore)
+      this.pushLog('🏛️ Une résolution de l’assemblée arrive à son terme.', 'info');
+    if (P.assembly.sanctions.level > 0 && P.assembly.sanctions.untilDay <= this.day) {
+      P.assembly.sanctions.level = 0;
+      this.pushLog('🚫 Les sanctions internationales prennent fin. Les ports rouvrent.', 'joie');
+    }
+    // Les rivaux proposent, rarement, selon culture et confiance.
+    if (this.countryPop() >= 80 && this.day - P.lastProposalDay > 720
+      && P.proposals.length < 2 && this.politicsRoll() < 0.24)
+      this.generateRivalProposal();
+    this.updateCycle(true);
+    void changed;
+  }
+
   // ---------- diplomatie, guerre, alertes (décisions Pablo 2026-12-30) ----------
   // Conquêtes et alliances possibles ; on peut perdre des territoires,
   // jamais la partie. Alertes graduées avant toute perte majeure.
   militaryPower() {
     const allies = (this.neighbors || []).filter(n => n.allied && !n.annexed).length;
+    const protectedPop = this.activeTreaties().filter(t => t.clauses.includes('protection'))
+      .reduce((sum, t) => sum + (this.neighborRef(t.neighborId)?.pop || 0), 0);
     return Math.round(this.countryPop() * 0.08 + this.countB('garde') * 60
       + (this.has('ingenierie') ? this.countryPop() * 0.03 : 0)
       + (this.has('electricite') ? this.countryPop() * 0.05 : 0)
-      + allies * this.countryPop() * 0.025);
+      + allies * this.countryPop() * 0.025 + protectedPop * 0.018);
   }
   proposeAlliance(idx) {
     const n = this.neighbors[idx];
     if (!n || n.allied || n.annexed || n.relation < 45 || this.tierIdx < 2 || this.overseasBlock(n)) return false;
-    n.allied = true; n.relation = Math.min(100, n.relation + 10);
-    this.pushLog(`Alliance scellée avec ${n.name} : commerce, défense mutuelle et fêtes communes.`, 'joie');
-    return true;
-  }
-  warBlockReason(idx) {
-    const n = this.neighbors[idx];
-    if (!n) return 'Voisin inconnu.';
-    if (n.annexed) return `${n.name} fait déjà partie de ton pays.`;
-    if (n.allied) return `${n.name} est ton allié : romps d’abord l’alliance.`;
-    if (this.tierIdx < 3) return 'Il faut l’échelle Ville pour lever une armée.';
-    if (this.overseasBlock(n)) return this.overseasBlock(n);
-    if ((this.wars || []).length) return 'Une campagne est déjà en cours.';
-    if (this.res.nourriture < this.pop * 2) return 'Réserves de nourriture insuffisantes pour une campagne (warning : famine probable).';
-    return null;
-  }
-  declareWar(idx) {
-    const reason = this.warBlockReason(idx);
-    if (reason) return { ok: false, reason };
-    const n = this.neighbors[idx];
-    n.relation = -80; n.tradeDeal = false;
-    this.wars = this.wars || [];
-    this.wars.push({ neighbor: n.name, startDay: this.day, progress: 0,
-      power: this.militaryPower(), enemyPower: Math.round(n.pop * 0.14 * (1 + (n.techEra || 0) * 0.16) + 40) });
-    this.pushLog(`⚠️ Guerre déclarée à ${n.name}. Campagne longue : surveille nourriture, moral et trésor — une défaite coûtera un territoire, pas la partie.`, 'danger');
-    return { ok: true };
-  }
-  warTick() {
-    if (!this.wars?.length || this.day % 30 !== 0) return;
-    const w = this.wars[0];
-    const n = this.neighbors.find(x => x.name === w.neighbor);
-    if (!n) { this.wars.shift(); return; }
-    this.res.nourriture = Math.max(0, this.res.nourriture - this.pop * 0.22);
-    this.res.pieces = Math.max(0, this.res.pieces - 8 - this.tierIdx * 6 - this.pop * 0.01);
-    // Coût humain mensuel : soldats et civils, jamais gratuit (point 13).
-    const losses = Math.max(1, Math.round(this.pop * 0.0016));
-    if (this.aggregatePop > losses) this.aggregatePop -= losses;
-    else if (this.agents.length > 30) this.agents.splice(Math.floor(this.rng() * this.agents.length), 1);
-    this.stats.morts += losses;
-    this.unrest = Math.min(100, (this.unrest || 0) + 0.7);
-    w.losses = (w.losses || 0) + losses;
-    w.power = this.militaryPower();
-    const ratio = w.power / Math.max(1, w.enemyPower);
-    w.progress += (ratio - 0.85) * this.rand(0.6, 1.4);
-    if (w.progress >= 3) {
-      n.annexed = true; n.relation = 20;
-      this.settlements = this.settlements || [];
-      const annexedPlace = { id: 'implantation-' + (this._nextPlaceSeq++),
-        type: n.overseas ? 'colonie' : 'village', name: n.name, pop: n.pop,
-        x: n.x, y: n.y, lat: n.lat, lon: n.lon, continentId: n.continentId,
-        rareBiome: n.rareBiome || null,
-        overseas: !!n.overseas, foundedDay: this.day, annexed: true, level: 1 };
-      this.settlements.push(annexedPlace);
-      this.ensureTerritoryState(); this.ensurePeopleState();
-      if (this.people.cultures[n.id]) {
-        this.people.cultures[annexedPlace.id] = { ...this.people.cultures[n.id],
-          placeId: annexedPlace.id, tension: 0.35 };
-        this.people.educationPlaces[annexedPlace.id] =
-          this.people.educationPlaces[n.id] || { literacy: 0.2, mobility: 0.3, brainDrain: 0 };
-      } else this.ensureCultureEducation({ ...annexedPlace, kind: 'implantation' });
-      this.wars.shift();
-      this.pushLog(`🏳️ ${n.name} est annexée après ${Math.round((this.day - w.startDay) / 30)} mois de campagne. Son peuple rejoint ton pays.`, 'joie');
-    } else if (w.progress <= -3) {
-      this.wars.shift();
-      const sorted = [...(this.settlements || [])].sort((a, b) => a.pop - b.pop);
-      const lost = sorted[0];
-      if (lost) this.settlements = this.settlements.filter(st => st !== lost);
-      this.res.pieces = Math.max(0, this.res.pieces * 0.6);
-      this.pushLog(`Défaite face à ${n.name} : ${lost ? lost.name + ' est perdue, ' : ''}le trésor est pillé. La civilisation se relève, cicatrisée mais debout.`, 'danger');
-    } else if (w.progress < -1.5 && !w.warned) {
-      w.warned = true;
-      this.pushLog(`⚠️ La campagne contre ${n.name} tourne mal : renforce la garde, les réserves et le moral, ou prépare-toi à perdre un territoire.`, 'danger');
-    } else if (w.progress < -2.4 && !w.warned2) {
-      w.warned2 = true;
-      this.pushLog(`🚨 Dernier avertissement : la défaite contre ${n.name} est proche. Un territoire et le trésor sont en jeu — jamais la partie.`, 'danger');
-    }
+    const res = this.signTreaty(n.id, ['protection', 'nonAgression', 'respect'], 15,
+      { force: true, free: true, origin: 'alliance' });
+    return res.ok;
   }
   // Alertes graduées et explicites (jamais de destruction surprise).
   alerts() {
@@ -5002,7 +5923,6 @@ export class Sim {
     for (const n of this.neighbors || []) {
       if (!n.annexed && n.relation < -45) out.push({ level: 2, text: `⚠️ ${n.name} est hostile (relation ${Math.round(n.relation)}) : prépare la garde et les réserves, ou apaise par un don.` });
     }
-    if (this.wars?.length) out.push({ level: 2, text: `⚔️ Campagne en cours contre ${this.wars[0].neighbor} (avantage ${this.wars[0].progress >= 0 ? 'pour toi' : 'contre toi'}).` });
     for (const st of this.settlements || []) {
       const stats = this.settlementStats(st);
       if (st.pop > 25 && stats.foodDays < 18)
@@ -5040,6 +5960,21 @@ export class Sim {
     }
     if (P.religions.length > 1 && P.religionPolicy === 'etat')
       out.push({ level: 1, text: `✦ ${P.religions.length} religions coexistent sous une religion d’État : les minorités grondent. Tolérance possible dans Politique → Foi.` });
+    const politics = this.ensurePoliticsState();
+    for (const proposal of politics.proposals)
+      out.push({ level: 1, text: `📜 Proposition de ${proposal.neighborName} : ${proposal.clauses.map(c => TREATY_CLAUSES[c].name.toLowerCase()).join(', ')} — à décider dans Monde → Politique mondiale.` });
+    for (const treaty of this.activeTreaties().filter(t => t.expiresDay - this.day < 360))
+      out.push({ level: 1, text: `📜 ${treaty.name} expire dans moins d’un an : renouveler ou préparer la suite.` });
+    if (politics.assembly.sanctions.level > 0 && politics.assembly.sanctions.untilDay > this.day)
+      out.push({ level: 2, text: `🚫 Sanctions internationales niveau ${politics.assembly.sanctions.level} (${politics.assembly.sanctions.reason}) : conformité ou défiance dans Monde → Politique mondiale.` });
+    if (['decadence', 'effondrement'].includes(politics.cycle.phase))
+      out.push({ level: politics.cycle.phase === 'effondrement' ? 3 : 2,
+        text: `${CYCLE_PHASES[politics.cycle.phase].icon} ${CYCLE_PHASES[politics.cycle.phase].name} : corruption ${Math.round(politics.cycle.corruption * 100)} %, inégalités ${Math.round(this.inequality * 100)} %. Réforme, redistribution ou mécénat dans Monde → Politique mondiale.` });
+    if (this.wars?.length) {
+      const w = this.ensureWarShape(this.wars[0]);
+      out.push({ level: w.supply < 0.35 || w.progress < -1.5 ? 3 : 2,
+        text: `⚔️ ${w.armyName} : phase ${w.phase}, siège ${Math.round(w.siegeProgress * 100)} %, ravitaillement ${Math.round(w.supply * 100)} %, moral ${Math.round(w.morale * 100)} %. Paix négociable dans Monde.` });
+    }
     return out.sort((a, b) => b.level - a.level);
   }
   serialize() {
@@ -5069,6 +6004,7 @@ export class Sim {
       aggregateMood: this._aggregateMood ?? 62, discoveredContinents: this.discoveredContinents || [],
       living: this.ensureLivingState(), disasterShock: this._disasterShock || 0,
       people: this.ensurePeopleState(),
+      politics: this.ensurePoliticsState(),
     });
   }
   static deserialize(json) {
@@ -5187,6 +6123,11 @@ export class Sim {
     s.people = (d.people && typeof d.people === 'object') ? d.people : null;
     if (s.people) s.people._ready = false;
     s.ensurePeopleState();
+    // Phase 4 : anciennes sauvegardes complétées (accords hérités
+    // convertis en traités, guerres enrichies, cycle initial).
+    s.politics = (d.politics && typeof d.politics === 'object') ? d.politics : null;
+    if (s.politics) s.politics._ready = false;
+    s.ensurePoliticsState();
     s._disasterShock = d.disasterShock || 0;
     delete s.disasterShock;
     delete s.rngState; delete s.lawShock; delete s.stagnation; delete s.aggregateMood;

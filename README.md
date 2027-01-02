@@ -293,6 +293,7 @@ node tests/planet-playable.test.mjs # planète jouable : focal, colonisation, mi
 npm run test:phase1          # territoire : colonies constructibles, lignes, convois, frontières
 npm run test:phase2          # monde vivant : faune, catastrophes en chaîne, santé publique
 npm run test:phase3          # peuple : généalogies, cultures/langues, religions, éducation, quêtes
+npm run test:phase4          # politique mondiale : traités, guerres au sol, assemblée, cycles
 ```
 
 Attention aux durées : un run viable de 40 ans coûte ~15-35 s, 80 ans ~45 s et
