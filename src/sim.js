@@ -12,6 +12,8 @@ import {
   RARE_BIOMES, rareBiomeOf, biomeEffects, regionTerrainAt, localToLatLon, terrainAtLatLon,
 } from './world.js';
 export { RARE_BIOMES };
+import { generateSpecies, DISASTERS, disasterCandidates, diseaseName, SPECIES_ROLES } from './living.js';
+export { DISASTERS, SPECIES_ROLES };
 
 export const MAX_AGENTS = 1200;
 
@@ -332,6 +334,7 @@ export class Sim {
     this.expeditions = []; // colonies outre-mer en traversée (planète jouable)
     this.infrastructures = []; // Phase 1 : lignes entre lieux du territoire
     this.transports = []; // Phase 1 : cargaisons réelles en transit/livrées
+    this.living = null; // Phase 2 : faune, catastrophes, santé publique
     this._nextPlaceSeq = 1;
     this.parties = []; this.prodigies = []; this.awards = []; this.wars = [];
     this._lastAwardYear = 0; this._lastElectionYear = 0;
@@ -379,6 +382,7 @@ export class Sim {
     this.priceIndex = 1; // prix du marché : rareté alimentaire et taxes
     this.tierIdx = 0;
     this.neighbors = this.makeNeighbors();
+    this.ensureLivingState();
     this.wonders = {}; // id -> {progress 0..1, built, day}
     this.regime = null; // constitution choisie à l'échelle Ville
     this.traditions = []; this.pendingTradition = null;
@@ -974,6 +978,7 @@ export class Sim {
     this.discoveredContinents = this.discoveredContinents || [];
     if (this.discoveredContinents.includes(continentId)) return null;
     this.discoveredContinents.push(continentId);
+    for (const sp of this.ensureLivingState().species) if (sp.continentId === continentId) sp.discovered = true;
     const biome = RARE_BIOMES[cont.rareBiome];
     this.favor = Math.min(this.favorMax(), (this.favor || 0) + 8);
     this.pushLog(`${biome.icon} Découverte : ${cont.name || 'un continent'} — ${biome.name}. ${biome.desc}`, 'joie');
@@ -1000,7 +1005,7 @@ export class Sim {
       const cap = capBase * (n.temperament === 'expansionniste' ? 1.5 : 1) * (0.9 + fx.growth * 0.1);
       const seasonal = this.rand(-0.004, 0.024) * pace * fx.growth
         * (n.temperament === 'expansionniste' ? 1.25 : 1);
-      n.pop = Math.max(5, Math.min(cap, n.pop * (1 + seasonal))); // flottant : l'arrondi figeait les petits villages
+      n.pop = Math.max(5, Math.min(cap, n.pop * (1 + seasonal * this.livingEffects(n.id).growth))); // flottant : l'arrondi figeait les petits villages
       // Progrès technique rival : ères franchies lentement au départ,
       // au rythme du joueur ensuite. Visible dans Monde.
       n.techEra = n.techEra || 0; n.techProgress = n.techProgress || 0;
@@ -1021,7 +1026,7 @@ export class Sim {
       n.relation = Math.max(-100, Math.min(100, n.relation + drift));
       if (n.tradeDeal && this.has('monnaie')) {
         this.res.pieces += Math.max(0, (3 + n.relation * 0.09) * (1 + this.tierIdx * 0.35))
-          * (n.allied ? 1.8 : 1) * (n.overseas ? 2.6 : 1) * fx.trade * this.infrastructureEffects(n.id).trade;
+          * (n.allied ? 1.8 : 1) * (n.overseas ? 2.6 : 1) * fx.trade * this.infrastructureEffects(n.id).trade * this.livingEffects(n.id).trade;
       }
       if (n.allied) this.attractivityBonus = Math.min(14, (this.attractivityBonus || 0) + 0.15);
     }
@@ -1593,9 +1598,10 @@ export class Sim {
     this.assignJobs(workers);
     this.constructionTick();
     this.projectTick();
-    this.settlementTick();
     this.expeditionTick();
     this.transportTick();
+    this.livingTick();
+    this.settlementTick();
     this.institutionTick();
     this.produce(workers);
     this.consume();
@@ -1744,7 +1750,7 @@ export class Sim {
     if (remaining > 0) counts.cueilleur = remaining;
     this._cohortJobCounts = counts;
     const seasonFactor = { Printemps: 1, Été: 1.25, Automne: 1.1, Hiver: 0.58 }[this.season()];
-    const droughtFactor = this.drought > 0 ? 0.45 : 1;
+    const droughtFactor = (this.drought > 0 ? 0.45 : 1) * this.livingEffects('capital').food;
     const techProd = (this.has('electricite') ? 1.25 : 1) * (this.has('vapeur') ? 1.18 : 1)
       * (this.has('informatique') ? 1.15 : 1);
     const svc = this.services().index;
@@ -1781,7 +1787,7 @@ export class Sim {
     const L = this.laws;
     const hoursFactor = L.heuresTravail / 8;
     const seasonFactor = { Printemps: 1, Été: 1.25, Automne: 1.1, Hiver: 0.58 }[this.season()];
-    const droughtFactor = this.drought > 0 ? 0.45 : 1;
+    const droughtFactor = (this.drought > 0 ? 0.45 : 1) * this.livingEffects('capital').food;
     const techProd = (this.has('electricite') ? 1.25 : 1) * (this.has('vapeur') ? 1.18 : 1);
     // rendements décroissants : terres, forêt et marché saturent
     const fermes = this.buildings.filter(b => b.type === 'ferme' && !(b.construction > 0));
@@ -1901,6 +1907,7 @@ export class Sim {
     const security = svc.securite;
     // humeur moyenne -> agitation
     let moodSum = 0;
+    const livingMood = this.livingEffects('capital').mood - (this._disasterShock || 0);
     for (const a of this.agents) {
       a.social = Math.max(0, Math.min(100, a.social + this.rand(-1.5, 1.8)));
       a.meaning = Math.max(0, Math.min(100, a.meaning + (a.faith ? 0.35 : -0.12) + (a.job !== 'sans' && a.job !== 'cueilleur' ? 0.15 : 0)));
@@ -1932,7 +1939,7 @@ export class Sim {
         - this.inequality * (this.laws.aideSociale < 25 ? 9 : 4)
         - (this.foodRatio < 0.85 ? (0.85 - this.foodRatio) * 26 : 0)
         - (this._deficit && this.pop >= 150 ? 2.5 : 0) // services publics en faillite
-        + eventModifier(this, 'mood');
+        + eventModifier(this, 'mood') + livingMood;
       a.mood += (Math.max(2, Math.min(98, target)) - a.mood) * 0.06;
       moodSum += a.mood;
     }
@@ -2101,7 +2108,7 @@ export class Sim {
     // Prix par ressource : rareté relative aux stocks et aux besoins.
     const foodDays = this.pop ? this.res.nourriture / (this.pop * 0.62) : 60;
     const scarcity = Math.max(0, Math.min(1.2, (24 - foodDays) / 24));
-    this.priceIndex = Math.max(0.65, Math.min(2.6, 1 + scarcity * 1.05 + (this.drought > 0 ? 0.3 : 0)));
+    this.priceIndex = Math.max(0.65, Math.min(2.6, 1 + scarcity * 1.05 + (this.drought > 0 ? 0.3 : 0) + (1 - this.livingEffects('capital').food) * 0.35 + this.prevalenceAt('capital') * 0.5));
     const stockRatio = (v, cap) => Math.max(0, Math.min(1, v / Math.max(1, cap)));
     this.resourcePrices = {
       nourriture: 0.55 * this.priceIndex,
@@ -2667,6 +2674,8 @@ export class Sim {
       reasons.push('Ressource non transportable.');
     if (!(amount > 0)) reasons.push('Quantité positive requise.');
     if (from?.kind === 'voisin') reasons.push('On ne prélève pas dans les stocks d’un voisin : envoie-lui plutôt une cargaison.');
+    if (this.isQuarantined(fromId)) reasons.push(`Quarantaine à ${from.name} : aucun convoi ne part.`);
+    if (this.isQuarantined(toId)) reasons.push(`Quarantaine à ${to.name} : aucun convoi n’entre.`);
     if (to?.kind === 'voisin' && !(to.tradeDeal || to.allied))
       reasons.push(`Aucun accord avec ${to.name} : signe un accord commercial ou une alliance d’abord.`);
     if (!from || !to || fromId === toId)
@@ -2675,6 +2684,8 @@ export class Sim {
     const km = Math.max(20, distanceKm(from, to));
     const water = path.filter(p => terrainAtLatLon(this.planet(), p.lat, p.lon).type === 'eau').length / path.length;
     const infra = this.bestInfrastructure(fromId, toId);
+    if (infra && this.ensureLivingState().quarantines.lines[infra.id])
+      reasons.push(`Ligne ${infra.fromName} → ${infra.toName} en quarantaine sanitaire.`);
     let mode = 'caravane';
     if (infra?.type === 'rail') mode = 'rail';
     else if (infra?.type === 'routeMaritime') mode = 'navire';
@@ -2695,6 +2706,8 @@ export class Sim {
       + hostile.length * 0.035 + (this.season() === 'Hiver' && mode === 'navire' ? 0.018 : 0);
     if (infra) risk *= 0.55;
     risk = Math.min(0.12, risk);
+    const prevalence = this.prevalenceAt(fromId);
+    if (prevalence > 0.002) warnings.push(`🦠 Épidémie au départ (${Math.round(prevalence * 1000) / 10} % de cas) : ce convoi peut transporter la maladie vers ${to.name}. Quarantaine possible dans Monde → Monde vivant.`);
     if (risk > 0.045) warnings.push(`⚠️ Risque de perte estimé ${Math.round(risk * 100)} %${hostile.length ? ' (voisin hostile sur la route)' : ''} : perte maximale bornée, jamais toute la cargaison.`);
     const speed = infra?.type === 'routeMaritime' ? 190 : def.speed;
     const days = Math.max(2, Math.ceil(km / speed));
@@ -2715,7 +2728,9 @@ export class Sim {
       resource, amount, mode: plan.mode, km: plan.km, risk: plan.risk,
       departDay: this.day, arriveDay: this.day + plan.days, days: plan.days,
       path: plan.path.filter((_, i) => i % 2 === 0 || i === plan.path.length - 1),
-      status: 'en-route', auto: !!opts.auto, warned: plan.warnings.length > 0 };
+      status: 'en-route', auto: !!opts.auto, warned: plan.warnings.length > 0,
+      exposed: this.prevalenceAt(fromId) > 0.002 && this.livingRoll() < Math.min(0.85, this.prevalenceAt(fromId) * 9 + 0.08),
+      diseaseId: this.activeOutbreak()?.id || null };
     this.transports.push(transport);
     if (!opts.quiet || amount >= 180 || plan.km > 2500)
       this.pushLog(`${plan.icon} ${plan.modeName} : ${Math.round(amount)} ${resource} de ${plan.from.name} vers ${plan.to.name}, arrivée dans ${plan.days} jours.`, 'info');
@@ -2740,6 +2755,9 @@ export class Sim {
       const lost = Math.floor(tr.amount * lossRate);
       const delivered = tr.amount - lost;
       tr.status = 'livré'; tr.delivered = delivered; tr.lost = lost; tr.deliveredDay = this.day;
+      const outbreak = this.activeOutbreak();
+      if (tr.exposed && outbreak && outbreak.id === tr.diseaseId)
+        this.seedOutbreakPlace(outbreak, tr.toId, `convoi ${tr.fromName} → ${tr.toName}`);
       const dest = this.placeById(tr.toId);
       if (dest?.kind === 'voisin') {
         const n = (this.neighbors || []).find(x => x.id === tr.toId);
@@ -2763,6 +2781,644 @@ export class Sim {
       this.transports = this.transports.filter(t => t.status === 'en-route' || keepDone.has(t.id));
     }
   }
+  // ---------- Phase 2 : monde vivant (faune, catastrophes, santé) ----------
+  ensureLivingState() {
+    if (this.living?._ready && Array.isArray(this.living.species)) return this.living;
+    const generated = generateSpecies(this.worldSeed ?? this.seed ?? 0, this.planet());
+    if (!this.living || typeof this.living !== 'object') this.living = {};
+    const L = this.living;
+    if (!Array.isArray(L.species)) L.species = generated;
+    else {
+      const known = new Set(L.species.map(s => s.id));
+      for (const sp of generated) if (!known.has(sp.id)) L.species.push(sp);
+      // Les champs statiques suivent la géographie de la graine ; l'état
+      // dynamique (population, politique) de la sauvegarde est conservé.
+      const byId = new Map(generated.map(s => [s.id, s]));
+      for (const sp of L.species) {
+        const fresh = byId.get(sp.id);
+        if (fresh) Object.assign(sp, { ...fresh, pop: sp.pop, policy: sp.policy || 'libre',
+          discovered: sp.discovered ?? fresh.discovered, extinct: !!sp.extinct });
+      }
+    }
+    if (!Array.isArray(L.disasters)) L.disasters = [];
+    if (!Array.isArray(L.disasterHistory)) L.disasterHistory = [];
+    if (!Array.isArray(L.outbreaks)) L.outbreaks = [];
+    if (!L.quarantines || typeof L.quarantines !== 'object') L.quarantines = { places: {}, lines: {} };
+    L.quarantines.places = L.quarantines.places || {};
+    L.quarantines.lines = L.quarantines.lines || {};
+    L.healthLevel = Math.max(0, Math.min(5, L.healthLevel || 0));
+    L.seq = L.seq || 1;
+    L.lastDisasterDay = L.lastDisasterDay ?? -100000;
+    L.lastOutbreakDay = L.lastOutbreakDay ?? -100000;
+    L._ready = true;
+    return L;
+  }
+  // Tirages du monde vivant sur un RNG indépendant : ils ne doivent
+  // pas décaler démographie/événements du RNG principal (même règle
+  // que la recherche d'emplacement automatique).
+  livingRoll() {
+    const L = this.ensureLivingState();
+    L.rollSeq = (L.rollSeq || 0) + 1;
+    return makeRng(hashSeed(`${this.worldSeed ?? this.seed ?? 0}:vivant:${this.day}:${L.rollSeq}`))();
+  }
+  livingPlaces() { return this.territoryPlaces(true); }
+  placePopulation(place) {
+    if (!place) return 0;
+    return place.kind === 'capital' ? this.pop : Math.max(0, place.pop || 0);
+  }
+  playerOnContinent(continentId) {
+    return continentId === 0 || (this.settlements || []).some(st => st.continentId === continentId);
+  }
+  speciesForContinent(continentId) {
+    return this.ensureLivingState().species.filter(s => s.continentId === continentId);
+  }
+  speciesForPlace(placeId) {
+    const place = this.placeById(placeId);
+    return place ? this.speciesForContinent(place.continentId ?? 0) : [];
+  }
+  speciesById(id) { return this.ensureLivingState().species.find(s => s.id === id) || null; }
+  speciesHealth(sp) { return Math.max(0, Math.min(1.25, (sp.pop || 0) / Math.max(1, sp.capacity || 1))); }
+  speciesYield(sp, placePop = 100) {
+    const role = SPECIES_ROLES[sp.role] || SPECIES_ROLES.nourriture;
+    const base = { nourriture: 58, pieces: 36, savoir: 8, foi: 12 }[role.resource] || 30;
+    const policyMult = { domestiquee: 2.25, protegee: 0.4, chasse: 1.35, libre: 0.65 }[sp.policy] || 0.65;
+    const scale = 0.15 + Math.min(0.85, Math.max(0, placePop) / 700);
+    return { resource: role.resource,
+      amount: base * this.speciesHealth(sp) * policyMult * scale };
+  }
+  speciesEffects(placeId) {
+    const place = this.placeById(placeId);
+    const out = { food: 1, trade: 1, mood: 0, savoir: 1, risk: 0, yields: {} };
+    if (!place) return out;
+    for (const sp of this.speciesForContinent(place.continentId ?? 0)) {
+      const health = this.speciesHealth(sp);
+      if (health <= 0.01) { out.mood -= 1.2; continue; }
+      if (sp.role === 'nourriture') out.food += 0.05 * health * (sp.policy === 'domestiquee' ? 1.8 : sp.policy === 'protegee' ? 0.8 : 0.35);
+      if (sp.role === 'commerce' || sp.role === 'transport')
+        out.trade += 0.055 * health * (sp.policy === 'domestiquee' ? 1.7 : 1);
+      if (sp.role === 'remede') out.savoir += 0.06 * health;
+      if (sp.role === 'merveille') out.mood += 2.4 * health * (sp.policy === 'protegee' ? 1.5 : 1);
+      if (sp.role === 'danger') out.risk += 0.035 * health * (sp.policy === 'domestiquee' ? 0.35 : 1);
+      const y = this.speciesYield(sp, this.placePopulation(place));
+      out.yields[y.resource] = (out.yields[y.resource] || 0) + y.amount;
+    }
+    return out;
+  }
+  speciesActionPlan(id, policy) {
+    const sp = this.speciesById(id);
+    const reasons = [];
+    if (!sp) return { ok: false, reasons: ['Espèce inconnue.'], cost: {} };
+    if (!this.playerOnContinent(sp.continentId))
+      reasons.push('Aucune implantation à toi sur ce continent : fonde une colonie pour agir sur cette faune.');
+    if (policy === 'domestiquee') {
+      if (!sp.domesticable) reasons.push(`${sp.name} ne se domestique pas : protège-la ou laisse-la libre.`);
+      if (sp.tech && !this.has(sp.tech))
+        reasons.push('Technologie requise : ' + TECHS.find(t => t.id === sp.tech).name + '.');
+      if (this.speciesHealth(sp) < 0.16) reasons.push('Population trop fragile pour domestiquer : protège-la d’abord.');
+    }
+    if (policy === 'reintroduction' && this.speciesHealth(sp) > 0.08)
+      reasons.push('L’espèce tient encore : la réintroduction vise les populations effondrées.');
+    const scale = 0.7 + Math.sqrt(sp.capacity || 100) / 28;
+    const cost = policy === 'domestiquee' ? { pieces: Math.ceil(90 * scale), bois: Math.ceil(45 * scale) }
+      : policy === 'protegee' ? { pieces: Math.ceil(35 * scale) }
+      : policy === 'reintroduction' ? { pieces: Math.ceil(160 * scale), nourriture: Math.ceil(90 * scale) }
+      : {};
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: reasons.length === 0, reasons, cost, species: sp };
+  }
+  setSpeciesPolicy(id, policy) {
+    if (!['libre', 'protegee', 'domestiquee', 'chasse', 'reintroduction'].includes(policy))
+      return { ok: false, reasons: ['Politique inconnue.'] };
+    const plan = this.speciesActionPlan(id, policy);
+    if (!plan.ok) return plan;
+    const sp = plan.species;
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    if (policy === 'reintroduction') {
+      sp.pop = Math.max(sp.pop || 0, Math.round(sp.capacity * 0.18));
+      sp.policy = 'protegee'; sp.extinct = false;
+      this.pushLog(`🌱 Réintroduction : ${sp.name} revient sur ${sp.continentName || 'le continent de la capitale'}, sous protection.`, 'joie');
+      recordEvent(this, { family: 'faune-retour-' + sp.id + '-' + this.day, category: 'nature',
+        kind: 'joie', major: true, title: `Le retour de ${sp.name}`,
+        text: `Des ${sp.form}s élevés loin des dangers sont relâchés dans leur habitat. Les anciens jurent qu’on n’entendait plus leur cri depuis des années ; la chronique note le jour où il est revenu.`,
+        actors: [], place: sp.continentName || 'Capitale',
+        context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    } else {
+      sp.policy = policy;
+      const label = { libre: 'laissée libre', protegee: 'protégée', domestiquee: 'domestiquée', chasse: 'chassée pour ses ressources' }[policy];
+      this.pushLog(`${sp.icon} ${sp.name} est désormais ${label}.`, policy === 'chasse' ? 'alerte' : 'joie');
+      if (policy === 'domestiquee' || policy === 'protegee') recordEvent(this, {
+        family: 'faune-' + policy + '-' + sp.id, category: 'nature', kind: 'joie',
+        major: policy === 'domestiquee',
+        title: policy === 'domestiquee' ? `Domestication de ${sp.name}` : `${sp.name} sous protection`,
+        text: policy === 'domestiquee'
+          ? `Les éleveurs apprivoisent ${sp.name}. Sa présence change les fermes, les marchés et les récits des enfants : la civilisation gagne un compagnon, pas seulement une ressource.`
+          : `Un édit protège ${sp.name} et son habitat. Les chasseurs protestent, les enfants dessinent l’animal sur les murs : le pays choisit de garder son monde vivant.`,
+        actors: [], place: sp.continentName || 'Capitale',
+        context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    }
+    return { ok: true, species: sp, plan };
+  }
+  speciesMonthly() {
+    const L = this.ensureLivingState();
+    const places = this.livingPlaces();
+    for (const sp of L.species) {
+      const localPlaces = places.filter(p => (p.continentId ?? 0) === sp.continentId);
+      const humanPop = localPlaces.reduce((sum, p) => sum + this.placePopulation(p), 0);
+      const pressure = Math.min(1.6, humanPop / Math.max(250, sp.capacity * 2.4));
+      const disaster = L.disasters.some(d => d.continentId === sp.continentId
+        && DISASTERS[d.type].chain[d.stage]?.damage);
+      const health = this.speciesHealth(sp);
+      let delta = health > 0.01
+        ? sp.pop * 0.018 * (1 - health) // croissance logistique mensuelle
+        : 0;
+      delta -= sp.pop * (0.002 + pressure * 0.010
+        + (sp.continentId === 0 ? Math.min(0.012, this.pollution * 0.004) : 0)
+        + (this.laws.environnement < 25 ? 0.004 : -this.laws.environnement * 0.00004));
+      if (sp.policy === 'chasse') delta -= sp.pop * 0.026;
+      if (sp.policy === 'protegee') delta += sp.capacity * 0.006 + sp.pop * 0.006;
+      if (sp.policy === 'domestiquee') delta += sp.capacity * 0.004;
+      if (disaster) delta -= sp.pop * 0.05;
+      if (this.drought > 0 && sp.continentId === 0) delta -= sp.pop * 0.008;
+      sp.pop = Math.max(0, Math.min(sp.capacity * 1.18, (sp.pop || 0) + delta));
+      if (!sp.extinct && sp.pop < Math.max(3, sp.capacity * 0.012)) {
+        sp.pop = 0; sp.extinct = true;
+        if (sp.discovered || this.playerOnContinent(sp.continentId)) {
+          this.pushLog(`🚨 ${sp.name} a disparu de son habitat. Une réintroduction reste possible.`, 'danger');
+          recordEvent(this, { family: 'faune-disparition-' + sp.id + '-' + this.day,
+            category: 'nature', kind: 'danger', major: true,
+            title: `Disparition de ${sp.name}`,
+            text: `On ne trouve plus que des traces anciennes de ${sp.name}. La pression des villes, la chasse et les saisons dures ont eu raison d’une présence plus vieille que le pays.`,
+            actors: [], place: sp.continentName || 'Capitale',
+            context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+        }
+      } else if (sp.extinct && sp.pop > sp.capacity * 0.05) sp.extinct = false;
+      else if (!sp.warned && sp.discovered && health > 0.02 && health < 0.22) {
+        sp.warned = true;
+        this.pushLog(`⚠️ ${sp.name} décline (${Math.round(health * 100)} % de son habitat) : protection ou fin de la chasse conseillées.`, 'alerte');
+      } else if (health > 0.35) sp.warned = false;
+
+      // Rendements réels vers les lieux du joueur sur ce continent.
+      const playerPlaces = localPlaces.filter(p => p.kind !== 'voisin');
+      if (playerPlaces.length && sp.pop > 0) {
+        const target = playerPlaces.sort((a, b) => this.placePopulation(b) - this.placePopulation(a))[0];
+        const y = this.speciesYield(sp, this.placePopulation(target));
+        const stock = this.stockOf(target.id);
+        if (stock && y.amount > 0) stock[y.resource] = (stock[y.resource] || 0) + y.amount;
+        sp.lastYield = { resource: y.resource, amount: Math.round(y.amount * 10) / 10, placeId: target.id };
+      } else sp.lastYield = null;
+      // Entretien des politiques : borné, visible, jamais un puits surprise.
+      if (['protegee', 'domestiquee'].includes(sp.policy) && this.playerOnContinent(sp.continentId)) {
+        const upkeep = sp.policy === 'domestiquee' ? 2.2 : 1.1;
+        if (this.res.pieces >= upkeep) this.res.pieces -= upkeep;
+        else if (!sp.upkeepWarned) {
+          sp.upkeepWarned = true;
+          this.pushLog(`⚠️ Trésor trop bas pour entretenir la politique envers ${sp.name}.`, 'alerte');
+        }
+      } else sp.upkeepWarned = false;
+    }
+  }
+
+  activeDisasterAt(placeId) {
+    const place = this.placeById(placeId);
+    if (!place) return null;
+    return this.ensureLivingState().disasters.find(d =>
+      d.placeId === placeId || d.continentId === (place.continentId ?? 0)) || null;
+  }
+  disasterFoodFactor(placeId) {
+    const place = this.placeById(placeId);
+    if (!place) return 1;
+    let factor = 1;
+    for (const d of this.ensureLivingState().disasters)
+      if (d.continentId === (place.continentId ?? 0))
+        factor *= DISASTERS[d.type].chain[d.stage]?.food ?? 1;
+    return Math.max(0.35, factor);
+  }
+  triggerDisaster(type, placeId, opts = {}) {
+    const L = this.ensureLivingState();
+    const def = DISASTERS[type];
+    const place = this.placeById(placeId);
+    if (!def || !place) return { ok: false, reasons: ['Catastrophe ou lieu inconnu.'] };
+    if (L.disasters.some(d => d.type === type && d.continentId === (place.continentId ?? 0)))
+      return { ok: false, reasons: ['Cette catastrophe est déjà en cours sur ce continent.'] };
+    const severity = Math.max(0.55, Math.min(1.6, opts.severity
+      ?? (0.75 + this.livingRoll() * 0.55) * (this.difficulty === 'impitoyable' ? 1.18 : this.difficulty === 'paisible' ? 0.78 : 1)));
+    const disaster = {
+      id: 'catastrophe-' + (L.seq++), type, placeId, placeName: place.name,
+      continentId: place.continentId ?? 0, continentName: place.continentName || null,
+      lat: place.lat, lon: place.lon, severity: Math.round(severity * 100) / 100,
+      stage: 0, stageDay: this.day, startDay: this.day,
+      nextDay: this.day + Math.round(def.chain[0].days * (opts.fast ? 0.25 : 1)),
+      preparedness: Math.max(0, Math.min(1, opts.preparedness || 0)),
+      resilience: 0, chainLog: [], forced: !!opts.forced,
+    };
+    L.disasters.push(disaster);
+    L.lastDisasterDay = this.day;
+    this.applyDisasterStage(disaster, true);
+    return { ok: true, disaster };
+  }
+  disasterActionPlan(id, action) {
+    const d = this.ensureLivingState().disasters.find(x => x.id === id);
+    if (!d) return { ok: false, reasons: ['Catastrophe introuvable.'], cost: {} };
+    const place = this.placeById(d.placeId);
+    const pop = this.placePopulation(place);
+    const scale = d.severity * (1 + Math.sqrt(Math.max(20, pop)) / 45);
+    const cost = action === 'preparer'
+      ? { pieces: Math.ceil(70 * scale), bois: Math.ceil(35 * scale) }
+      : { pieces: Math.ceil(110 * scale), bois: Math.ceil(60 * scale), pierre: Math.ceil(45 * scale) };
+    const reasons = [];
+    if (action === 'preparer' && d.stage > 1) reasons.push('Trop tard pour préparer : reconstruis plutôt.');
+    if (action === 'preparer' && d.preparedness >= 1) reasons.push('Préparation maximale déjà atteinte.');
+    if (action === 'reconstruire' && d.stage < 1) reasons.push('Rien à reconstruire avant l’impact : prépare-toi.');
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: reasons.length === 0, reasons, cost, disaster: d };
+  }
+  actOnDisaster(id, action) {
+    const plan = this.disasterActionPlan(id, action);
+    if (!plan.ok) return plan;
+    const d = plan.disaster;
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    if (action === 'preparer') {
+      d.preparedness = Math.min(1, d.preparedness + 0.5);
+      this.pushLog(`🧭 Préparation à ${d.placeName} : réserves, digues, abris et routes d’évacuation (${Math.round(d.preparedness * 100)} %).`, 'joie');
+    } else {
+      d.resilience = Math.min(1, (d.resilience || 0) + 0.5);
+      d.nextDay = Math.max(this.day + 12, d.nextDay - 45);
+      for (const infra of this.infrastructures || [])
+        if (infra.fromId === d.placeId || infra.toId === d.placeId)
+          infra.condition = Math.min(1, (infra.condition ?? 1) + 0.22);
+      this.pushLog(`🔧 Reconstruction accélérée à ${d.placeName} : lignes réparées, stocks et bras mobilisés.`, 'joie');
+    }
+    return { ok: true, disaster: d, plan };
+  }
+  applyDisasterStage(d, first = false) {
+    const def = DISASTERS[d.type];
+    const stage = def.chain[d.stage];
+    const place = this.placeById(d.placeId);
+    const entry = { stage: stage.id, name: stage.name, day: this.day };
+    d.chainLog.push(entry);
+    const icon = def.icon;
+    if (stage.warning >= 2)
+      this.pushLog(`${icon} ${def.name} à ${d.placeName} — ${stage.name.toLowerCase()}. ${d.stage === 0
+        ? 'Prépare réserves, lignes et abris dans Monde → Monde vivant.' : 'Chaîne causale en cours, alertes graduées actives.'}`,
+        stage.warning >= 3 ? 'danger' : 'alerte');
+    else if (stage.warning === 1)
+      this.pushLog(`${icon} ${def.name} à ${d.placeName} : ${stage.name.toLowerCase()}.`, 'alerte');
+    if (d.type === 'secheresse' && d.continentId === 0 && stage.id === 'secheresse')
+      this.drought = Math.max(this.drought, stage.days);
+    if (stage.damage) {
+      const mitigation = 1 - d.preparedness * 0.65 - (d.resilience || 0) * 0.2;
+      const frac = Math.min(0.16, stage.damage * d.severity * Math.max(0.25, mitigation));
+      const stock = this.stockOf(d.placeId);
+      const losses = {};
+      if (stock) for (const r of ['nourriture', 'bois', 'pierre', 'pieces']) {
+        const lost = Math.floor((stock[r] || 0) * frac);
+        if (lost > 0) { stock[r] -= lost; losses[r] = lost; }
+      }
+      let linesDamaged = 0;
+      for (const infra of this.infrastructures || []) {
+        if (infra.fromId !== d.placeId && infra.toId !== d.placeId) continue;
+        infra.condition = Math.max(0.18, (infra.condition ?? 1) - frac * 1.7);
+        linesDamaged++;
+      }
+      for (const sp of this.speciesForContinent(d.continentId))
+        sp.pop = Math.max(0, sp.pop * (1 - frac * 0.8));
+      const st = this.settlementById(d.placeId);
+      if (st) {
+        st.mood = Math.max(5, (st.mood ?? 62) - 14 * d.severity * mitigation);
+        st.pop = Math.max(8, st.pop * (1 - 0.006 * d.severity * mitigation));
+        for (const b of st.buildings || []) if (b.construction > 0) b.construction += Math.round(18 * d.severity);
+      }
+      const n = (this.neighbors || []).find(x => x.id === d.placeId);
+      if (n) n.pop = Math.max(5, n.pop * (1 - 0.008 * d.severity * mitigation));
+      if (d.placeId === 'capital') {
+        this._disasterShock = Math.min(18, (this._disasterShock || 0) + 9 * d.severity * mitigation);
+        for (const b of this.buildings) if (b.construction > 0) b.construction += Math.round(14 * d.severity);
+      }
+      entry.losses = losses; entry.linesDamaged = linesDamaged;
+      entry.damageFrac = Math.round(frac * 1000) / 1000;
+      recordEvent(this, { family: 'catastrophe-' + d.id, category: 'nature', kind: 'danger',
+        major: true, title: `${def.name} à ${d.placeName}`,
+        text: `${stage.name} : les stocks de ${d.placeName} perdent environ ${Math.round(frac * 100)} %${linesDamaged ? `, ${linesDamaged} ligne${linesDamaged > 1 ? 's' : ''} endommagée${linesDamaged > 1 ? 's' : ''}` : ''}. ${d.preparedness > 0.4 ? 'La préparation a limité le pire.' : 'Les signes avaient pourtant été annoncés.'} La suite est déjà écrite dans le ciel : ${def.chain.slice(d.stage + 1).map(s => s.name.toLowerCase()).join(', ') || 'reconstruction'}.`,
+        actors: [], place: d.placeName,
+        context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    }
+    if (stage.id === 'migration') {
+      const st = this.settlementById(d.placeId);
+      if (st) { const moved = Math.round(st.pop * 0.03); st.pop = Math.max(8, st.pop - moved); this.aggregatePop += moved * 0.7; }
+      this._disasterShock = Math.min(18, (this._disasterShock || 0) + 5 * d.severity);
+      this.pushLog(`🧳 ${d.placeName} : des familles partent chercher eau, travail et toit. L’agitation monte, sans effondrement.`, 'alerte');
+    }
+    if (stage.id === 'reconstruction' && !first)
+      this.pushLog(`🌱 ${d.placeName} entre en reconstruction après ${def.name.toLowerCase()} : la vie reprend, cicatrisée mais debout.`, 'joie');
+  }
+  disasterTick() {
+    const L = this.ensureLivingState();
+    for (const d of [...L.disasters]) {
+      if (this.day < d.nextDay) continue;
+      const def = DISASTERS[d.type];
+      d.stage++;
+      if (d.stage >= def.chain.length) {
+        L.disasters = L.disasters.filter(x => x !== d);
+        L.disasterHistory.unshift({ ...d, endDay: this.day });
+        L.disasterHistory = L.disasterHistory.slice(0, 12);
+        this.pushLog(`🌤️ ${d.placeName} a traversé ${def.name.toLowerCase()} : chaîne terminée, récupération en cours.`, 'joie');
+        recordEvent(this, { family: 'catastrophe-fin-' + d.id, category: 'nature', kind: 'joie',
+          major: true, title: `${d.placeName} se relève`,
+          text: `Après ${def.chain.map(s => s.name.toLowerCase()).join(', ')}, ${d.placeName} respire de nouveau. On répare les toits, on replante, on raconte. Aucune partie ne se termine ici : elle cicatrise.`,
+          actors: [], place: d.placeName,
+          context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+      } else {
+        d.stageDay = this.day;
+        d.nextDay = this.day + def.chain[d.stage].days;
+        this.applyDisasterStage(d);
+      }
+    }
+    // Naissance naturelle : rare, géographique, jamais avant que la
+    // colonie ait eu le temps d'exister, cooldown long entre crises.
+    if (this.day > 720 && this.day % 30 === 0 && L.disasters.length < 2
+        && this.day - L.lastDisasterDay > 1080) {
+      const places = this.livingPlaces().filter(p => this.placePopulation(p) >= 35);
+      const weighted = [];
+      for (const place of places)
+        for (const [type, weight] of disasterCandidates(place, this.planet(), this.season()))
+          weighted.push([type, place, weight]);
+      const total = weighted.reduce((s, [, , w]) => s + w, 0);
+      const chance = 0.028 * this.storyteller * (this.difficulty === 'paisible' ? 0.55 : 1);
+      if (weighted.length && this.livingRoll() < chance) {
+        let roll = this.livingRoll() * total;
+        for (const [type, place, weight] of weighted) {
+          roll -= weight;
+          if (roll <= 0) { this.triggerDisaster(type, place.id); break; }
+        }
+      }
+    }
+  }
+
+  activeOutbreak() {
+    return this.ensureLivingState().outbreaks.find(o => !o.endedDay) || null;
+  }
+  outbreakAt(placeId) {
+    const o = this.activeOutbreak();
+    return o?.places?.[placeId] ? { outbreak: o, state: o.places[placeId] } : null;
+  }
+  prevalenceAt(placeId) {
+    const hit = this.outbreakAt(placeId);
+    if (!hit) return 0;
+    const pop = Math.max(1, this.placePopulation(this.placeById(placeId)));
+    return Math.max(0, Math.min(1, hit.state.cases / pop));
+  }
+  startOutbreak(placeId, opts = {}) {
+    const L = this.ensureLivingState();
+    const place = this.placeById(placeId);
+    if (!place) return { ok: false, reasons: ['Lieu inconnu.'] };
+    if (this.activeOutbreak() && !opts.force)
+      return { ok: false, reasons: ['Une épidémie est déjà suivie : contiens-la d’abord.'] };
+    const pop = Math.max(10, this.placePopulation(place));
+    const serial = L.seq++;
+    const outbreak = {
+      id: 'epidemie-' + serial,
+      name: opts.name || diseaseName(this.worldSeed ?? this.seed, place.name, serial),
+      originId: placeId, originName: place.name, startDay: this.day,
+      places: {}, history: [], cure: 0, cureReady: false, deployed: false,
+      totalCases: 0, totalDeaths: 0, endedDay: null,
+    };
+    const cases = Math.max(2, Math.round(pop * (opts.prevalence || 0.006)));
+    outbreak.places[placeId] = { cases, recovered: 0, deaths: 0, immune: 0,
+      peak: cases, firstDay: this.day, source: opts.source || 'foyer local' };
+    outbreak.totalCases = cases;
+    outbreak.history.push({ day: this.day, cases, total: cases });
+    L.outbreaks.unshift(outbreak);
+    L.lastOutbreakDay = this.day;
+    this.epidemic = Math.max(this.epidemic, 45);
+    this.epidemicName = outbreak.name.replace(/^la /, '');
+    this.pushLog(`🦠 ${outbreak.name[0].toUpperCase() + outbreak.name.slice(1)} apparaît à ${place.name} (${cases} cas connus). Quarantaine, santé et remède dans Monde → Monde vivant.`, 'danger');
+    recordEvent(this, { family: 'epidemie-' + outbreak.id, category: 'sante', kind: 'danger',
+      major: true, title: `Épidémie : ${outbreak.name}`,
+      text: `Les premiers malades de ${place.name} partagent les mêmes fièvres et les mêmes rumeurs. Les routes qui relient le pays peuvent aussi transporter ${outbreak.name} : chaque convoi devient une décision.`,
+      actors: [], place: place.name,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    return { ok: true, outbreak };
+  }
+  seedOutbreakPlace(outbreak, placeId, source, cases = null) {
+    const place = this.placeById(placeId);
+    if (!place || outbreak.places[placeId]) return false;
+    const pop = Math.max(10, this.placePopulation(place));
+    const seedCases = cases ?? Math.max(2, Math.round(pop * 0.006));
+    outbreak.places[placeId] = { cases: seedCases, recovered: 0, deaths: 0, immune: 0,
+      peak: seedCases, firstDay: this.day, source };
+    outbreak.totalCases += seedCases;
+    this.pushLog(`🦠 ${outbreak.name} atteint ${place.name} (${source}).`, 'danger');
+    return true;
+  }
+  isQuarantined(placeId) {
+    return !!this.ensureLivingState().quarantines.places[placeId];
+  }
+  setQuarantine(placeId, on, mode = 'lieu') {
+    const L = this.ensureLivingState();
+    const place = this.placeById(placeId);
+    if (!place) return { ok: false, reasons: ['Lieu inconnu.'] };
+    if (on) {
+      L.quarantines.places[placeId] = { mode, sinceDay: this.day };
+      this.pushLog(`🚧 Quarantaine ${mode === 'port' ? 'du port' : 'du lieu'} à ${place.name} : convois bloqués, commerce ralenti, propagation contenue.`, 'alerte');
+    } else {
+      delete L.quarantines.places[placeId];
+      this.pushLog(`🚧 Quarantaine levée à ${place.name}.`, 'joie');
+    }
+    return { ok: true };
+  }
+  setLineQuarantine(infraId, on) {
+    const L = this.ensureLivingState();
+    const infra = (this.infrastructures || []).find(i => i.id === infraId);
+    if (!infra) return { ok: false, reasons: ['Ligne inconnue.'] };
+    if (on) L.quarantines.lines[infraId] = { sinceDay: this.day };
+    else delete L.quarantines.lines[infraId];
+    this.pushLog(`🚧 Ligne ${infra.fromName} → ${infra.toName} ${on ? 'mise en quarantaine' : 'rouverte'}.`, on ? 'alerte' : 'joie');
+    return { ok: true };
+  }
+  healthActionPlan(action) {
+    const L = this.ensureLivingState();
+    const o = this.activeOutbreak();
+    const reasons = [];
+    let cost = {};
+    if (action === 'investir') {
+      if (L.healthLevel >= 5) reasons.push('Système de santé au niveau maximal.');
+      cost = { pieces: 120 + L.healthLevel * 160, bois: 40 + L.healthLevel * 35 };
+    } else if (action === 'remede') {
+      if (!o) reasons.push('Aucune épidémie active.');
+      if (o?.cureReady) reasons.push('Remède déjà prêt : déploie-le.');
+      if (!this.has('medecine') && !this.countB('clinique') && !this.countB('laboratoire'))
+        reasons.push('Médecine, clinique ou laboratoire requis pour chercher un remède.');
+      cost = { savoir: 90 + this.tierIdx * 70, pieces: 60 + this.tierIdx * 45 };
+    } else if (action === 'deployer') {
+      if (!o) reasons.push('Aucune épidémie active.');
+      if (o && !o.cureReady) reasons.push('Remède pas encore prêt.');
+      if (o?.deployed) reasons.push('Remède déjà déployé.');
+      cost = { pieces: 90 + this.tierIdx * 60, nourriture: 60 };
+    }
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: reasons.length === 0, reasons, cost, outbreak: o };
+  }
+  actOnHealth(action) {
+    const plan = this.healthActionPlan(action);
+    if (!plan.ok) return plan;
+    const L = this.ensureLivingState();
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    if (action === 'investir') {
+      L.healthLevel++;
+      this.pushLog(`🏥 Investissement santé : niveau ${L.healthLevel}/5 (soignants, eau, registres, dépôts de remèdes).`, 'joie');
+    } else if (action === 'remede') {
+      const o = plan.outbreak;
+      o.cure = Math.min(100, (o.cure || 0) + 34 + this.countB('laboratoire') * 12
+        + this.countB('clinique') * 7 + (this.has('medecineModerne') ? 25 : 0));
+      if (o.cure >= 100) {
+        o.cureReady = true;
+        this.pushLog(`💉 Remède contre ${o.name} prêt : déploie-le dans Monde → Monde vivant.`, 'joie');
+      } else this.pushLog(`🔬 Recherche du remède contre ${o.name} : ${Math.round(o.cure)} %.`, 'info');
+    } else if (action === 'deployer') {
+      const o = plan.outbreak;
+      o.deployed = true;
+      for (const state of Object.values(o.places)) {
+        const healed = Math.round(state.cases * 0.35);
+        state.cases -= healed; state.recovered += healed; state.immune += healed;
+      }
+      this.pushLog(`💉 Remède déployé contre ${o.name} : malades soignés, transmission et mortalité en baisse.`, 'joie');
+      recordEvent(this, { family: 'remede-' + o.id, category: 'sante', kind: 'joie', major: true,
+        title: `Un remède contre ${o.name}`,
+        text: `Les soignants distribuent le remède de porte en porte. La courbe des cas, suivie jour après jour dans les registres, commence enfin à plier.`,
+        actors: [], place: o.originName,
+        context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    }
+    return { ok: true, plan };
+  }
+  healthTick() {
+    const L = this.ensureLivingState();
+    // Ancien événement « épidémie » : il devient un vrai foyer suivi.
+    if (this.epidemic > 20 && !this.activeOutbreak() && this.pop >= 50)
+      this.startOutbreak('capital', { name: this.epidemicName ? 'la ' + this.epidemicName : null, source: 'rumeurs de marché' });
+    const o = this.activeOutbreak();
+    if (!o) {
+      if (this.day > 900 && this.day % 30 === 0 && this.countryPop() > 160
+          && this.day - L.lastOutbreakDay > 1080 && this.livingRoll() < 0.02 * this.storyteller) {
+        const candidates = this.livingPlaces().filter(p => this.placePopulation(p) >= 70);
+        if (candidates.length) this.startOutbreak(candidates[Math.floor(this.livingRoll() * candidates.length)].id, { source: 'foyer spontané' });
+      }
+      return;
+    }
+    this.epidemic = Math.max(this.epidemic, 12);
+    this.epidemicName = o.name.replace(/^la /, '');
+    if (this.day % 5 !== 0) return;
+    const svc = this.services();
+    let activeCases = 0;
+    for (const [placeId, state] of Object.entries(o.places)) {
+      const place = this.placeById(placeId);
+      if (!place) continue;
+      const pop = Math.max(10, this.placePopulation(place));
+      const quarantine = this.isQuarantined(placeId) ? 0.42 : 1;
+      const care = placeId === 'capital'
+        ? Math.min(1, svc.sante * 0.65 + svc.eau * 0.35 + L.healthLevel * 0.07)
+        : Math.min(1, 0.32 + L.healthLevel * 0.08
+          + (place.kind === 'implantation' ? this.settlementStats(place).serviceIndex * 0.45 : (place.techEra || 0) * 0.07));
+      const density = Math.min(1.8, 0.65 + Math.sqrt(pop) / 55);
+      const beta = 0.58 * density * (1.25 - care * 0.55) * quarantine
+        * (o.deployed ? 0.45 : 1) * (this.has('medecineModerne') ? 0.72 : 1);
+      const susceptible = Math.max(0, pop - state.cases - state.recovered - state.immune);
+      const newCases = Math.min(susceptible,
+        state.cases * beta * (susceptible / pop) * (0.75 + this.livingRoll() * 0.5));
+      const recovered = state.cases * Math.min(0.5, 0.17 + care * 0.24 + (o.deployed ? 0.16 : 0));
+      const deathRate = 0.012 * (1.25 - care) * (o.deployed ? 0.35 : 1)
+        * (this.has('medecineModerne') ? 0.55 : 1);
+      const deaths = Math.min(state.cases, state.cases * deathRate);
+      state.cases = Math.max(0, state.cases + newCases - recovered - deaths);
+      state.recovered += recovered; state.immune += recovered * 0.8;
+      state.deaths += deaths; o.totalDeaths += deaths; o.totalCases += newCases;
+      state.peak = Math.max(state.peak || 0, state.cases);
+      activeCases += state.cases;
+      // Effets bornés sur les cohortes et les lieux.
+      if (placeId === 'capital') {
+        const sickTarget = Math.min(this.agents.length, Math.round(state.cases));
+        let sickNow = this.agents.filter(a => a.sick > 0).length;
+        for (const a of this.agents) {
+          if (sickNow >= sickTarget) break;
+          if (!a.sick && a.age >= 5) { a.sick = 5 + Math.floor(this.livingRoll() * 10); sickNow++; }
+        }
+        if (deaths > 0.5) {
+          this.aggregatePop = Math.max(0, this.aggregatePop - deaths * 0.7);
+          this.stats.morts += Math.round(deaths);
+        }
+      } else if (place.kind === 'implantation') {
+        const st = this.settlementById(placeId);
+        if (st) {
+          st.pop = Math.max(8, st.pop - deaths);
+          st.mood = Math.max(5, (st.mood ?? 62) - Math.min(4, state.cases / Math.max(20, pop) * 18));
+        }
+      } else if (place.kind === 'voisin') {
+        const n = (this.neighbors || []).find(x => x.id === placeId);
+        if (n) n.pop = Math.max(5, n.pop - deaths);
+      }
+    }
+    // Propagation par lignes réelles (routes, ports, rail), pas par magie.
+    for (const infra of this.infrastructures || []) {
+      if (infra.construction > 0 || L.quarantines.lines[infra.id]) continue;
+      for (const [fromId, toId] of [[infra.fromId, infra.toId], [infra.toId, infra.fromId]]) {
+        if (!o.places[fromId] || o.places[toId]) continue;
+        if (this.isQuarantined(fromId) || this.isQuarantined(toId)) continue;
+        const prevalence = this.prevalenceAt(fromId);
+        const chance = Math.min(0.5, prevalence * 7 + (o.places[fromId].cases > 8 ? 0.035 : 0));
+        if (this.livingRoll() < chance)
+          this.seedOutbreakPlace(o, toId, `ligne ${INFRASTRUCTURES[infra.type].name.toLowerCase()} ${infra.fromName} → ${infra.toName}`);
+      }
+    }
+    // Commerce de voisinage sans ligne bâtie : plus lent, visible.
+    if (this.day % 30 === 0) {
+      for (const n of this.neighbors || []) {
+        if (n.annexed || !(n.tradeDeal || n.allied) || o.places[n.id]) continue;
+        if (o.places.capital && !this.isQuarantined('capital') && !this.isQuarantined(n.id)
+            && this.livingRoll() < Math.min(0.22, this.prevalenceAt('capital') * 3.5))
+          this.seedOutbreakPlace(o, n.id, 'caravanes commerciales');
+      }
+    }
+    o.history.push({ day: this.day, cases: Math.round(activeCases), total: Math.round(o.totalCases) });
+    if (o.history.length > 160) o.history = o.history.slice(-160);
+    if (activeCases < 0.6 && this.day - o.startDay > 35) {
+      o.endedDay = this.day;
+      this.epidemic = 0;
+      this.pushLog(`🌤️ ${o.name[0].toUpperCase() + o.name.slice(1)} s’éteint : ${Math.round(o.totalCases)} cas, ${Math.round(o.totalDeaths)} morts. L’immunité et les registres restent.`, 'joie');
+      recordEvent(this, { family: 'epidemie-fin-' + o.id, category: 'sante', kind: 'joie', major: true,
+        title: `Fin de ${o.name}`,
+        text: `La courbe des cas retombe à zéro après ${this.day - o.startDay} jours. On rouvre les ports, on compte les absents, et les soignants gardent leurs registres pour la prochaine fois.`,
+        actors: [], place: o.originName,
+        context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+      L.outbreaks = L.outbreaks.slice(0, 5);
+    }
+  }
+  livingEffects(placeId) {
+    const species = this.speciesEffects(placeId);
+    const disasterFood = this.disasterFoodFactor(placeId);
+    const prevalence = this.prevalenceAt(placeId);
+    const quarantined = this.isQuarantined(placeId);
+    return {
+      food: species.food * disasterFood * (1 - prevalence * 0.35),
+      trade: species.trade * (1 - prevalence * 0.55) * (quarantined ? 0.45 : 1),
+      mood: species.mood - prevalence * 22 - (quarantined ? 3 : 0),
+      growth: (1 - prevalence * 0.65) * (disasterFood < 0.8 ? 0.72 : 1),
+      risk: species.risk + prevalence * 0.04,
+      species, disasterFood, prevalence, quarantined,
+    };
+  }
+  livingTick() {
+    this.ensureLivingState();
+    this.disasterTick();
+    this.healthTick();
+    if (this.day % 30 === 0) this.speciesMonthly();
+    if (this._disasterShock > 0) this._disasterShock = Math.max(0, this._disasterShock - 0.025);
+  }
+
   territoryClaims() {
     this.ensureTerritoryState();
     const cacheKey = [this.day, this.tierIdx, this.countryPop(), this.buildings.length,
@@ -2865,15 +3521,16 @@ export class Sim {
       st.stock.nourriture = Math.max(0, (st.stock.nourriture || 0) - eaten);
       const foodRatio = need ? eaten / need : 1;
       st.foodRatio = foodRatio;
+      const livingFx = this.livingEffects(st.id);
       const moodTarget = Math.max(8, Math.min(96, 34 + stats.serviceIndex * 52
-        + (foodRatio - 0.85) * 28 + stats.infra.water * 4 + stats.infra.energy * 3));
+        + (foodRatio - 0.85) * 28 + stats.infra.water * 4 + stats.infra.energy * 3 + livingFx.mood));
       st.mood = Math.max(5, Math.min(98, (st.mood ?? 62) + (moodTarget - (st.mood ?? 62)) * 0.09));
       const housingFactor = stats.housing >= st.pop * 0.72 ? 1.12 : stats.housing >= st.pop * 0.4 ? 0.88 : 0.68;
       const growth = (0.0021 + stats.serviceIndex * 0.004
         + Math.max(0, (st.mood ?? 60) - 55) * 0.0001
         + (this.attractivityBonus || 0) * 0.001)
         * this.diff().growth * fx.growth * housingFactor
-        * (foodRatio > 0.9 ? 1 : foodRatio > 0.65 ? 0.45 : -0.7);
+        * (foodRatio > 0.9 ? 1 : foodRatio > 0.65 ? 0.45 : -0.7) * livingFx.growth;
       st.pop = Math.max(8, Math.min(cap, st.pop * (1 + growth * this.rand(0.6, 1.4))));
       if (st.pop > cap * 0.9 && st.level < 12) {
         st.level++;
@@ -2907,12 +3564,12 @@ export class Sim {
       // mais seulement si la colonie a les bras pour la faire tourner.
       const staffing = stats.jobs ? Math.min(1, workers / stats.jobs) : 1;
       const seasonFactor = { Printemps: 1, Été: 1.25, Automne: 1.1, Hiver: 0.58 }[this.season()];
-      st.stock.nourriture += (c.ferme || 0) * 480 * staffing * seasonFactor * fx.food
+      st.stock.nourriture += (c.ferme || 0) * 480 * staffing * seasonFactor * fx.food * livingFx.food
         * (this.has('agriculture') ? 1.3 : 1) / (1 + (c.ferme || 0) / 70);
       st.stock.bois += (c.bucheron || 0) * 104 * staffing * fx.wood / (1 + (c.bucheron || 0) / 45);
       st.stock.pierre += (c.carriere || 0) * 104 * staffing * fx.stone / (1 + (c.carriere || 0) / 40);
       st.stock.pieces += ((c.marche || 0) * 54 + (c.atelier || 0) * 42 + (c.usine || 0) * 150)
-        * staffing * fx.pieces * stats.infra.trade;
+        * staffing * fx.pieces * stats.infra.trade * livingFx.trade;
       st.stock.savoir += ((c.ecole || 0) * 34 + (c.universite || 0) * 142
         + (c.laboratoire || 0) * 164 + (c.temple || 0) * 5) * staffing * fx.savoir;
       st.stock.foi += (c.temple || 0) * 36 * staffing;
@@ -3366,6 +4023,20 @@ export class Sim {
         out.push({ level: 1, text: `🔧 ${INFRASTRUCTURES[infra.type].name} ${infra.fromName} → ${infra.toName} se dégrade (${Math.round(infra.condition * 100)} %) : le trésor doit suivre l’entretien.` });
     for (const claim of this.territoryClaims().filter(c => c.owner === 'joueur' && c.disputed))
       out.push({ level: 1, text: `🗺️ Frontière disputée autour de ${claim.name} avec ${claim.disputedWith.join(', ')} : population, bâtiments et infrastructures renforcent la revendication.` });
+    for (const d of this.ensureLivingState().disasters) {
+      const stage = DISASTERS[d.type].chain[d.stage];
+      out.push({ level: Math.max(1, stage.warning), text: `${DISASTERS[d.type].icon} ${DISASTERS[d.type].name} à ${d.placeName} : ${stage.name.toLowerCase()}, étape suivante dans ${Math.max(0, d.nextDay - this.day)} jours. Préparation ${Math.round(d.preparedness * 100)} % — Monde → Monde vivant.` });
+    }
+    const outbreak = this.activeOutbreak();
+    if (outbreak) {
+      const cases = Object.values(outbreak.places).reduce((sum, x) => sum + x.cases, 0);
+      const places = Object.keys(outbreak.places).length;
+      out.push({ level: cases > this.countryPop() * 0.04 ? 3 : 2,
+        text: `🦠 ${outbreak.name} : ${Math.round(cases)} cas actifs dans ${places} lieu${places > 1 ? 'x' : ''}, remède ${Math.round(outbreak.cure || 0)} %${outbreak.deployed ? ' déployé' : ''}. Quarantaine et santé dans Monde → Monde vivant.` });
+    }
+    for (const sp of this.ensureLivingState().species)
+      if (sp.discovered && !sp.extinct && this.speciesHealth(sp) < 0.2 && this.playerOnContinent(sp.continentId))
+        out.push({ level: 1, text: `${sp.icon} ${sp.name} décline (${Math.round(this.speciesHealth(sp) * 100)} % de son habitat) : protection conseillée.` });
     return out.sort((a, b) => b.level - a.level);
   }
   serialize() {
@@ -3393,6 +4064,7 @@ export class Sim {
       attractivityBonus: this.attractivityBonus || 0, lawShock: this._lawShock || 0,
       stagnation: this._stagnation || null, seasonalObjective: this.seasonalObjective || null,
       aggregateMood: this._aggregateMood ?? 62, discoveredContinents: this.discoveredContinents || [],
+      living: this.ensureLivingState(), disasterShock: this._disasterShock || 0,
     });
   }
   static deserialize(json) {
@@ -3504,6 +4176,10 @@ export class Sim {
       if (st.rareBiome === undefined)
         st.rareBiome = s.planet().continents[st.continentId]?.rareBiome || null;
     s.ensureTerritoryState();
+    s.living = (d.living && typeof d.living === 'object') ? d.living : null;
+    s.ensureLivingState();
+    s._disasterShock = d.disasterShock || 0;
+    delete s.disasterShock;
     delete s.rngState; delete s.lawShock; delete s.stagnation; delete s.aggregateMood;
     delete s.miracleCooldowns; delete s.lastReliefDay; delete s.lastAbove14Day;
     nextId = d.nextId || 100000;

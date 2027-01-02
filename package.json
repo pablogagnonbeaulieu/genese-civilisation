@@ -14,7 +14,8 @@
     "test:pwa": "node tests/pwa.test.mjs",
     "test:planete-jouable": "node tests/planet-playable.test.mjs",
     "test:graines-biomes-rivaux": "node tests/graines-biomes-rivaux.test.mjs",
-    "test:phase1": "node tests/phase1-territoire.test.mjs"
+    "test:phase1": "node tests/phase1-territoire.test.mjs",
+    "test:phase2": "node tests/phase2-monde-vivant.test.mjs"
   },
   "license": "MIT"
 }

@@ -138,6 +138,17 @@ la sphère, grandissent avec population, bâtiments et infrastructures, et
 les zones disputées sont signalées. Les surplus des colonies partent en
 convois automatiques ; une colonie ignorée se développe aussi d'elle-même.
 
+Le monde est **vivant** : chaque continent porte ses espèces endémiques
+(noms composés par la graine, habitat réel sur la carte) qu'on protège,
+domestique, chasse ou réintroduit, avec des effets réels sur nourriture,
+commerce, savoir et moral. Les **catastrophes** suivent la géographie —
+éruption sur terre volcanique, tempête sur les côtes, sécheresse dans les
+déserts — et se déroulent en chaînes causales annoncées : signes
+avant-coureurs, impact, récoltes maigres, migrations, reconstruction.
+Les **épidémies** naissent dans un lieu, voyagent par les convois et les
+lignes ouvertes, et se contiennent par quarantaine, investissement santé
+et recherche de remède, courbe de cas à l'appui dans Monde → Monde vivant.
+
 Sur **iPhone**, les menus vivent en **navigation basse fixe** (7 domaines au
 pouce, safe-area) avec panneau en **feuille glissante** à trois hauteurs
 (fermée / moitié / pleine) : la carte reste plein écran derrière, les cibles
