@@ -10,6 +10,7 @@ import {
   INFRASTRUCTURES, TRANSPORT_MODES, DISASTERS, SPECIES_ROLES,
   CULTURE_TRAITS, QUEST_KINDS, TREATY_CLAUSES, RESOLUTIONS, CYCLE_PHASES,
   MARKET_GOODS, COMPANY_SECTORS, BANK_ACTIONS,
+  URBAN_FORMS, MISSION_TYPES, AI_LEVELS, AI_POLICIES, TRANSHUMAN_POLICIES, AUGMENTATIONS,
 } from './sim.js';
 import { worldToLatLon, projectLatLon, inverseProject, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
 import {
@@ -57,6 +58,8 @@ let transportForm = { fromId: 'capital', toId: '', resource: 'nourriture', amoun
 let treatyForm = { neighborId: '', clauses: ['commerce', 'respect'], years: 10 };
 let marketForm = { side: 'vendre', good: 'produits', amount: 100, neighborId: '', placeId: 'capital' };
 let financeForm = { amount: 300, neighborId: '' };
+let missionForm = { type: 'satellite', bodyId: '', funding: 'tresor' };
+let systemView = false; // Phase 6 : dézoom planète → système solaire
 let buildQty = 1;
 let subTab = { institutions: 'savoir', politique: 'partis', peuple: 'talents' };
 let talentFilter = 'tout';
@@ -115,7 +118,7 @@ function allPlaces() {
 }
 function nearestPlace(lat, lon, maxDist = 0.24) {
   let best = null, bestD = maxDist;
-  for (const pl of allPlaces()) {
+  for (const pl of allPlaces().filter(x => !x.offworld)) {
     const d = angularDistance(pl, { lat, lon });
     if (d < bestD) { bestD = d; best = pl; }
   }
@@ -134,10 +137,13 @@ function setFocus(place) {
     pop: place.pop, relation: place.relation,
     allied: place.allied, annexed: place.annexed, tradeDeal: place.tradeDeal,
     type: place.type, overseas: place.overseas,
+    offworld: !!place.offworld, bodyId: place.bodyId || null,
+    bodyName: place.bodyName || null, bodyColor: place.bodyColor || null,
   };
   updateScaleBadge(true);
 }
 function goToPlace(place, scaleId = 'pays') {
+  systemView = false;
   setFocus(place);
   cam.x = 1; cam.y = 1;
   cam.zoom = (SCALE_TARGETS[scaleId] || 150) / Math.max(1, unitBase());
@@ -309,6 +315,7 @@ function clampCam() {
 // L'échelle affichée dépend des pixels par unité monde : même lecture
 // sur téléphone et bureau, jamais de sprites écrasés.
 function scaleLevel() {
+  if (systemView) return { id: 'systeme', label: 'Système' };
   const u = unit();
   if (u >= 520) return { id: 'village', label: 'Village' };
   if (u >= 235) return { id: 'ville', label: 'Ville' };
@@ -316,8 +323,14 @@ function scaleLevel() {
   if (u >= 68) return { id: 'continent', label: 'Continent' };
   return { id: 'planete', label: 'Planète' };
 }
-const SCALE_TARGETS = { village: 650, ville: 340, pays: 150, continent: 82, planete: 56 };
+const SCALE_TARGETS = { village: 650, ville: 340, pays: 150, continent: 82, planete: 56, systeme: 40 };
 function setScaleView(id) {
+  systemView = id === 'systeme';
+  if (systemView) {
+    cam.zoom = SCALE_TARGETS.systeme / Math.max(1, unitBase());
+    if (matchMedia('(max-width: 860px)').matches) setSheet('closed');
+    clampCam(); updateScaleBadge(true); return;
+  }
   const target = SCALE_TARGETS[id] || 650;
   const home = isCapitalFocus() && (id === 'village' || id === 'ville');
   const to = { zoom: target / Math.max(1, unitBase()),
@@ -339,6 +352,7 @@ function setScaleView(id) {
   updateScaleBadge(true);
 }
 function homeCam() {
+  systemView = false;
   setFocus({ kind: 'capital', name: colonyName, lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0 });
   setScaleView(sim.pop >= 600 ? 'ville' : 'village');
 }
@@ -765,7 +779,7 @@ function blitSprite(img, x, y, worldW, alpha = 1) {
   if (alpha !== 1) ctx.globalAlpha = 1;
   return p;
 }
-const SPRITE_SCALE = { hutte: 2.35, ferme: 1.85, aqueduc: 1.75, marche: 1.95, spatioport: 1.95, carriere: 1.9, universite: 2.0, usine: 2.0 };
+const SPRITE_SCALE = { hutte: 2.35, ferme: 1.85, aqueduc: 1.75, marche: 1.95, spatioport: 1.95, carriere: 1.9, universite: 2.0, usine: 2.0, tour_ciel: 2.25, dome_climatique: 2.0, cite_souterraine: 2.05, ville_flottante: 2.0 };
 const SMOKE_TYPES = new Set(['hutte', 'maison', 'bucheron', 'atelier', 'usine']);
 function drawSmoke(b, t) {
   const p = worldToScreen(b.x, b.y);
@@ -886,8 +900,10 @@ const LOD_COLORS = {
   mine: ['#8a7a68', '#4a3a2c'], fonderie: ['#b06a4a', '#5a2c1e'], banque: ['#e8d8a8', '#8a6a2e'],
   laboratoire: ['#b8e0d8', '#2e7a6e'], theatre: ['#e0b8c8', '#8a3a5a'], television: ['#a8d8e8', '#2e6a8a'],
   spatioport: ['#d8dce2', '#5a6a7a'],
+  tour_ciel: ['#c9d8e2', '#5a7a8a'], dome_climatique: ['#a8d8e8', '#4a8aaa'],
+  cite_souterraine: ['#8a7a68', '#4a3a2c'], ville_flottante: ['#7fc8e8', '#3a6b7a'],
 };
-const LOD_HEIGHT = { immeuble: 20, universite: 14, television: 17, temple: 13, usine: 12, spatioport: 10, theatre: 11, laboratoire: 11 };
+const LOD_HEIGHT = { immeuble: 20, universite: 14, television: 17, temple: 13, usine: 12, spatioport: 10, theatre: 11, laboratoire: 11, tour_ciel: 34, dome_climatique: 18, cite_souterraine: 8, ville_flottante: 14 };
 function drawBuildingLOD(b, season) {
   const u = unit();
   const f = footprintOf(b.type);
@@ -1375,7 +1391,7 @@ function globeMarkers() {
   return [
     { id: 'capital', name: colonyName, pop: sim.pop, kind: 'capital', color: '#bfea3c',
       lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0 },
-    ...(sim.settlements || []).filter(st => st.lat !== undefined)
+    ...(sim.settlements || []).filter(st => st.lat !== undefined && !st.offworld)
       .map(st => ({ ...st, kind: 'implantation', color: '#e9b949' })),
     ...(sim.neighbors || []).filter(n => n.lat !== undefined)
       .map(n => ({ ...n, kind: 'voisin', color: relationColor(n) })),
@@ -1619,9 +1635,92 @@ function drawNightAndWeather(t, season, level, night, dawnDusk) {
 }
 
 // ---------- rendu principal, par échelle ----------
+function drawSolarSystem(t) {
+  const F = sim.ensureFutureState();
+  const sys = F.system;
+  const bg = ctx.createRadialGradient(W / 2, H * 0.46, 40, W / 2, H * 0.46, Math.max(W, H) * 0.75);
+  bg.addColorStop(0, '#16283a'); bg.addColorStop(0.6, '#0b1622'); bg.addColorStop(1, '#050a10');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 190; i++) {
+    const sx = hash(i, 131) * W, sy = hash(i, 149) * H;
+    ctx.fillStyle = `rgba(230,238,248,${0.25 + hash(i, 7) * 0.55})`;
+    ctx.fillRect(sx, sy, hash(i, 5) > 0.88 ? 2.2 : 1.3, hash(i, 5) > 0.88 ? 2.2 : 1.3);
+  }
+  const cx = W / 2, cy = W <= 860 ? H * 0.44 : H * 0.5;
+  const R = W <= 860 ? Math.min(W * 0.5, H * 0.36) : Math.min(W, H) * 0.44;
+  const drift = reducedMotion ? 0 : t / 90000;
+  // orbites
+  for (const body of [sys.home, ...sys.planets]) {
+    ctx.strokeStyle = 'rgba(169,179,155,.28)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(cx, cy, R * body.orbit, R * body.orbit * 0.62, 0, 0, 7); ctx.stroke();
+  }
+  // étoile
+  const starR = Math.max(18, R * 0.085);
+  const glow = ctx.createRadialGradient(cx, cy, starR * 0.3, cx, cy, starR * 2.6);
+  glow.addColorStop(0, 'rgba(255,209,102,.85)'); glow.addColorStop(1, 'rgba(255,209,102,0)');
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, starR * 2.6, 0, 7); ctx.fill();
+  ctx.fillStyle = sys.star.color; ctx.beginPath(); ctx.arc(cx, cy, starR, 0, 7); ctx.fill();
+  labelPill(`☀️ ${sys.star.name}`, cx, cy - starR - 16, { size: 12, color: '#ffd166' });
+  const bodyPos = body => {
+    const a = (body.angle ?? 0.7) + drift * (1.2 - body.orbit);
+    return { x: cx + Math.cos(a) * R * body.orbit, y: cy + Math.sin(a) * R * body.orbit * 0.62, a };
+  };
+  const drawBody = (body, label, sub) => {
+    const p = bodyPos(body);
+    const r = Math.max(9, R * 0.045 * (body.size || 0.7));
+    ctx.fillStyle = body.color; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.arc(p.x - r * 0.32, p.y - r * 0.32, r * 0.42, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(242,239,227,.55)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.stroke();
+    const dx = p.x - cx, dy = p.y - cy, dl = Math.max(1, Math.hypot(dx, dy));
+    labelPill(label, p.x + dx / dl * 16, p.y + dy / dl * 16 - r - 6, { size: 11.5, color: '#f2efe3' });
+    if (sub) labelPill(sub, p.x + dx / dl * 16, p.y + dy / dl * 16 + r + 10, { size: 10.5, color: '#a9b39b' });
+    return { ...p, r };
+  };
+  const home = drawBody({ ...sys.home, angle: 2.25 }, `🌍 ${colonyName}`, null);
+  // lune + satellites + station autour de la planète mère
+  const moonA = 0.8 + drift * 6;
+  const moonP = { x: home.x + Math.cos(moonA) * R * 0.11, y: home.y + Math.sin(moonA) * R * 0.07 };
+  ctx.strokeStyle = 'rgba(207,214,218,.4)'; ctx.setLineDash([3, 5]);
+  ctx.beginPath(); ctx.ellipse(home.x, home.y, R * 0.11, R * 0.07, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = sys.moon.color; ctx.beginPath(); ctx.arc(moonP.x, moonP.y, Math.max(6, R * 0.02), 0, 7); ctx.fill();
+  const moonColony = sim.offworldSettlements().find(st => st.bodyId === 'lune');
+  labelPill(`🌕 ${moonColony ? moonColony.name : sys.moon.name}`, moonP.x, moonP.y - 18, { size: 10.5, color: '#cfd6da' });
+  for (let i = 0; i < Math.min(6, F.satellites || 0); i++) {
+    const a = drift * 10 + i * 1.15;
+    const sx = home.x + Math.cos(a) * (home.r + 13), sy = home.y + Math.sin(a) * (home.r + 8);
+    ctx.fillStyle = '#e9b949'; ctx.fillRect(sx - 2.5, sy - 2.5, 5, 5);
+  }
+  if (F.station && W > 560) labelPill('🛸 Station orbitale', home.x, home.y + home.r + 30, { size: 10.5, color: '#7fc8e8' });
+  const positions = new Map([['maison', home], ['lune', moonP]]);
+  for (const planetBody of sys.planets) {
+    const surveyed = F.surveyed.includes(planetBody.id);
+    const colony = sim.offworldSettlements().find(st => st.bodyId === planetBody.id);
+    const p = drawBody(planetBody,
+      surveyed || colony ? `🪐 ${planetBody.name}` : '❔',
+      colony ? `${colony.name} · ${fmtC(colony.pop)} hab.` : surveyed && W > 560 ? `${Math.round(planetBody.habitability * 100)} % habitable` : null);
+    positions.set(planetBody.id, p);
+  }
+  // missions en route : arcs pointillés or
+  for (const mission of F.missions || []) {
+    const target = positions.get(mission.bodyId) || home;
+    const f = Math.max(0, Math.min(1, (sim.day - mission.startDay) / Math.max(1, mission.days)));
+    ctx.strokeStyle = 'rgba(233,185,73,.75)'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.moveTo(home.x, home.y);
+    ctx.quadraticCurveTo((home.x + target.x) / 2, Math.min(home.y, target.y) - R * 0.16, target.x, target.y);
+    ctx.stroke(); ctx.setLineDash([]);
+    const mx = (1 - f) * (1 - f) * home.x + 2 * (1 - f) * f * ((home.x + target.x) / 2) + f * f * target.x;
+    const my = (1 - f) * (1 - f) * home.y + 2 * (1 - f) * f * (Math.min(home.y, target.y) - R * 0.16) + f * f * target.y;
+    ctx.fillStyle = '#f2efe3'; ctx.beginPath(); ctx.arc(mx, my, 4, 0, 7); ctx.fill();
+    labelPill(`${MISSION_TYPES[mission.type].icon} ${Math.round(f * 100)} %`, mx, my - 16, { size: 10.5, color: '#e9b949' });
+  }
+  labelPill('🪐 Système — zoome pour revenir', cx, Math.min(H - 86, cy + R * 0.72), { size: 12, color: '#f2efe3' });
+}
+
 function drawMap(t) {
   if (!W) resize();
   const frameStart = performance.now();
+  if (systemView) { drawSolarSystem(t); return; }
   if (isGlobeLevel()) {
     drawGlobe(t);
     const dt0 = performance.now() - frameStart;
@@ -1681,6 +1780,18 @@ function drawMap(t) {
   if (lodFade < 1) ctx.globalAlpha = 0.72 + lodFade * 0.28;
   if (!isCapitalFocus()) {
     drawVisitedRegion(level, season, t, inView);
+    if (focus.offworld && !far) {
+      // Sol étranger : teinte du corps céleste, ciel étoilé en haut, dôme.
+      ctx.fillStyle = 'rgba(10,16,28,.28)'; ctx.fillRect(0, 0, W, H * 0.34);
+      for (let i = 0; i < 70; i++) {
+        ctx.fillStyle = `rgba(230,238,248,${0.25 + hash(i, 31) * 0.6})`;
+        ctx.fillRect(hash(i, 17) * W, hash(i, 23) * H * 0.32, 1.6, 1.6);
+      }
+      const c = worldToScreen(1, 1);
+      ctx.strokeStyle = 'rgba(127,200,232,.55)'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(c.x, c.y + unit() * 0.22, unit() * 0.52, Math.PI, 0); ctx.stroke();
+      labelPill(`🚀 ${focus.name} · ${focus.bodyName || 'hors-planète'}`, c.x, Math.max(64, c.y - unit() * 0.42), { size: 12.5, color: '#7fc8e8' });
+    }
   } else if (level.id === 'village') {
     // reflets sur l'eau
     ctx.fillStyle = 'rgba(220,242,255,.5)';
@@ -1855,8 +1966,8 @@ function drawVisitedRegion(level, season, t, inView) {
   }
   // Lieux du monde projetés dans la région regardée.
   const locals = [];
-  for (const pl of allPlaces()) {
-    const lp = latLonToLocal(focus, pl.lat, pl.lon);
+  for (const pl of allPlaces().filter(x => focus.offworld ? x.id === focus.id : !x.offworld)) {
+    const lp = focus.offworld ? { x: 1, y: 1 } : latLonToLocal(focus, pl.lat, pl.lon);
     if (lp.x < -2.4 || lp.x > 4.4 || lp.y < -2.4 || lp.y > 4.4) continue;
     locals.push({ ...pl, lx: lp.x, ly: lp.y });
   }
@@ -2525,19 +2636,22 @@ function tweenZoom(factor) {
   else { Object.assign(cam, to); clampCam(); }
 }
 $('#zoomIn').onclick = () => {
-  if (isGlobeLevel()) {
+  if (systemView) { systemView = false; setScaleView('planete'); }
+  else if (isGlobeLevel()) {
     if (globe.zoom * 1.3 > 1.18) { exitGlobeContinuous(); tweenZoom(1.35); }
     else { globe.zoom = Math.min(1.18, globe.zoom * 1.3); syncCamToGlobe(); }
   } else tweenZoom(1.35);
 };
 $('#zoomOut').onclick = () => {
-  if (isGlobeLevel()) { globe.zoom = Math.max(0.5, globe.zoom / 1.3); syncCamToGlobe(); }
+  if (systemView) { /* déjà au plus large : le système entier */ }
+  else if (isGlobeLevel() && globe.zoom <= 0.52) setScaleView('systeme');
+  else if (isGlobeLevel()) { globe.zoom = Math.max(0.5, globe.zoom / 1.3); syncCamToGlobe(); }
   else { tweenZoom(1 / 1.35); setTimeout(() => { if (unit() < 105) enterGlobeContinuous(); }, 330); }
 };
 $('#zoomHome').onclick = () => homeCam();
 $('#zoomPlanet').onclick = () => setScaleView('planete');
 $('#scaleBadge').onclick = () => {
-  const order = ['village', 'ville', 'pays', 'continent', 'planete'];
+  const order = ['village', 'ville', 'pays', 'continent', 'planete', 'systeme'];
   const cur = scaleLevel().id;
   setScaleView(order[(order.indexOf(cur) + 1) % order.length]);
   sfx.click();
@@ -3129,7 +3243,7 @@ function drawChart() {
 
 // ---------- CONSTRUIRE : hybride auto / manuel, quantités, projets ----------
 const BUILD_CATEGORIES = [
-  ['🏠 Logement', ['hutte', 'maison', 'immeuble']],
+  ['🏠 Logement', ['hutte', 'maison', 'immeuble', 'tour_ciel', 'dome_climatique', 'cite_souterraine', 'ville_flottante']],
   ['🌾 Nourriture et ressources', ['ferme', 'grenier', 'bucheron', 'carriere', 'mine', 'entrepot']],
   ['🏥 Services', ['ecole', 'clinique', 'garde', 'marche', 'parc', 'aqueduc', 'temple']],
   ['🎓 Savoir et culture', ['universite', 'laboratoire', 'theatre', 'television']],
@@ -4666,13 +4780,13 @@ function settlementsCard() {
       <span class="muted">· ${SETTLEMENT_TYPES[s.type]?.name || s.type}${s.annexed ? ' · annexée' : ''} · niveau ${s.level || 1}</span><br>
       <span class="muted">${stats.buildings} bâtiments · logement ${fmtC(stats.housing)} · services ${Math.round(stats.serviceIndex * 100)} % · nourriture locale ${stats.foodDays} jours · moral ${Math.round(s.mood ?? 62)} %</span><br>
       <span class="muted">Stocks : ${Object.entries(s.stock || {}).filter(([, v]) => v >= 1).map(([r, v]) => `${RES_ICON[r] || ''} ${fmtC(v)}`).join(' · ') || 'vides'}</span>
-      <label class="switch compact-switch"><span><b>Export automatique des surplus</b><br><span class="muted">Convois visibles vers la capitale, réserve locale conservée.</span></span>
-        <input type="checkbox" data-auto-export="${s.id}" ${s.autoExport ? 'checked' : ''}></label></span>
+      ${s.offworld ? `<span class="muted">🚀 Hors-planète (${esc(s.bodyName || '')}) : contribution mensuelle contre ravitaillement, zoomable jusqu’au sol.</span>` : `<label class="switch compact-switch"><span><b>Export automatique des surplus</b><br><span class="muted">Convois visibles vers la capitale, réserve locale conservée.</span></span>
+        <input type="checkbox" data-auto-export="${s.id}" ${s.autoExport ? 'checked' : ''}></label>`}</span>
       <span class="meta nowrap"><b>${fmtC(s.pop)}</b> hab.<br>
       <button data-visit-name="${esc(s.name)}">📍 Visiter</button>
       <button data-build-place="${s.id}">🏗️ Bâtir ici</button></span></div>`;
   }).join('');
-  const cards = Object.entries(SETTLEMENT_TYPES).filter(([id]) => id !== 'colonie').map(([id, def]) => {
+  const cards = Object.entries(SETTLEMENT_TYPES).filter(([id]) => !['colonie', 'orbite', 'planete'].includes(id)).map(([id, def]) => {
     const lockedTier = sim.tierIdx < def.tier;
     const can = sim.canFoundSettlement(id);
     const missing = Object.entries(def.cost).filter(([r, c]) => sim.res[r] < c)
@@ -4698,6 +4812,159 @@ function settlementsCard() {
   </div>
   ${cards}`;
 }
+function futureCard() {
+  const F = sim.ensureFutureState();
+  const fx = sim.futureEffects();
+  const urban = fx.urban;
+  const plan = sim.missionPlan(missionForm.type, missionForm.bodyId || null, missionForm.funding);
+  const offworld = sim.offworldSettlements();
+  const candidates = [...sim.agents].filter(a => a.age >= 35)
+    .sort((a, b) => ((b.role ? 1 : 0) - (a.role ? 1 : 0)) || b.age - a.age).slice(0, 8);
+  const rivalLeaders = Object.entries(F.rivalSpace || {})
+    .filter(([, v]) => v.satellites || v.station || v.moon)
+    .map(([id, v]) => {
+      const n = sim.neighbors.find(x => x.id === id);
+      return n ? `${n.name} (${v.satellites || 0} sat.${v.station ? ', station' : ''}${v.moon ? ', Lune' : ''})` : null;
+    }).filter(Boolean);
+  return `<div class="card"><div class="obj-kicker">🚀 Futur — urbanisme extrême, espace, IA, transhumanisme</div>
+  <p class="muted">Étoile <b>${esc(F.system.star.name)}</b> · lune <b>${esc(F.system.moon.name)}</b> ·
+  ${F.system.planets.length} planètes sœurs (${F.surveyed.length} cartographiées) ·
+  satellites <b>${F.satellites || 0}</b>${F.station ? ' · station orbitale habitée' : ''} ·
+  colonies hors-planète <b>${offworld.length}</b>.
+  <button data-scale="systeme">🪐 Voir le système</button></p>
+  <details open><summary><b>🏙️ Urbanisme vertical</b> — ${urban.total} forme${urban.total > 1 ? 's' : ''} extrême${urban.total > 1 ? 's' : ''}</summary>
+    <p class="muted">${Object.entries(URBAN_FORMS).map(([id, def]) =>
+      `${def.icon} <b>${def.name}</b> ×${urban.counts[id] || 0} (${def.housing} hab., risque : ${def.risk})`).join('<br>')}</p>
+    <p class="muted">Logement extrême : <b>${fmtC(urban.housing)}</b> places · énergie ${Math.round(urban.supply || 0)}/${Math.round(urban.energy || 0)}
+    (${Math.round((urban.energyRatio ?? 1) * 100)} %) · moral ${fx.mood >= 0 ? '+' : ''}${fmtFr(fx.mood, 1)} ·
+    production ×${fmtFr(fx.production, 3)}. Bâtis-les dans Construire → Logement (Architecture extrême, ère Cité).
+    Ville flottante : sur l’eau ou la rive. Cité souterraine : roche et montagne. Dôme : presque partout.</p>
+  </details>
+  <details open><summary><b>🛰️ Course spatiale</b> — missions chiffrées, risque annoncé</summary>
+    <div class="form-grid">
+      <label>Mission<select id="missionType">${Object.entries(MISSION_TYPES).map(([id, def]) =>
+        `<option value="${id}" ${missionForm.type === id ? 'selected' : ''}>${def.icon} ${def.name}</option>`).join('')}</select></label>
+      <label>Planète cible<select id="missionBody">
+        <option value="">Automatique (meilleure cartographiée)</option>
+        ${F.system.planets.map(p => `<option value="${p.id}" ${missionForm.bodyId === p.id ? 'selected' : ''} ${F.surveyed.includes(p.id) ? '' : 'disabled'}>${esc(p.name)} · ${Math.round(p.habitability * 100)} % habitable${F.surveyed.includes(p.id) ? '' : ' · non cartographiée'}</option>`).join('')}
+      </select></label>
+      <label>Financement<select id="missionFunding">
+        <option value="tresor" ${missionForm.funding === 'tresor' ? 'selected' : ''}>Trésor</option>
+        <option value="dette" ${missionForm.funding === 'dette' ? 'selected' : ''}>Dette souveraine (banque)</option>
+        <option value="magnat" ${missionForm.funding === 'magnat' ? 'selected' : ''}>Cofinancement magnat</option>
+      </select></label>
+    </div>
+    <p class="muted">${esc(plan.def.desc)}<br>
+    ${plan.body ? `Cible : <b>${esc(plan.body.name)}</b> — ${esc(plan.body.note || '')} ${esc(plan.body.temp || '')}.<br>` : ''}
+    Durée <b>${plan.days} jours</b> · risque annoncé <b>${Math.round(plan.risk * 100)} %</b> (échec partiel borné, jamais la partie) ·
+    coût ${costText(plan.cost)}${plan.sponsor ? ` · sponsor ${esc(plan.sponsor.name)}` : ''}.</p>
+    ${plan.ok ? `<button id="launchMissionBtn" class="primary">${plan.def.icon} Lancer : ${plan.def.name}</button>`
+      : `<p class="muted">🔒 ${plan.reasons.map(esc).join(' ')}</p>`}
+    ${F.missions.length ? `<p class="muted">En route : ${F.missions.map(m =>
+      `${MISSION_TYPES[m.type].icon} ${MISSION_TYPES[m.type].name}${m.bodyName ? ' → ' + esc(m.bodyName) : ''} (arrivée dans ${Math.max(0, m.arriveDay - sim.day)} j)`).join(' · ')}</p>` : ''}
+    <p class="muted">Planètes sœurs : ${F.system.planets.map(p =>
+      `${F.surveyed.includes(p.id) ? '🪐' : '❔'} ${F.surveyed.includes(p.id) ? esc(p.name) + ' (' + Math.round(p.habitability * 100) + ' %, ' + esc(p.temp) + ')' : 'inconnue'}`).join(' · ')}</p>
+    ${rivalLeaders.length ? `<p class="muted">Rivalité spatiale : ${rivalLeaders.map(esc).join(' · ')}.</p>` : '<p class="muted">Rivalité spatiale : aucune nation rivale en orbite pour le moment — les rivaux avancent lentement au départ.</p>'}
+    ${offworld.length ? offworld.map(st => `<div class="person"><span>🚀 <b>${esc(st.name)}</b>
+      <span class="muted">· ${esc(st.bodyName)} · ${fmtC(st.pop)} hab.${st.lastContribution ? ` · dernière contribution +${fmtFr(st.lastContribution.savoir, 1)} savoir, +${fmtFr(st.lastContribution.metal, 1)} métal, +${fmtFr(st.lastContribution.produits, 1)} produits, ravitaillement ${fmtC(st.lastContribution.supply)} pièces` : ''}</span></span>
+      <span class="meta nowrap"><button data-visit-name="${esc(st.name)}">📍 Sol</button>
+      <button data-build-place="${st.id}">🏗️ Bâtir</button></span></div>`).join('') : ''}
+  </details>
+  <details ${F.ai.level || sim.has('intelligenceArtificielle') ? 'open' : ''}><summary><b>🤖 IA de civilisation</b>${F.ai.name ? ' — ' + esc(F.ai.name) : ''}</summary>
+    ${F.ai.level ? `<p class="muted">Niveau <b>${AI_LEVELS[F.ai.level].name}</b> · aide mesurable <b>+${Math.round(fx.aiHelp * 100)} %</b>
+      (recherche ×${fmtFr(fx.research, 3)}, production et marchés aidés) · alignement <b>${Math.round(F.ai.alignment)} %</b> ·
+      dérive <b>${Math.round(F.ai.drift * 100)} %</b> · politique ${AI_POLICIES[F.ai.policy].icon} ${AI_POLICIES[F.ai.policy].name}.</p>
+      ${bar(F.ai.alignment, F.ai.alignment < 45, 'Alignement IA')}
+      ${F.ai.pendingDilemma ? `<div class="card" style="border-color:var(--gold)"><b>⚖️ Dilemme : ${esc(F.ai.pendingDilemma.title)}</b>
+        <p class="muted">Dérive ${Math.round(F.ai.drift * 100)} %. Trois issues, aucune perte surprise de la partie — mais le prochain palier sera plus dur.</p>
+        <div class="btn-row">
+          <button data-ai-dilemma="contraindre">🛡️ Contraindre par la loi</button>
+          <button data-ai-dilemma="partager">🤝 Bien commun</button>
+          <button data-ai-dilemma="laisser" class="danger-btn">🚀 Laisser libre (+savoir)</button>
+        </div></div>` : ''}
+      <div class="btn-row">${Object.entries(AI_POLICIES).map(([id, def]) =>
+        `<button data-ai-policy="${id}" class="${F.ai.policy === id ? 'on' : ''}" title="${esc(def.desc)}">${def.icon} ${def.name}</button>`).join('')}
+        <button id="auditAIBtn">🛡️ Audit humain (${fmtC(350 + F.ai.level * 220)} pièces)</button></div>`
+      : `<p class="muted">Aucune IA déployée. Technologie Intelligence artificielle (ère Nation) + laboratoire ou université, puis déploiement chiffré. Aide réelle, risque gradué avec warnings.</p>`}
+    <div class="btn-row">${[1, 2, 3].map(level =>
+      `<button data-deploy-ai="${level}" ${F.ai.level >= level ? 'disabled' : ''}>🤖 Déployer niveau ${level} · ${AI_LEVELS[level].name} (${fmtC(1800 * level)} pièces)</button>`).join('')}</div>
+  </details>
+  <details ${sim.has('biotechnologie') ? 'open' : ''}><summary><b>🧬 Transhumanisme</b> — ${F.transhuman.decided ? TRANSHUMAN_POLICIES[F.transhuman.policy].name : 'choix de société à trancher'}</summary>
+    <p class="muted">${F.transhuman.augmented || 0} augmentation${(F.transhuman.augmented || 0) > 1 ? 's' : ''} réalisée${(F.transhuman.augmented || 0) > 1 ? 's' : ''}.
+    Éducation ${Math.round((sim.literacyOf ? sim.literacyOf('capital') : 0) * 100)} % d’alphabétisation : plus elle est haute, moins les thérapies coûtent.
+    Les compagnies de remèdes profitent et cofinancent en pratique.</p>
+    <div class="btn-row">${Object.entries(TRANSHUMAN_POLICIES).map(([id, def]) =>
+      `<button data-trans-policy="${id}" class="${F.transhuman.decided && F.transhuman.policy === id ? 'on' : ''}" title="${esc(def.desc)}">${def.icon} ${def.name}</button>`).join('')}</div>
+    ${candidates.length ? `<div class="form-grid">
+      <label>Notable<select id="augmentAgent">${candidates.map(a =>
+        `<option value="${a.id}">${esc(a.name)} · ${Math.floor(a.age)} ans${a.role ? ' · ' + esc(a.role) : ''}${a.augmentedYears ? ' · déjà +' + a.augmentedYears + ' ans' : ''}</option>`).join('')}</select></label>
+      <label>Augmentation<select id="augmentKind">${Object.entries(AUGMENTATIONS).map(([id, def]) =>
+        `<option value="${id}">${def.icon} ${def.name} (+${def.years} ans)</option>`).join('')}</select></label>
+    </div>
+    <button id="augmentBtn" class="primary">🧬 Augmenter ce notable</button>`
+      : '<p class="muted">Aucun notable de 35 ans et plus pour le moment.</p>'}
+  </details>
+  </div>`;
+}
+function bindFuture() {
+  const rerender = () => { renderHUD(); renderPanel(true); save(); };
+  const missionType = $('#missionType'), missionBody = $('#missionBody'), missionFunding = $('#missionFunding');
+  if (missionType) missionType.onchange = () => { missionForm.type = missionType.value; renderPanel(true); };
+  if (missionBody) missionBody.onchange = () => { missionForm.bodyId = missionBody.value; renderPanel(true); };
+  if (missionFunding) missionFunding.onchange = () => { missionForm.funding = missionFunding.value; renderPanel(true); };
+  const launch = $('#launchMissionBtn');
+  if (launch) launch.onclick = () => {
+    const plan = sim.missionPlan(missionForm.type, missionForm.bodyId || null, missionForm.funding);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (!confirm(`Lancer ${plan.def.name}${plan.body ? ' vers ' + plan.body.name : ''} ?\n\nDurée ${plan.days} jours · risque annoncé ${Math.round(plan.risk * 100)} % (échec partiel borné)\nCoût : ${costText(plan.cost)} · financement ${missionForm.funding}`)) return;
+    const res = sim.launchMission(missionForm.type, missionForm.bodyId || null, missionForm.funding);
+    if (res.ok) { sfx.tier(); toast(`${plan.def.icon} Mission lancée — arrivée dans ${plan.days} jours`); setScaleView('systeme'); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+    rerender();
+  };
+  document.querySelectorAll('[data-deploy-ai]').forEach(b => b.onclick = () => {
+    const level = +b.dataset.deployAi;
+    if (!confirm(`Déployer l’IA niveau ${level} (${AI_LEVELS[level].name}) ?\n\nAide mesurable à la recherche, aux marchés et à la production. Dérive graduée avec warnings, jamais de perte surprise de la partie.`)) return;
+    const res = sim.deployAI(level);
+    if (res.ok) { sfx.tier(); toast(`🤖 ${sim.future.ai.name} déployée · aide +${Math.round(res.help * 100)} %`); }
+    else { sfx.error(); toast('🔒 ' + res.reasons.join(' ')); }
+    rerender();
+  });
+  document.querySelectorAll('[data-ai-policy]').forEach(b => b.onclick = () => {
+    sim.setAIPolicy(b.dataset.aiPolicy); sfx.click(); toast(`🤖 ${AI_POLICIES[b.dataset.aiPolicy].name}`); rerender();
+  });
+  const audit = $('#auditAIBtn');
+  if (audit) audit.onclick = () => {
+    const res = sim.auditAI();
+    if (res.ok) { sfx.objective(); toast(`🛡️ Audit terminé · alignement ${Math.round(res.alignment)} %`); }
+    else { sfx.error(); toast('🔒 ' + res.reasons.join(' ')); }
+    rerender();
+  };
+  document.querySelectorAll('[data-ai-dilemma]').forEach(b => b.onclick = () => {
+    const res = sim.resolveAIDilemma(b.dataset.aiDilemma);
+    if (res.ok) { sfx.tier(); toast(`⚖️ Dilemme tranché · alignement ${Math.round(res.alignment)} %`); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+    rerender();
+  });
+  document.querySelectorAll('[data-trans-policy]').forEach(b => b.onclick = () => {
+    const def = TRANSHUMAN_POLICIES[b.dataset.transPolicy];
+    if (!confirm(`Choix de société : ${def.name} ?\n\n${def.desc}`)) return;
+    sim.setTranshumanPolicy(b.dataset.transPolicy);
+    sfx.tier(); toast(`${def.icon} ${def.name}`); rerender();
+  });
+  const augmentBtn = $('#augmentBtn');
+  if (augmentBtn) augmentBtn.onclick = () => {
+    const agentId = +($('#augmentAgent')?.value || 0);
+    const kind = $('#augmentKind')?.value || 'longevite';
+    const agent = sim.agents.find(a => a.id === agentId);
+    if (!confirm(`Augmenter ${agent?.name || 'ce notable'} (${AUGMENTATIONS[kind].name}, +${AUGMENTATIONS[kind].years} ans environ) ?`)) return;
+    const res = sim.augmentNotable(agentId, kind);
+    if (res.ok) { sfx.tier(); toast(`🧬 ${res.agent.name} augmenté · ${fmtC(res.cost)} pièces`); }
+    else { sfx.error(); toast('🔒 ' + res.reasons.join(' ')); }
+    rerender();
+  };
+}
+
 function viewMonde() {
   const level = scaleLevel();
   const wars = sim.wars || [];
@@ -4706,7 +4973,7 @@ function viewMonde() {
   pays : <b>${fmtC(sim.countryPop())}</b> habitants${sim.militaryPower ? ` · puissance militaire ~${fmtC(sim.militaryPower())}` : ''}.
   Objectif lointain : le mode planétaire à 100 M d’habitants, par cohortes et personnages notables — jamais 100 M d’agents.</p>
   <div class="segmented" role="group" aria-label="Échelle de la carte">
-    ${[['village', '🏠 Village'], ['ville', '🏙️ Ville'], ['pays', '🗺️ Pays'], ['continent', '🧭 Continent'], ['planete', '🌍 Planète']].map(([id, label]) =>
+    ${[['village', '🏠 Village'], ['ville', '🏙️ Ville'], ['pays', '🗺️ Pays'], ['continent', '🧭 Continent'], ['planete', '🌍 Planète'], ['systeme', '🪐 Système']].map(([id, label]) =>
       `<button data-scale="${id}" class="${level.id === id ? 'on' : ''}">${label}</button>`).join('')}
   </div>
   ${wars.length ? `<div class="card" style="border-color:var(--danger)"><div class="obj-kicker">⚔️ Campagne en cours</div>
@@ -4718,6 +4985,7 @@ function viewMonde() {
   ${territoryCard()}
   ${politicsCard()}
   ${economyCard()}
+  ${futureCard()}
   ${livingCard()}
   ${culturesCard()}
   <div class="card"><div class="obj-kicker">🐢 Rythme des rivaux</div>
@@ -4728,6 +4996,7 @@ function viewMonde() {
 }
 function bindMonde() {
   bindEconomy();
+  bindFuture();
   const rerenderTerritory = () => renderPanel(true);
   const treatyNeighbor = $('#treatyNeighbor'), treatyYears = $('#treatyYears');
   if (treatyNeighbor) treatyNeighbor.onchange = () => { treatyForm.neighborId = treatyNeighbor.value; renderPanel(true); };

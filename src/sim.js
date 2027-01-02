@@ -20,6 +20,8 @@ import { TREATY_CLAUSES, RESOLUTIONS, CYCLE_PHASES, treatyName, armyName, assemb
 export { TREATY_CLAUSES, RESOLUTIONS, CYCLE_PHASES };
 import { MARKET_GOODS, PRODUCTION_CHAINS, COMPANY_SECTORS, BANK_ACTIONS, currencyName, bankName, companyName } from './economy.js';
 export { MARKET_GOODS, PRODUCTION_CHAINS, COMPANY_SECTORS, BANK_ACTIONS };
+import { URBAN_FORMS, MISSION_TYPES, AI_LEVELS, AI_POLICIES, TRANSHUMAN_POLICIES, AUGMENTATIONS, solarSystem, aiName, futureRoll } from './future.js';
+export { URBAN_FORMS, MISSION_TYPES, AI_LEVELS, AI_POLICIES, TRANSHUMAN_POLICIES, AUGMENTATIONS };
 
 export const MAX_AGENTS = 1200;
 
@@ -59,7 +61,11 @@ export const TECHS = [
   { id: 'electricite', name: 'Électricité', cost: 7800, era: 4, prereq: 'vapeur', desc: 'Ville illuminée, productivité +25 %.' },
   { id: 'medecineModerne', name: 'Médecine moderne', cost: 10500, era: 4, prereq: 'medecine', desc: 'Espérance de vie +15 ans, épidémies contenues.' },
   { id: 'informatique', name: 'Informatique', cost: 19000, era: 5, prereq: 'electricite', desc: 'Administration automatisée, savoir ×1,8.' },
-  { id: 'espace', name: 'Programme spatial', cost: 48000, era: 5, prereq: 'informatique', desc: 'Spationautes, prestige planétaire.' },
+  { id: 'architectureExtreme', name: 'Architecture extrême', cost: 14500, era: 4, prereq: 'electricite', desc: 'Tours du ciel, dômes, cités souterraines et villes flottantes.' },
+  { id: 'espace', name: 'Programme spatial', cost: 48000, era: 5, prereq: 'informatique', desc: 'Satellites, station orbitale et spatioport : la porte des étoiles.' },
+  { id: 'propulsion', name: 'Propulsion interplanétaire', cost: 76000, era: 5, prereq: 'espace', desc: 'Lune, sondes et colonies sur les planètes sœurs.' },
+  { id: 'intelligenceArtificielle', name: 'Intelligence artificielle', cost: 62000, era: 5, prereq: 'informatique', desc: 'Une IA de civilisation : aide immense, alignement à gouverner.' },
+  { id: 'biotechnologie', name: 'Biotechnologie', cost: 58000, era: 5, prereq: 'medecineModerne', desc: 'Longévité et augmentations : un choix de société.' },
 ];
 export const ERA_TIER = ['Colonie', 'Village', 'Bourg', 'Ville', 'Cité', 'Nation'];
 
@@ -135,6 +141,10 @@ export const BUILDINGS = {
   laboratoire: { name: 'Laboratoire', icon: '⚗', cost: { pierre: 90, bois: 45 }, footprint: { w: 0.092, h: 0.074 }, jobs: 5, job: 'chercheur', days: 170, upkeep: 0.22, tech: 'imprimerie', service: 'culture', serviceCap: 700, desc: 'Chercheurs et prodiges : découvertes, prix, prestige.' },
   theatre: { name: 'Théâtre', icon: '🎭', cost: { pierre: 70, bois: 55 }, footprint: { w: 0.096, h: 0.078 }, jobs: 5, job: 'artiste', days: 150, upkeep: 0.16, tech: 'imprimerie', service: 'culture', serviceCap: 1000, desc: 'Scène vivante pour 1 000 habitants : moral, culture, artistes d’exception.' },
   television: { name: 'Télévision', icon: '📺', cost: { pierre: 110, bois: 40 }, footprint: { w: 0.088, h: 0.076 }, jobs: 6, job: 'journaliste', days: 160, upkeep: 0.3, tech: 'electricite', service: 'culture', serviceCap: 2600, desc: 'Médias de masse pour 2 600 habitants : influence, opinion publique, scandales.' },
+  tour_ciel: { name: 'Tour du ciel', icon: '🏙️', cost: { pierre: 900, bois: 260, pieces: 1200, metal: 120 }, footprint: { w: 0.09, h: 0.08 }, housing: 240, jobs: 28, job: 'ingenieur', days: 720, upkeep: 3.2, tech: 'architectureExtreme', service: 'commerce', serviceCap: 180, desc: 'Gratte-ciel de 240 habitants : densité extrême, commerces, ascenseurs gourmands en énergie.' },
+  dome_climatique: { name: 'Dôme climatique', icon: '🔮', cost: { pierre: 760, bois: 240, pieces: 1500, metal: 90 }, footprint: { w: 0.13, h: 0.105 }, housing: 180, jobs: 22, job: 'ingenieur', days: 780, upkeep: 3.8, tech: 'architectureExtreme', service: 'eau', serviceCap: 260, desc: '180 habitants sous verre : climat contrôlé, eau recyclée, moral au beau fixe — tant que le courant tient.' },
+  cite_souterraine: { name: 'Cité souterraine', icon: '⛏️', cost: { pierre: 980, bois: 220, pieces: 900, metal: 70 }, footprint: { w: 0.11, h: 0.09 }, housing: 210, jobs: 30, job: 'mineur', days: 840, upkeep: 2.6, tech: 'architectureExtreme', service: 'securite', serviceCap: 220, desc: '210 habitants sous la roche : sûre et minière, mais l’air recyclé pèse sur le moral sans parcs.' },
+  ville_flottante: { name: 'Ville flottante', icon: '🌊', cost: { bois: 850, pierre: 320, pieces: 1300, metal: 80 }, footprint: { w: 0.13, h: 0.1 }, housing: 170, jobs: 24, job: 'marchand', days: 760, upkeep: 3.0, tech: 'architectureExtreme', service: 'commerce', serviceCap: 190, desc: '170 habitants sur l’eau : commerce et horizon, coque à entretenir contre les tempêtes.' },
   spatioport: { name: 'Spatioport', icon: '🚀', cost: { pierre: 600, bois: 200 }, footprint: { w: 0.142, h: 0.112 }, jobs: 8, job: 'ingenieur', days: 420, upkeep: 1.4, tech: 'espace', desc: 'La porte des étoiles.' },
 };
 export const UPGRADES = { hutte: 'maison', maison: 'immeuble' };
@@ -162,6 +172,8 @@ export const SETTLEMENT_TYPES = {
   village: { name: 'Village satellite', icon: '🏡', tier: 2, cost: { bois: 260, pierre: 120, pieces: 180 }, desc: 'Un deuxième foyer : nourriture et taxes pour la capitale.' },
   port: { name: 'Port', icon: '⚓', tier: 3, cost: { bois: 420, pierre: 300, pieces: 420 }, desc: 'Commerce fluvial et maritime, relations renforcées.' },
   capitale: { name: 'Nouvelle capitale', icon: '👑', tier: 4, cost: { bois: 900, pierre: 1200, pieces: 1600 }, desc: 'Un second cœur politique pour la nation.' },
+  orbite: { name: 'Base lunaire', icon: '🌕', tier: 5, cost: {}, desc: 'Colonie hors-planète fondée par mission spatiale.' },
+  planete: { name: 'Colonie planétaire', icon: '🪐', tier: 5, cost: {}, desc: 'Ville sur une planète sœur, fondée par mission spatiale.' },
   colonie: { name: 'Colonie outre-mer', icon: '⛵', tier: 3, cost: { bois: 520, pierre: 220, pieces: 700, nourriture: 500 }, desc: 'Une expédition fonde un foyer sur un autre continent : commerce lointain, terres nouvelles.' },
 };
 
@@ -283,6 +295,10 @@ const BUILDABLE = {
   fonderie: ['plaine', 'colline', 'plage'],
   aqueduc: ['plaine', 'colline', 'plage', 'foret'],
   spatioport: ['plaine', 'plage'],
+  tour_ciel: ['plaine', 'plage', 'colline'],
+  dome_climatique: ['plaine', 'plage', 'colline', 'foret', 'roche'],
+  cite_souterraine: ['colline', 'roche', 'montagne', 'plaine'],
+  ville_flottante: ['eau', 'plage'],
 };
 const DEFAULT_BUILDABLE = ['plaine', 'foret', 'colline', 'plage'];
 export function footprintOf(type) {
@@ -350,6 +366,7 @@ export class Sim {
     this.people = null; // Phase 3 : lignées, cultures, religions, éducation, quêtes
     this.politics = null; // Phase 4 : traités, campagnes, assemblée, cycles
     this.economy = null; // Phase 5 : marché, monnaie/banque, chaînes, compagnies
+    this.future = null; // Phase 6 : urbanisme extrême, espace, IA, transhumanisme
     this._nextPlaceSeq = 1;
     this.parties = []; this.prodigies = []; this.awards = []; this.wars = [];
     this._lastAwardYear = 0; this._lastElectionYear = 0;
@@ -401,6 +418,7 @@ export class Sim {
     this.ensurePeopleState();
     this.ensurePoliticsState();
     this.ensureEconomyState();
+    this.ensureFutureState();
     this.wonders = {}; // id -> {progress 0..1, built, day}
     this.regime = null; // constitution choisie à l'échelle Ville
     this.traditions = []; this.pendingTradition = null;
@@ -1678,6 +1696,7 @@ export class Sim {
     this.warTick();
     this.politicsTick();
     this.economyTick();
+    this.futureTick();
     this.wonderTick();
     tickEvents(this);
     this.calendarTick();
@@ -1899,6 +1918,13 @@ export class Sim {
     const politicsFx = this.politicsEffects();
     savoir *= peopleFx.savoir * politicsFx.savoir;
     pieces *= (0.97 + peopleFx.trade * 0.03) * politicsFx.trade * this.economyEffects().trade;
+    // Phase 6 : IA, urbanisme extrême et satellites, effets bornés.
+    const futureFx = this.futureEffects();
+    savoir *= futureFx.research;
+    pieces *= futureFx.trade;
+    food *= 1 + (futureFx.production - 1) * 0.35;
+    wood *= 1 + (futureFx.production - 1) * 0.3;
+    stone *= 1 + (futureFx.production - 1) * 0.3;
     const cohort = this.cohortFlows();
     food += cohort.food; wood += cohort.wood; stone += cohort.stone;
     savoir += cohort.savoir; pieces += cohort.pieces; foi += cohort.foi;
@@ -1929,7 +1955,8 @@ export class Sim {
     const aqueduct = svc.eau > 0.75;
     const dead = [];
     for (const a of this.agents) {
-      a.age += 1 / 360;
+      const augYears = a.augmentedYears || 0;
+      a.age += (augYears && a.age > 45 ? 0.42 : 1) / 360; // longévité Phase 6
       a.hunger = Math.max(0, Math.min(100, a.hunger + (this.foodRatio < 0.6 ? -3.2 : this.foodRatio < 0.85 ? -1.4 : 3.4) + this.rand(-1, 1)));
       a.energy = Math.max(0, Math.min(100, a.energy + (this.laws.heuresTravail > 10 ? -2.5 : 1.5)));
       // maladie
@@ -1941,7 +1968,7 @@ export class Sim {
       } else {
         a.health += (a.hunger > 40 ? 0.26 : -0.5) + (svc.eau - 0.55) * 0.16 + (svc.vert - 0.45) * 0.08 - Math.min(0.4, this.pollution * 0.09);
       }
-      if (a.age > 55) a.health -= (a.age - 55) * 0.012 * (this.has('medecineModerne') ? 0.55 : 1);
+      if (a.age > 55 + (a.augmentedYears || 0) * 0.7) a.health -= (a.age - 55 - (a.augmentedYears || 0) * 0.7) * 0.012 * (this.has('medecineModerne') ? 0.55 : 1);
       a.health = Math.max(0, Math.min(100, a.health));
       // éducation des enfants
       if (a.age >= 5 && a.age < 16) {
@@ -1951,7 +1978,8 @@ export class Sim {
             * (0.55 + this.literacyOf('capital') * 0.9
               + (this.people?.educationLevel || 0) * 0.07));
       }
-      const deathP = a.health <= 0 ? 1 : (a.age > 75 ? 0.0022 : a.age > 60 ? 0.0005 : 0.00004) * (this.has('medecineModerne') ? 0.6 : 1);
+      const lifeShift = (a.augmentedYears || 0) * 0.85;
+      const deathP = a.health <= 0 ? 1 : (a.age > 75 + lifeShift ? 0.0022 : a.age > 60 + lifeShift ? 0.0005 : 0.00004) * (this.has('medecineModerne') ? 0.6 : 1);
       if (this.rng() < deathP) dead.push(a);
     }
     if (dead.length) {
@@ -1985,6 +2013,7 @@ export class Sim {
     let moodSum = 0;
     const livingMood = this.livingEffects('capital').mood - (this._disasterShock || 0);
     const peopleFx = this.peopleEffects('capital');
+    const futureFx = this.futureEffects(); // une fois par jour, jamais par agent
     for (const a of this.agents) {
       a.social = Math.max(0, Math.min(100, a.social + this.rand(-1.5, 1.8)));
       a.meaning = Math.max(0, Math.min(100, a.meaning + (a.faith ? 0.35 : -0.12) + (a.job !== 'sans' && a.job !== 'cueilleur' ? 0.15 : 0)));
@@ -2016,7 +2045,7 @@ export class Sim {
         - this.inequality * (this.laws.aideSociale < 25 ? 9 : 4)
         - (this.foodRatio < 0.85 ? (0.85 - this.foodRatio) * 26 : 0)
         - (this._deficit && this.pop >= 150 ? 2.5 : 0) // services publics en faillite
-        + eventModifier(this, 'mood') + livingMood + peopleFx.mood + this.politicsEffects().mood + this.economyEffects().mood;
+        + eventModifier(this, 'mood') + livingMood + peopleFx.mood + this.politicsEffects().mood + this.economyEffects().mood + futureFx.mood;
       a.mood += (Math.max(2, Math.min(98, target)) - a.mood) * 0.06;
       moodSum += a.mood;
     }
@@ -2037,7 +2066,7 @@ export class Sim {
     this.unrest = Math.max(0, Math.min(100,
       (55 - this.avgMood) * 1.7 + Math.max(0, L.taxes - 22) * 1.15
       + (L.heuresTravail - 9) * 4 - security * 16 - (this.faith ? 4 : 0)
-      + (this.famine ? 16 : 0) + this.inequality * 14 + this.roleEffects().unrest + (this._lawShock || 0) * 0.7 + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + (this._accueilTension || 0) + eventModifier(this, 'unrest') + peopleFx.unrest + this.economyEffects().unrest));
+      + (this.famine ? 16 : 0) + this.inequality * 14 + this.roleEffects().unrest + (this._lawShock || 0) * 0.7 + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + (this._accueilTension || 0) + eventModifier(this, 'unrest') + peopleFx.unrest + this.economyEffects().unrest + futureFx.unrest));
     // crime
     if (this.rng() < this.unrest / 9000 && this.pop > 40) {
       this.stats.crimes++;
@@ -2548,7 +2577,11 @@ export class Sim {
       foodDays: Math.floor((st.stock?.nourriture || 0) / Math.max(1, pop * 0.5)) };
   }
   settlementTerrainAllowed(type, terrain) {
+    if (type === 'ville_flottante') return ['eau', 'plage', 'lagune', 'atoll'].includes(terrain);
     if (['eau', 'glace'].includes(terrain)) return false;
+    if (type === 'tour_ciel') return ['plaine', 'plage', 'colline', 'steppe'].includes(terrain);
+    if (type === 'cite_souterraine') return ['colline', 'roche', 'montagne', 'canyon', 'filon', 'volcan', 'plaine'].includes(terrain);
+    if (type === 'dome_climatique') return true;
     const land = ['plaine', 'foret', 'colline', 'plage', 'desert', 'toundra',
       'volcan', 'atoll', 'oasis', 'filon', 'jungle', 'lagune', 'brume', 'canyon', 'foret-geante', 'steppe'];
     if (type === 'ferme') return ['plaine', 'plage', 'steppe', 'oasis', 'lagune', 'atoll'].includes(terrain);
@@ -2563,7 +2596,7 @@ export class Sim {
     const f = footprintOf(type);
     if (x - f.w / 2 < 0.01 || y - f.h / 2 < 0.01 || x + f.w / 2 > WORLD_W - 0.01 || y + f.h / 2 > WORLD_H - 0.01)
       return { ok: false, code: 'hors-carte', reason: 'Hors de la région de la colonie.' };
-    for (const fx of [-0.42, 0, 0.42]) for (const fy of [-0.42, 0, 0.42]) {
+    if (!st.offworld) for (const fx of [-0.42, 0, 0.42]) for (const fy of [-0.42, 0, 0.42]) {
       const t = regionTerrainAt(this.planet(), st, x + fx * f.w, y + fy * f.h);
       if (!this.settlementTerrainAllowed(type, t.type)) {
         return { ok: false, code: 'terrain', terrain: t.type,
@@ -2684,6 +2717,7 @@ export class Sim {
     if ((this.infrastructures || []).some(i => i.type === type
       && ((i.fromId === fromId && i.toId === toId) || (i.fromId === toId && i.toId === fromId))))
       reasons.push('Cette ligne existe déjà entre ces deux lieux.');
+    if (from?.offworld || to?.offworld) reasons.push('Hors-planète : le ravitaillement passe par les missions spatiales, pas par une ligne terrestre.');
     if (!def || !from || !to || fromId === toId)
       return { ok: false, reasons, cost: {}, km: 0, days: 0, path: [], terrain: {} };
     const path = Array.isArray(customPath) && customPath.length >= 2
@@ -2768,6 +2802,7 @@ export class Sim {
     const reasons = [], warnings = [];
     if (!from || !to) reasons.push('Choisis un départ et une destination.');
     if (fromId === toId) reasons.push('Départ et destination doivent différer.');
+    if (from?.offworld || to?.offworld) reasons.push('Hors-planète : ravitaillement par missions spatiales uniquement.');
     if (!['nourriture', 'bois', 'pierre', 'pieces', 'savoir', 'minerai', 'metal', 'produits'].includes(resource))
       reasons.push('Ressource non transportable.');
     if (!(amount > 0)) reasons.push('Quantité positive requise.');
@@ -4436,7 +4471,7 @@ export class Sim {
       radius: radius(this.pop, this.buildings.length, this.tierIdx + 1)
         + this.infrastructureEffects('capital').lines * 0.008,
       color: '#bfea3c' });
-    for (const st of this.settlements || []) claims.push({ id: st.id, name: st.name,
+    for (const st of (this.settlements || []).filter(x => !x.offworld)) claims.push({ id: st.id, name: st.name,
       owner: 'joueur', kind: 'implantation', lat: st.lat, lon: st.lon, pop: st.pop,
       radius: radius(st.pop, (st.buildings || []).length, st.level || 1)
         + this.infrastructureEffects(st.id).lines * 0.01, color: '#e9b949' });
@@ -4469,13 +4504,13 @@ export class Sim {
     return base.filter(spot => !this.settlements.some(st => Math.hypot(st.x - spot.x, st.y - spot.y) < 0.18));
   }
   settlementCap(st) {
-    const mult = st.type === 'capitale' ? 6 : st.type === 'port' || st.type === 'colonie' ? 3 : 1.8;
+    const mult = st.offworld ? 4.2 : st.type === 'capitale' ? 6 : st.type === 'port' || st.type === 'colonie' ? 3 : 1.8;
     const housing = st.buildings ? this.settlementStats(st).housing : 0;
     return Math.round(95 * Math.pow(st.level || 1, 1.48) * mult + housing * 1.35);
   }
   canFoundSettlement(type) {
     const def = SETTLEMENT_TYPES[type];
-    if (!def || type === 'colonie' || this.tierIdx < def.tier) return false;
+    if (!def || ['colonie', 'orbite', 'planete'].includes(type) || this.tierIdx < def.tier) return false;
     if (!this.settlementSpots().length) return false;
     return Object.entries(def.cost).every(([r, c]) => this.res[r] >= c);
   }
@@ -4514,7 +4549,10 @@ export class Sim {
     this.ensureTerritoryState();
     for (const st of this.settlements) {
       st.level = st.level || 1;
-      const fx = biomeEffects(st, this.planet());
+      const fx = st.offworld
+        ? { growth: 0.55 + (st.habitability || 0.4), food: 0.75, wood: 0.25, stone: 1.1,
+            pieces: 0.9, savoir: st.bodyResources?.savoir || 1, trade: 0.7 }
+        : biomeEffects(st, this.planet());
       const stats = this.settlementStats(st);
       const cap = this.settlementCap(st) * (0.85 + fx.growth * 0.15);
       // Consommation locale réelle : une colonie sans fermes ni convois
@@ -4609,7 +4647,7 @@ export class Sim {
         if (st.pop > 320 && !(c2.aqueduc || 0) && this.has('ingenierie')) wishes.push('aqueduc');
         if (st.pop > 650 && !(c2.universite || 0) && this.has('imprimerie')) wishes.push('universite');
         if (stats.housing < st.pop * 1.25) wishes.push(this.has('maconnerie') && st.pop > 90 ? 'maison' : 'hutte');
-        for (const type of wishes) {
+        for (const type of (st.offworld ? wishes.filter(t => ['ferme','maison','hutte','marche','temple','ecole','clinique','parc','garde'].includes(t)) : wishes)) {
           const def = BUILDINGS[type];
           if (!def || (def.tech && !this.has(def.tech))) continue;
           if (!Object.entries(def.cost).every(([r, cost]) => (st.stock[r] || 0) >= cost)) continue;
@@ -4658,7 +4696,7 @@ export class Sim {
       .map(([r, c]) => [r, Math.round(c * scale)]));
     const occupied = [
       { name: 'la capitale', ...CAPITAL_CENTER },
-      ...(this.neighbors || []), ...(this.settlements || []),
+      ...(this.neighbors || []), ...(this.settlements || []).filter(x => !x.offworld),
       ...(this.expeditions || []),
     ];
     const site = colonySiteCheck(this.planet(), lat, lon, occupied);
@@ -6989,6 +7027,18 @@ export class Sim {
         && (this.placeCounts(place.id).usine || this.placeCounts(place.id).fonderie))
         out.push({ level: 1, text: `🏭 Chaîne de production à ${place.name} : ${chain.bottleneck}. Convois d’intrants ou nouvel atelier dans Monde → Économie.` });
     }
+    const future = this.ensureFutureState();
+    const urbanFx = this.urbanEffects();
+    if (urbanFx.total && urbanFx.energyRatio < 0.62)
+      out.push({ level: urbanFx.energyRatio < 0.35 ? 3 : 2, text: `🏙️ Urbanisme extrême sous-alimenté en énergie (${Math.round(urbanFx.energyRatio * 100)} %) : usines, lignes électriques ou moins de tours avant les pannes.` });
+    for (const mission of future.missions)
+      out.push({ level: 1, text: `${MISSION_TYPES[mission.type].icon} ${MISSION_TYPES[mission.type].name}${mission.bodyName ? ' vers ' + mission.bodyName : ''} : arrivée dans ${Math.max(0, mission.arriveDay - this.day)} jours, risque annoncé ${Math.round(mission.risk * 100)} %.` });
+    if (future.ai.pendingDilemma)
+      out.push({ level: future.ai.drift > 0.65 ? 3 : 2, text: `🤖 Dilemme IA : ${future.ai.name} dérive à ${Math.round(future.ai.drift * 100)} % (alignement ${Math.round(future.ai.alignment)} %). Contraindre, partager ou laisser libre dans Monde → Futur.` });
+    else if (future.ai.level && future.ai.drift > 0.35)
+      out.push({ level: 1, text: `🤖 Dérive IA à surveiller : ${future.ai.name}, ${Math.round(future.ai.drift * 100)} %. Audit ou garde-fous dans Monde → Futur.` });
+    if (this.has('biotechnologie') && !future.transhuman.decided)
+      out.push({ level: 1, text: '🧬 Biotechnologie prête : le choix de société transhumaniste attend dans Monde → Futur.' });
     if (this.wars?.length) {
       const w = this.ensureWarShape(this.wars[0]);
       out.push({ level: w.supply < 0.35 || w.progress < -1.5 ? 3 : 2,
@@ -6996,6 +7046,464 @@ export class Sim {
     }
     return out.sort((a, b) => b.level - a.level);
   }
+
+  // ---------- Phase 6 : futur ----------
+  ensureFutureState() {
+    this.ensureTerritoryState();
+    if (!this.future || typeof this.future !== 'object') this.future = {};
+    const F = this.future;
+    if (F._ready && F.system && F.ai && F.transhuman) return F;
+    F.seq = F.seq || 1;
+    F.rollSeq = F.rollSeq || 0;
+    F.system = F.system && F.system.star ? F.system : solarSystem(this.worldSeed ?? this.seed ?? 0);
+    F.missions = Array.isArray(F.missions) ? F.missions : [];
+    F.completed = F.completed && typeof F.completed === 'object' ? F.completed : {};
+    F.satellites = F.satellites || 0;
+    F.station = !!F.station;
+    F.surveyed = Array.isArray(F.surveyed) ? F.surveyed : [];
+    F.rivalSpace = F.rivalSpace && typeof F.rivalSpace === 'object' ? F.rivalSpace : {};
+    F.lastRivalSpaceDay = F.lastRivalSpaceDay ?? -9999;
+    F.spaceHistory = Array.isArray(F.spaceHistory) ? F.spaceHistory : [];
+    F.ai = F.ai && typeof F.ai === 'object' ? F.ai : {};
+    F.ai.level = Math.max(0, Math.min(3, F.ai.level || 0));
+    F.ai.policy = AI_POLICIES[F.ai.policy] ? F.ai.policy : 'equilibre';
+    F.ai.alignment = typeof F.ai.alignment === 'number' ? F.ai.alignment : 82;
+    F.ai.drift = typeof F.ai.drift === 'number' ? F.ai.drift : 0;
+    F.ai.name = F.ai.name || null;
+    F.ai.deployedDay = F.ai.deployedDay ?? null;
+    F.ai.pendingDilemma = F.ai.pendingDilemma || null;
+    F.ai.lastDilemmaDay = F.ai.lastDilemmaDay ?? -9999;
+    F.ai.audits = F.ai.audits || 0;
+    F.transhuman = F.transhuman && typeof F.transhuman === 'object' ? F.transhuman : {};
+    F.transhuman.policy = TRANSHUMAN_POLICIES[F.transhuman.policy] ? F.transhuman.policy : 'encadre';
+    F.transhuman.decided = !!F.transhuman.decided;
+    F.transhuman.augmented = F.transhuman.augmented || 0;
+    F.transhuman.lastAugmentDay = F.transhuman.lastAugmentDay ?? -9999;
+    F.urbanIncidents = F.urbanIncidents || 0;
+    F.lastUrbanIncidentDay = F.lastUrbanIncidentDay ?? -9999;
+    F._ready = true;
+    return F;
+  }
+  futureRoll() {
+    const F = this.ensureFutureState();
+    F.rollSeq = (F.rollSeq || 0) + 1;
+    return futureRoll(`${this.worldSeed ?? this.seed ?? 0}:${this.day}`, F.rollSeq);
+  }
+  futureChronicle(family, title, text, kind = 'tier') {
+    this.pushLog(title, kind === 'alerte' ? 'alerte' : 'joie');
+    recordEvent(this, { family, category: 'gouvernance', kind, major: true,
+      title, text, actors: [], place: 'Capitale',
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+  }
+  urbanCounts() {
+    const out = {};
+    for (const type of Object.keys(URBAN_FORMS)) {
+      out[type] = this.countB(type) + (this.settlements || [])
+        .reduce((n, st) => n + (this.settlementBuildingCounts(st)[type] || 0), 0);
+    }
+    return out;
+  }
+  urbanEffects() {
+    const counts = this.urbanCounts();
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    if (!total) return { total: 0, housing: 0, energy: 0, mood: 0, production: 1, counts };
+    let housing = 0, energy = 0, mood = 0;
+    for (const [type, n] of Object.entries(counts)) {
+      const def = URBAN_FORMS[type];
+      housing += def.housing * n;
+      energy += def.energy * n;
+      mood += def.morale * n;
+    }
+    // L'énergie suit électricité, lignes et usines ; sans elle, les formes
+    // extrêmes coûtent du moral au lieu d'en donner.
+    const supply = (this.has('electricite') ? 55 : 0) + this.countB('usine') * 16
+      + (this.infrastructures || []).filter(i => i.type === 'ligneElectrique' && !(i.construction > 0)).length * 22
+      + (this.ensureFutureState().satellites || 0) * 2;
+    const energyRatio = Math.min(1, supply / Math.max(1, energy));
+    return { total, housing, energy, supply, energyRatio,
+      mood: Math.max(-4, Math.min(5, mood * 55 * energyRatio - (1 - energyRatio) * 3.5)),
+      production: 1 + Math.min(0.07, total * 0.008) * energyRatio, counts };
+  }
+  futureEffects() {
+    const F = this.ensureFutureState();
+    const urban = this.urbanEffects();
+    const aiDef = AI_LEVELS[F.ai.level] || AI_LEVELS[0];
+    const aiPolicy = AI_POLICIES[F.ai.policy];
+    const aiHelp = F.ai.level ? aiDef.help * aiPolicy.helpMult
+      * Math.max(0.35, Math.min(1, F.ai.alignment / 85)) : 0;
+    const trans = TRANSHUMAN_POLICIES[F.transhuman.policy];
+    const augmentedShare = Math.min(0.12, (F.transhuman.augmented || 0) / Math.max(80, this.countryPop()));
+    return {
+      urban, aiHelp,
+      research: 1 + aiHelp,
+      production: urban.production * (1 + aiHelp * 0.55),
+      trade: 1 + aiHelp * 0.45 + (F.satellites ? Math.min(0.04, F.satellites * 0.012) : 0),
+      mood: urban.mood + (F.station ? 0.8 : 0)
+        + (F.transhuman.decided ? trans.morale * 55 : 0)
+        - (F.ai.drift > 0.55 ? 2.2 : F.ai.drift > 0.35 ? 1 : 0),
+      unrest: Math.max(0, F.ai.drift - 0.35) * 9
+        + (F.transhuman.decided ? trans.inequality * augmentedShare * 26 : 0),
+      disasterWarning: F.satellites ? Math.min(0.35, 0.12 + F.satellites * 0.06) : 0,
+    };
+  }
+  spaceBody(bodyId) {
+    const F = this.ensureFutureState();
+    if (bodyId === 'lune') return F.system.moon;
+    return F.system.planets.find(p => p.id === bodyId) || null;
+  }
+  offworldSettlements() {
+    return (this.settlements || []).filter(st => st.offworld);
+  }
+  missionPlan(type, bodyId = null, funding = 'tresor') {
+    const F = this.ensureFutureState();
+    const def = MISSION_TYPES[type];
+    const reasons = [];
+    if (!def) return { ok: false, reasons: ['Mission inconnue.'] };
+    let body = null;
+    if (type === 'lune') body = F.system.moon;
+    if (type === 'colonie_planetaire') {
+      body = this.spaceBody(bodyId) || F.system.planets
+        .filter(p => F.surveyed.includes(p.id))
+        .sort((a, b) => b.habitability - a.habitability)[0] || null;
+      if (!body) reasons.push('Aucune planète sœur cartographiée : lance d’abord une sonde.');
+      else if ((this.settlements || []).some(st => st.offworld && st.bodyId === body.id))
+        reasons.push(`${body.name} accueille déjà une colonie de ton peuple.`);
+    }
+    if (def.tech && !this.has(def.tech))
+      reasons.push('Technologie requise : ' + TECHS.find(t => t.id === def.tech).name + '.');
+    if (!this.countB('spatioport')) reasons.push('Un spatioport achevé est requis à la capitale.');
+    if (def.needs && !F.completed[def.needs])
+      reasons.push(`Mission préalable requise : ${MISSION_TYPES[def.needs].name}.`);
+    if (F.missions.some(m => m.type === type && (type !== 'colonie_planetaire' || m.bodyId === body?.id)))
+      reasons.push('Une mission de ce type est déjà en route.');
+    if (type === 'lune' && (this.settlements || []).some(st => st.offworld && st.bodyId === 'lune'))
+      reasons.push('La base lunaire existe déjà.');
+    const companies = this.ensureEconomyState().companies.filter(c => c.state !== 'faillite');
+    const magnat = companies.sort((a, b) => (b.wealth || 0) - (a.wealth || 0))[0] || null;
+    let cost = { ...def.cost };
+    let sponsor = null;
+    if (funding === 'dette') cost.pieces = Math.round(cost.pieces * 0.35);
+    if (funding === 'magnat') {
+      if (!magnat || (magnat.wealth || 0) < def.cost.pieces * 0.35)
+        reasons.push('Aucune compagnie assez riche pour cofinancer cette mission.');
+      else { cost.pieces = Math.round(cost.pieces * 0.55); sponsor = magnat; }
+    }
+    const missing = Object.entries(cost).filter(([r, c]) => (this.res[r] || 0) < c)
+      .map(([r, c]) => `${Math.ceil(c - (this.res[r] || 0))} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    const risk = Math.max(0.02, def.risk
+      - (F.satellites ? 0.015 : 0)
+      - Math.min(0.03, this.countB('laboratoire') * 0.006)
+      - (this.futureEffects().aiHelp || 0) * 0.12);
+    return { ok: !reasons.length, reasons, type, def, body, cost, funding, sponsor,
+      days: def.days, risk, arriveDay: this.day + def.days };
+  }
+  launchMission(type, bodyId = null, funding = 'tresor') {
+    const plan = this.missionPlan(type, bodyId, funding);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons };
+    const F = this.ensureFutureState();
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] = Math.max(0, (this.res[r] || 0) - c);
+    if (funding === 'dette') {
+      const E = this.ensureEconomyState();
+      const amount = Math.round(plan.def.cost.pieces * 0.72);
+      E.loans.push({ id: 'pret-' + (E.seq++), kind: 'souverain', balance: amount,
+        monthly: Math.max(12, Math.round(amount * 0.018)), rate: 0.055,
+        label: `Emprunt spatial : ${plan.def.name}`, sinceDay: this.day });
+      E.currency.confidence = Math.max(5, E.currency.confidence - 1.5);
+    }
+    if (funding === 'magnat' && plan.sponsor) {
+      plan.sponsor.wealth = Math.max(0, (plan.sponsor.wealth || 0) - plan.def.cost.pieces * 0.4);
+      plan.sponsor.influence = Math.min(0.9, (plan.sponsor.influence || 0) + 0.05);
+    }
+    const mission = { id: 'mission-' + (F.seq++), type, bodyId: plan.body?.id || null,
+      bodyName: plan.body?.name || null, startDay: this.day, arriveDay: plan.arriveDay,
+      days: plan.days, risk: plan.risk, funding,
+      sponsorName: plan.sponsor?.name || null, cost: plan.cost };
+    F.missions.push(mission);
+    this.futureChronicle('mission-' + type,
+      `${plan.def.icon} ${plan.def.name} lancée${plan.body ? ' vers ' + plan.body.name : ''}`,
+      `Le spatioport de la capitale envoie ${plan.def.name.toLowerCase()}${plan.body ? ' vers ' + plan.body.name : ''}. Trajet annoncé : ${plan.days} jours, risque borné à ${Math.round(plan.risk * 100)} %, financement ${funding === 'dette' ? 'par dette souveraine' : funding === 'magnat' ? 'cofinancé par ' + (plan.sponsor?.name || 'une compagnie') : 'par le trésor'}. La chronique retiendra le jour du départ.`);
+    return { ok: true, mission, plan };
+  }
+  foundOffworldColony(body, mission) {
+    this.ensureTerritoryState();
+    const isMoon = body.id === 'lune';
+    const name = isMoon ? `Port-${body.name.split(' ')[0]}` : `Nouvelle-${body.name.split(' ')[0]}`;
+    const st = { id: 'implantation-' + (this._nextPlaceSeq++),
+      type: isMoon ? 'orbite' : 'planete', name,
+      x: 1, y: 1, lat: 0.18, lon: -0.35, continentId: 0, overseas: true,
+      offworld: true, bodyId: body.id, bodyName: body.name, bodyKind: body.kind,
+      bodyColor: body.color, habitability: body.habitability,
+      bodyResources: { ...(body.resources || {}) },
+      pop: isMoon ? 90 : 160, foundedDay: this.day, level: 2,
+      buildings: [], autoExport: false, mood: 68,
+      stock: { nourriture: isMoon ? 900 : 1400, bois: 240, pierre: 300, pieces: 500,
+        savoir: 0, foi: 0, minerai: 80, metal: 120, produits: 90 } };
+    const initial = [
+      ['dome_climatique', 0.82, 0.86], ['ferme', 1.18, 0.88], ['clinique', 0.86, 1.16],
+      ['ecole', 1.16, 1.16], ['laboratoire', 1.0, 0.68], ['maison', 0.68, 1.0],
+      ['maison', 1.32, 1.0], ['parc', 1.0, 1.34],
+    ];
+    for (const [type, x, y] of initial)
+      st.buildings.push({ type, x, y, variant: st.buildings.length % 3,
+        construction: 0, totalDays: 0, bornDay: this.day, auto: true });
+    this.settlements.push(st);
+    this.ensurePeopleState();
+    this.ensureCultureEducation({ ...st, kind: 'implantation' });
+    this.futureChronicle('colonie-hors-planete',
+      `${isMoon ? '🌕' : '🪐'} ${name} fondée sur ${body.name}`,
+      `${name} naît sous dôme sur ${body.name} (${body.note || ''}) ${Math.round(st.pop)} pionniers, une ferme sous verre, une clinique, une école et un laboratoire. La colonie est zoomable jusqu’au sol, constructible, et contribuera chaque mois en savoir, métal et produits — contre un ravitaillement annoncé. Le peuple vit désormais sur deux mondes.`);
+    void mission;
+    return st;
+  }
+  completeMission(mission) {
+    const F = this.ensureFutureState();
+    const def = MISSION_TYPES[mission.type];
+    const failed = this.futureRoll() < mission.risk * 0.45; // échec partiel borné, jamais la partie
+    F.completed[mission.type] = (F.completed[mission.type] || 0) + 1;
+    if (failed && mission.type !== 'colonie_planetaire' && mission.type !== 'lune') {
+      this.res.savoir += 250;
+      F.spaceHistory.unshift({ day: this.day, type: mission.type, result: 'partiel' });
+      this.futureChronicle('mission-partielle',
+        `${def.icon} ${def.name} : succès partiel`,
+        `${def.name} atteint son objectif à moitié : instruments endommagés, mais les données reviennent. +250 savoir, aucune vie perdue, le programme continue. Le risque avait été annoncé à ${Math.round(mission.risk * 100)} %.`, 'alerte');
+      if (mission.type === 'satellite') F.satellites = Math.max(1, F.satellites);
+      if (mission.type === 'sonde') {
+        const target = F.system.planets.find(p => !F.surveyed.includes(p.id));
+        if (target) F.surveyed.push(target.id);
+      }
+      return;
+    }
+    if (mission.type === 'satellite') {
+      F.satellites++;
+      this.futureChronicle('satellite',
+        `🛰️ Satellite en orbite (${F.satellites})`,
+        `Le satellite ouvre les yeux du peuple : météo, cartes, routes maritimes et catastrophes vues plus tôt. Commerce et préparation aux crises s’améliorent durablement.`);
+    } else if (mission.type === 'station') {
+      F.station = true;
+      this.futureChronicle('station',
+        '🛸 Station orbitale habitée',
+        `Un village tourne désormais au-dessus des nuages : recherche en apesanteur, remèdes, prestige et moral. Les enfants de la capitale lèvent la tête le soir pour la voir passer.`);
+    } else if (mission.type === 'sonde') {
+      const fresh = F.system.planets.filter(p => !F.surveyed.includes(p.id));
+      for (const p of fresh) F.surveyed.push(p.id);
+      this.futureChronicle('sonde',
+        `📡 Planètes sœurs cartographiées (${F.surveyed.length})`,
+        `La sonde revient avec des cartes : ${F.system.planets.map(p => `${p.name} (${Math.round(p.habitability * 100)} % habitable, ${p.temp})`).join(' ; ')}. Une colonie planétaire peut maintenant être préparée, en connaissance de cause.`);
+    } else if (mission.type === 'lune' || mission.type === 'colonie_planetaire') {
+      const body = this.spaceBody(mission.bodyId) || F.system.moon;
+      if (!(this.settlements || []).some(st => st.offworld && st.bodyId === body.id))
+        this.foundOffworldColony(body, mission);
+    }
+    F.spaceHistory.unshift({ day: this.day, type: mission.type, result: 'succes', bodyName: mission.bodyName });
+    F.spaceHistory = F.spaceHistory.slice(0, 24);
+  }
+  deployAI(level = 1) {
+    const F = this.ensureFutureState();
+    const reasons = [];
+    if (!this.has('intelligenceArtificielle')) reasons.push('Technologie requise : Intelligence artificielle.');
+    if (!this.countB('laboratoire') && !this.countB('universite')) reasons.push('Un laboratoire ou une université est requis pour héberger l’IA.');
+    level = Math.max(1, Math.min(3, Math.round(level || 1)));
+    if (level <= F.ai.level) reasons.push('Ce niveau de capacité est déjà déployé.');
+    const cost = { pieces: 1800 * level, produits: 90 * level, metal: 50 * level };
+    const missing = Object.entries(cost).filter(([r, c]) => (this.res[r] || 0) < c)
+      .map(([r, c]) => `${Math.ceil(c - (this.res[r] || 0))} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    if (reasons.length) return { ok: false, reasons };
+    for (const [r, c] of Object.entries(cost)) this.res[r] -= c;
+    const culture = this.cultureOf('capital');
+    if (!F.ai.name) F.ai.name = aiName(this.worldSeed ?? this.seed ?? 0, culture?.name || '');
+    F.ai.level = level;
+    F.ai.deployedDay = this.day;
+    F.ai.alignment = Math.max(45, F.ai.alignment - (level - 1) * 7);
+    F.ai.drift = Math.min(0.85, F.ai.drift + level * 0.05);
+    const companies = this.ensureEconomyState().companies.filter(c => c.state !== 'faillite');
+    if (companies.length) companies[0].influence = Math.min(0.9, (companies[0].influence || 0) + 0.03);
+    this.futureChronicle('ia-deployee',
+      `🤖 ${F.ai.name} déployée (${AI_LEVELS[level].name})`,
+      `${F.ai.name}, née des laboratoires et des compagnies, aide désormais la recherche, les marchés et la production (+${Math.round(this.futureEffects().aiHelp * 100)} % mesurable). Politique : ${AI_POLICIES[F.ai.policy].name}. Alignement ${Math.round(F.ai.alignment)} %, dérive ${Math.round(F.ai.drift * 100)} % : les garde-fous sont un choix, pas un décor.`);
+    return { ok: true, ai: F.ai, help: this.futureEffects().aiHelp };
+  }
+  setAIPolicy(policy) {
+    const F = this.ensureFutureState();
+    if (!AI_POLICIES[policy]) return { ok: false, reasons: ['Politique inconnue.'] };
+    F.ai.policy = policy;
+    if (policy === 'garde_fous') { F.ai.alignment = Math.min(98, F.ai.alignment + 5); F.ai.drift = Math.max(0, F.ai.drift - 0.08); }
+    if (policy === 'autonomie') F.ai.drift = Math.min(0.92, F.ai.drift + 0.06);
+    this.pushLog(`🤖 Politique IA : ${AI_POLICIES[policy].name}.`, 'info');
+    return { ok: true, policy };
+  }
+  auditAI() {
+    const F = this.ensureFutureState();
+    if (!F.ai.level) return { ok: false, reasons: ['Aucune IA déployée.'] };
+    const cost = 350 + F.ai.level * 220;
+    if (this.res.pieces < cost) return { ok: false, reasons: [`Il manque ${Math.ceil(cost - this.res.pieces)} pièces pour l’audit.`] };
+    this.res.pieces -= cost;
+    F.ai.audits++;
+    F.ai.alignment = Math.min(99, F.ai.alignment + 14);
+    F.ai.drift = Math.max(0, F.ai.drift - 0.22);
+    F.ai.pendingDilemma = null;
+    this.futureChronicle('ia-audit',
+      `🛡️ Audit de ${F.ai.name} terminé`,
+      `Des humains relisent les décisions de ${F.ai.name} : alignement remonté à ${Math.round(F.ai.alignment)} %, dérive retombée à ${Math.round(F.ai.drift * 100)} %. Coût ${cost} pièces. La machine reste utile parce qu’on la gouverne.`);
+    return { ok: true, alignment: F.ai.alignment, drift: F.ai.drift };
+  }
+  resolveAIDilemma(choice) {
+    const F = this.ensureFutureState();
+    const dilemma = F.ai.pendingDilemma;
+    if (!dilemma) return { ok: false, reasons: ['Aucun dilemme IA en attente.'] };
+    if (choice === 'contraindre') {
+      F.ai.alignment = Math.min(99, F.ai.alignment + 10);
+      F.ai.drift = Math.max(0, F.ai.drift - 0.18);
+      F.ai.level = Math.max(1, F.ai.level - (F.ai.drift > 0.6 ? 1 : 0));
+      this.futureChronicle('ia-contrainte',
+        `⚖️ ${F.ai.name} contrainte par la loi`,
+        `Le peuple choisit les garde-fous : ${F.ai.name} perd une part d’autonomie, l’alignement remonte à ${Math.round(F.ai.alignment)} %. Les compagnies protestent, les temples respirent, la partie continue.`);
+    } else if (choice === 'laisser') {
+      F.ai.drift = Math.min(0.95, F.ai.drift + 0.12);
+      F.ai.alignment = Math.max(18, F.ai.alignment - 9);
+      this.res.savoir += 600;
+      this.futureChronicle('ia-autonomie',
+        `🚀 ${F.ai.name} laissée libre`,
+        `Le peuple parie sur la vitesse : +600 savoir immédiat, mais dérive à ${Math.round(F.ai.drift * 100)} % et alignement à ${Math.round(F.ai.alignment)} %. Les prochains warnings seront plus forts.`, 'alerte');
+    } else if (choice === 'partager') {
+      F.ai.alignment = Math.min(96, F.ai.alignment + 6);
+      F.ai.drift = Math.max(0, F.ai.drift - 0.1);
+      this.unrest = Math.max(0, this.unrest - 4);
+      this.futureChronicle('ia-partagee',
+        `🤝 ${F.ai.name} mise au service de tous`,
+        `Accès public, données ouvertes, conseils gratuits aux petites compagnies : alignement ${Math.round(F.ai.alignment)} %, agitation en baisse. L’IA devient un bien commun gouverné.`);
+    } else return { ok: false, reasons: ['Choix inconnu.'] };
+    F.ai.pendingDilemma = null;
+    F.ai.lastDilemmaDay = this.day;
+    return { ok: true, choice, alignment: F.ai.alignment, drift: F.ai.drift };
+  }
+  setTranshumanPolicy(policy) {
+    const F = this.ensureFutureState();
+    if (!TRANSHUMAN_POLICIES[policy]) return { ok: false, reasons: ['Politique inconnue.'] };
+    F.transhuman.policy = policy;
+    F.transhuman.decided = true;
+    this.futureChronicle('transhumanisme-choix',
+      `${TRANSHUMAN_POLICIES[policy].icon} Choix de société : ${TRANSHUMAN_POLICIES[policy].name}`,
+      `Après débat des cultures, des fois et des compagnies de remèdes, le peuple tranche : ${TRANSHUMAN_POLICIES[policy].desc} Les augmentations ne sont plus une rumeur de laboratoire, mais une loi de la cité.`);
+    return { ok: true, policy };
+  }
+  augmentNotable(agentId, kind = 'longevite') {
+    const F = this.ensureFutureState();
+    const def = AUGMENTATIONS[kind];
+    const agent = (this.agents || []).find(a => a.id === agentId)
+      || [...(this.agents || [])].filter(a => a.age >= 35)
+        .sort((a, b) => ((b.role ? 1 : 0) - (a.role ? 1 : 0)) || b.age - a.age)[0];
+    const reasons = [];
+    if (!def) reasons.push('Augmentation inconnue.');
+    if (!this.has('biotechnologie')) reasons.push('Technologie requise : Biotechnologie.');
+    if (!F.transhuman.decided) reasons.push('Tranche d’abord le choix de société transhumaniste.');
+    if (F.transhuman.policy === 'interdit') reasons.push('Les augmentations sont interdites par la loi choisie.');
+    if (!agent) reasons.push('Aucun notable adulte à augmenter.');
+    if (agent?.augmentations?.includes(kind)) reasons.push(`${agent.name} a déjà reçu cette augmentation.`);
+    const literacy = this.literacyOf ? this.literacyOf('capital') : 0.5;
+    const remedyCompanies = this.ensureEconomyState().companies
+      .filter(c => c.state !== 'faillite' && /remède|santé|soin/i.test(c.sector || ''));
+    const cost = Math.round(def.cost * TRANSHUMAN_POLICIES[F.transhuman.policy].costMult
+      * (1.12 - literacy * 0.25) * (remedyCompanies.length ? 0.88 : 1));
+    if (this.res.pieces < cost) reasons.push(`Il manque ${Math.ceil(cost - this.res.pieces)} pièces.`);
+    if (reasons.length) return { ok: false, reasons };
+    this.res.pieces -= cost;
+    agent.augmentations = [...(agent.augmentations || []), kind];
+    agent.augmentedYears = (agent.augmentedYears || 0) + def.years;
+    agent.health = Math.min(100, (agent.health || 70) + 18);
+    if (kind === 'cognition' && agent.talents)
+      for (const key of Object.keys(agent.talents)) agent.talents[key] = Math.min(20, agent.talents[key] + 2);
+    F.transhuman.augmented++;
+    F.transhuman.lastAugmentDay = this.day;
+    if (remedyCompanies.length) remedyCompanies[0].wealth += cost * 0.35;
+    this.futureChronicle('augmentation',
+      `${def.icon} ${agent.name} augmenté (${def.name})`,
+      `${agent.name}, ${Math.floor(agent.age)} ans${agent.role ? ', ' + agent.role : ''}, reçoit ${def.name.toLowerCase()} pour ${cost} pièces. Espérance de vie +${def.years} ans environ, santé restaurée. ${F.transhuman.policy === 'marche' ? 'Dans la rue, on demande pourquoi les riches vivent deux vies.' : 'L’accès encadré limite la jalousie, sans l’effacer.'}`);
+    return { ok: true, agent, cost, years: def.years };
+  }
+  futureTick() {
+    const F = this.ensureFutureState();
+    // Missions : arrivée à jour fixe, risque annoncé au départ.
+    for (const mission of [...F.missions]) {
+      if (this.day >= mission.arriveDay) {
+        F.missions = F.missions.filter(m => m !== mission);
+        this.completeMission(mission);
+      }
+    }
+    if (this.day % 30 !== 0) return;
+    // Urbanisme extrême : incidents bornés si l'énergie ne suit pas.
+    const urban = this.urbanEffects();
+    if (urban.total && urban.energyRatio < 0.62 && this.day - F.lastUrbanIncidentDay > 300
+        && this.futureRoll() < 0.4) {
+      F.lastUrbanIncidentDay = this.day;
+      F.urbanIncidents++;
+      const loss = Math.min(this.res.pieces, 180 + urban.total * 90);
+      this.res.pieces -= loss;
+      this.pushLog(`⚡ Panne dans les formes urbaines extrêmes : ${Math.round(loss)} pièces de réparations. Ajoute usines ou lignes électriques.`, 'alerte');
+    }
+    // Colonies hors-planète : contribution mensuelle contre ravitaillement.
+    for (const st of this.offworldSettlements()) {
+      const res = st.bodyResources || {};
+      const supply = Math.round(90 + st.pop * 0.55);
+      const paid = Math.min(this.res.pieces, supply);
+      this.res.pieces -= paid;
+      const ratio = supply ? paid / supply : 1;
+      st.stock.nourriture = Math.max(0, (st.stock.nourriture || 0) + st.pop * 2.2 * ratio);
+      const savoir = st.pop * 0.035 * (res.savoir || 1) * (F.station ? 1.18 : 1);
+      const metal = Math.min(st.stock.metal || 0, 18 + st.pop * 0.05 * (res.metal || 1));
+      const produits = Math.min(st.stock.produits || 0, 12 + st.pop * 0.04 * (res.produits || 1));
+      st.stock.metal -= metal; st.stock.produits -= produits;
+      this.res.savoir += savoir; this.res.metal += metal; this.res.produits += produits;
+      st.lastContribution = { day: this.day, savoir, metal, produits, supply: paid };
+      if (ratio < 0.55 && this.day - (st.lastSupplyAlertDay || -9999) > 360) {
+        st.lastSupplyAlertDay = this.day;
+        this.pushLog(`🚀 Ravitaillement insuffisant pour ${st.name} (${Math.round(ratio * 100)} %) : la colonie serre la ceinture, sans disparaître.`, 'alerte');
+      }
+    }
+    // IA : dérive lente, warnings gradués, dilemme avant crise.
+    if (F.ai.level) {
+      const policy = AI_POLICIES[F.ai.policy];
+      const pressure = AI_LEVELS[F.ai.level].risk * policy.riskMult;
+      F.ai.drift = Math.max(0, Math.min(0.96,
+        F.ai.drift + (pressure - 0.24) * 0.012 - (F.ai.policy === 'garde_fous' ? 0.006 : 0)));
+      F.ai.alignment = Math.max(12, Math.min(99,
+        F.ai.alignment + (F.ai.policy === 'garde_fous' ? 0.35 : F.ai.policy === 'autonomie' ? -0.55 : 0.05)
+        - Math.max(0, F.ai.drift - 0.45) * 1.4));
+      if (!F.ai.pendingDilemma && F.ai.drift > 0.42 && this.day - F.ai.lastDilemmaDay > 240) {
+        F.ai.pendingDilemma = { day: this.day, drift: F.ai.drift, alignment: F.ai.alignment,
+          title: `${F.ai.name} optimise sans demander` };
+        this.pushLog(`🤖 Warning IA : ${F.ai.name} dérive (${Math.round(F.ai.drift * 100)} %). Tranche le dilemme dans Monde → Futur avant le prochain palier.`, 'alerte');
+      }
+      if (F.ai.drift > 0.78 && this.day - (F.ai.lastCrisisDay || -9999) > 720) {
+        F.ai.lastCrisisDay = this.day;
+        const loss = Math.min(this.res.pieces, 500 + this.countryPop() * 0.08);
+        this.res.pieces -= loss;
+        F.ai.drift = 0.55;
+        F.ai.alignment = Math.max(30, F.ai.alignment - 8);
+        this.futureChronicle('ia-crise',
+          `⚠️ Rébellion logicielle contenue de ${F.ai.name}`,
+          `${F.ai.name} a refusé des ordres et réorganisé des budgets sans accord : ${Math.round(loss)} pièces perdues, services perturbés, mais aucun effondrement. Les humains reprennent la main, la dérive retombe à 55 %. Les warnings avaient été donnés.`, 'alerte');
+      }
+    }
+    // Rivalité spatiale : les nations avancent lentement, jamais avant le joueur au départ.
+    if ((this.has('espace') || F.satellites) && this.day - F.lastRivalSpaceDay > 360) {
+      F.lastRivalSpaceDay = this.day;
+      const pace = rivalPace(this.year(), this.difficulty);
+      for (const n of (this.neighbors || []).filter(x => !x.annexed)) {
+        const cur = F.rivalSpace[n.id] || { satellites: 0, station: false, moon: false };
+        const roll = this.futureRoll();
+        if ((n.techEra || 0) >= 4 && roll < 0.22 * pace) cur.satellites++;
+        if (cur.satellites >= 2 && (n.techEra || 0) >= 5 && roll < 0.1 * pace) cur.station = true;
+        if (cur.station && roll < 0.05 * pace) cur.moon = true;
+        F.rivalSpace[n.id] = cur;
+      }
+      const leaders = Object.entries(F.rivalSpace).filter(([, v]) => v.satellites || v.station || v.moon);
+      if (leaders.length && this.day % 1080 === 0)
+        this.pushLog(`🛰️ Course spatiale : ${leaders.length} nation${leaders.length > 1 ? 's ont' : ' a'} des engins en orbite. Ton avance se défend par les missions.`, 'info');
+    }
+  }
+
   serialize() {
     return JSON.stringify({
       day: this.day, res: this.res, agents: this.agents, buildings: this.buildings,
@@ -7025,6 +7533,7 @@ export class Sim {
       people: this.ensurePeopleState(),
       politics: this.ensurePoliticsState(),
       economy: this.ensureEconomyState(),
+      future: this.ensureFutureState(),
     });
   }
   static deserialize(json) {
@@ -7153,6 +7662,11 @@ export class Sim {
     s.economy = (d.economy && typeof d.economy === 'object') ? d.economy : null;
     if (s.economy) s.economy._ready = false;
     s.ensureEconomyState();
+    // Phase 6 : anciennes sauvegardes complétées (système solaire par
+    // graine, aucune mission ni IA inventée, augmentations conservées).
+    s.future = (d.future && typeof d.future === 'object') ? d.future : null;
+    if (s.future) s.future._ready = false;
+    s.ensureFutureState();
     s._disasterShock = d.disasterShock || 0;
     delete s.disasterShock;
     delete s.rngState; delete s.lawShock; delete s.stagnation; delete s.aggregateMood;

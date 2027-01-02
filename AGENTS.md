@@ -316,3 +316,37 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
   richesse > trésor et influence > 34 %.
 - Tests : `npm run test:phase5`. Phase 6 branchera futur sur
   compagnies, chaînes, banques et marché.
+
+## Futur — Phase 6 feuille de route (2027-01-01)
+- **Module pur** : `src/future.js` définit formes urbaines
+  extrêmes, missions, niveaux/politiques IA, politiques
+  transhumanistes, augmentations et système solaire déterministe
+  par graine (angle d'or pour étaler les planètes). `sim.js`
+  possède l'état (`this.future`, sérialisé : système, missions,
+  complétées, satellites/station, planètes cartographiées,
+  rivalité spatiale, IA, transhumanisme) ;
+  `ensureFutureState()` complète les anciennes sauvegardes avec
+  garde `_ready` — dans `deserialize`, remettre `_ready = false`
+  avant l'appel. Tirages futur sur RNG indépendant
+  (`futureRoll`). Effets bornés via `futureEffects()` — ne pas
+  regonfler sans relancer `tests/progression.mjs`.
+- **Urbanisme** : tour/dôme/souterraine/flottante sont de vrais
+  bâtiments (logement, emplois, services, sprites, LOD) ;
+  ville flottante = seule exception aquatique (test carte à
+  jour). Énergie comptée dans `urbanEffects()`.
+- **Espace** : colonies hors-planète = implantations
+  `offworld` (zoom sol, construction, population du pays,
+  contribution mensuelle contre ravitaillement dans
+  `futureTick`). Ne jamais les traiter comme lieux terrestres :
+  exclues de `territoryClaims`, refusées par
+  `infrastructurePlan`/`transportPlan`, filtrées des marqueurs
+  sphère et des voisins de région dans `main.js`. Échelle
+  Système = `systemView` + `drawSolarSystem`, dézoom planète →
+  système par bouton −/badge/segmented.
+- **IA/transhumanisme** : dérive graduée avec dilemme avant
+  crise bornée, jamais de game over ; augmentations sur agents
+  (`augmentedYears`, vieillissement ralenti dans
+  `ageAndHealth`), choix de société obligatoire avant toute
+  augmentation, interdiction respectée.
+- Tests : `npm run test:phase6`. Phase 7 branchera âme du jeu
+  sur prophéties, mystères, arc 100 M et conseiller.

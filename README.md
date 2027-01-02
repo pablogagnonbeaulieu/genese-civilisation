@@ -100,6 +100,25 @@ quatre systèmes branchés les uns sur les autres :
   un choix politique — partenariat, taxe, prêt, laisser-faire ou
   nationalisation.
 
+## Futur
+
+Depuis la Phase 6 (2027-01-01), Monde → **Futur** ouvre la fin d'arc :
+
+- **Urbanisme vertical** : tour du ciel, dôme climatique, cité
+  souterraine et ville flottante (sur l'eau !) logent des centaines
+  d'habitants par emprise — si l'énergie suit.
+- **Course spatiale** : dézoome de la planète au **système solaire**
+  de ta graine (étoile, lune et planètes sœurs nommées), lance
+  satellites, station, sondes, base lunaire puis colonie sur une
+  autre planète — zoomable jusqu'au sol et contributive, financée
+  par le trésor, la dette ou un magnat.
+- **IA de civilisation** : une intelligence nommée aide recherche,
+  marchés et production ; son alignement se gouverne par
+  garde-fous, audits et dilemmes, avec warnings avant toute crise.
+- **Transhumanisme** : longévité et augmentations pour les notables,
+  après un choix de société — santé publique encadrée, marché libre
+  inégalitaire ou interdiction.
+
 ## Placement hybride
 
 Tu es un dieu qui place ses pions, pas un urbaniste condamné au clic par clic :
