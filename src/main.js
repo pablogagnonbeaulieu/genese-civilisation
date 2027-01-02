@@ -12,6 +12,7 @@ import {
   MARKET_GOODS, COMPANY_SECTORS, BANK_ACTIONS,
   URBAN_FORMS, MISSION_TYPES, AI_LEVELS, AI_POLICIES, TRANSHUMAN_POLICIES, AUGMENTATIONS,
   PROPHECY_KINDS, ARC_MILESTONES, MYSTERY_STAGES,
+  BUDGET_DOMAINS, COUNTRY_ERAS, GRAND_PROJECTS,
 } from './sim.js';
 import { worldToLatLon, projectLatLon, inverseProject, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
 import {
@@ -62,7 +63,8 @@ let financeForm = { amount: 300, neighborId: '' };
 let missionForm = { type: 'satellite', bodyId: '', funding: 'tresor' };
 let systemView = false; // Phase 6 : dézoom planète → système solaire
 let buildQty = 1;
-let subTab = { institutions: 'savoir', politique: 'partis', peuple: 'talents' };
+let subTab = { construire: 'budgets', institutions: 'savoir', politique: 'partis', peuple: 'talents' };
+let pendingGrandProject = null;
 let talentFilter = 'tout';
 let selectedPersonId = null;
 let selectedDifficulty = 'equilibre';
@@ -424,7 +426,7 @@ function updateScaleBadge(force = false) {
   const lvl = scaleLevel();
   const pop = sim.countryPop ? sim.countryPop() : sim.pop;
   const txt = isCapitalFocus()
-    ? `🗺️ ${lvl.label} · ${sim.tier.name} · ${fmtC(pop)} hab.`
+    ? `🗺️ ${lvl.label} · ${sim.countryEra().name} · ${fmtC(pop)} hab.`
     : `🗺️ ${lvl.label} · 📍 ${focus.name || 'Ailleurs'}`;
   if (force || txt !== scaleBadgeText) { scaleBadgeText = txt; el.textContent = txt; }
 }
@@ -2282,6 +2284,27 @@ function inspectBuilding(b) {
       ${sim.canUpgrade(b) ? '' : `<p class="blocked">${esc(sim.upgradeBlockReason(b))}</p>`}` : ''}`);
 }
 canvas.addEventListener('click', e => {
+  if (pendingGrandProject && !dragged) {
+    const type = pendingGrandProject; pendingGrandProject = null;
+    let geo = null;
+    if (isGlobeLevel()) {
+      const rect = canvas.getBoundingClientRect();
+      const { cx, cy, R } = globeGeometry();
+      const ll = inverseProject((e.clientX - rect.left - cx) / R,
+        (cy - (e.clientY - rect.top)) / R, globe.rot, globe.tilt);
+      geo = ll && Number.isFinite(ll.lat) ? ll : { lat: focus.lat, lon: focus.lon };
+    } else {
+      const rect = canvas.getBoundingClientRect();
+      const w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+      geo = localToLatLon(focus, w.x, w.y);
+    }
+    const res = sim.launchGrandProject(type, { lat: geo.lat, lon: geo.lon, x: cam.x, y: cam.y });
+    if (res.ok) { toast(`${GRAND_PROJECTS[type].icon} Grand projet lancé à l’emplacement choisi : ${res.project.name}`); sfx.objective(); }
+    else { toast(res.reasons.join(' ')); sfx.error(); }
+    tab = 'construire'; subTab.construire = 'projets';
+    renderHUD(); renderPanel(); openSheet('half'); save();
+    return;
+  }
   if (placing || dragged) { dragged = false; return; }
   const r = canvas.getBoundingClientRect();
   if (isGlobeLevel()) {
@@ -2357,7 +2380,7 @@ canvas.addEventListener('click', e => {
         <p>${esc(def.desc)}</p>
         ${localBuilding.construction > 0 ? `<p>🏗️ Chantier : <b>${Math.round(prog * 100)} %</b> · encore ~${Math.ceil(localBuilding.construction)} jours</p>${bar(prog * 100)}` : ''}
         <p class="muted">${def.housing ? `${def.housing} places de logement · ` : ''}${def.jobs ? `${def.jobs} emplois locaux · ` : ''}${def.service ? `service ${def.service} pour ~${fmtC(def.serviceCap)} hab. · ` : ''}entretien ${fmtFr(def.upkeep, 3)}/jour</p>
-        <button data-build-place="${st.id}">🏗️ Bâtir à ${esc(st.name)}</button>
+        <button data-build-place="${st.id}">🏛️ Gouverner ${esc(st.name)}</button>
         <button data-goto="monde">Territoire et convois</button>`);
       return;
     }
@@ -2367,7 +2390,7 @@ canvas.addEventListener('click', e => {
       <p>${focus.pop ? fmtC(focus.pop) + ' habitants · ' : ''}${fmtC(Math.round(distanceKm(CAPITAL_CENTER, focus)))} km de la capitale.</p>
       <p class="muted">${focus.kind === 'voisin' ? 'Civilisation voisine : diplomatie dans Monde, construction impossible chez elle.' : st ? `${stats.buildings} bâtiments · logement ${fmtC(stats.housing)} · services ${Math.round(stats.serviceIndex * 100)} % · nourriture locale ${stats.foodDays} jours.` : 'Terre libre : une colonie peut y naître.'}</p>
       ${focus.kind === 'region' ? `<button data-colonize="${focus.lat},${focus.lon}">⛵ Fonder une colonie ici</button>` : ''}
-      ${st ? `<button data-build-place="${st.id}">🏗️ Bâtir ici</button>` : ''}
+      ${st ? `<button data-goto="construire" data-sub="projets">🏛️ Grand projet ici</button>` : ''}
       <button data-goto="monde">Ouvrir le Monde</button>`);
     return;
   }
@@ -2716,22 +2739,13 @@ function renderHUD() {
     `<span class="res ${l.startsWith('Nourriture') && sim.famine ? 'warn' : ''}" title="${esc(l)}" aria-label="${esc(l)}">${ic} <b>${v}</b></span>`).join('');
   $('#dateLabel').textContent = `An ${sim.year()} · ${sim.season()} · jour ${(sim.day % 90) + 1}`;
   const regimeName = { republique: 'République', monarchie: 'Monarchie', theocratie: 'Théocratie', commune: 'Commune libre' }[sim.regime];
-  $('#tierLabel').textContent = `${colonyName} · ${sim.tier.name} · ${sim.era()}${regimeName ? ' · ' + regimeName : ''}`;
-  const next = TIERS[sim.tierIdx + 1];
-  if (next) {
-    const reqs = sim.tierRequirements();
-    const done = reqs.filter(x => x.ok).length;
-    const pct = reqs.length ? done / reqs.length * 100 : 0;
-    $('#tierBar').style.width = pct + '%';
-    $('#tierProgress').setAttribute('aria-valuenow', Math.round(pct));
-    $('#tierText').textContent = W && W <= 560
-      ? `${next.name} ${done}/${reqs.length} · ${fmtC(sim.countryPop())}/${fmtC(next.pop)} hab.`
-      : `${sim.tier.name} → ${next.name} : ${done}/${reqs.length} conditions · ${fmtC(sim.countryPop())} / ${fmtC(next.pop)} hab. (pays)`;
-  } else {
-    $('#tierBar').style.width = '100%';
-    $('#tierProgress').setAttribute('aria-valuenow', '100');
-    $('#tierText').textContent = `🌍 Planète unifiée · ${fmtC(sim.countryPop())} habitants`;
-  }
+  const eraChip = $('#eraChip'); if (eraChip) { const era = sim.countryEra(); eraChip.textContent = `${era.icon} ${era.name}`; eraChip.title = `${era.desc} Leviers : ${era.lever}.`; }
+  const era = sim.countryEra();
+  $('#tierBar').style.width = Math.round(era.progress * 100) + '%';
+  $('#tierProgress').setAttribute('aria-valuenow', Math.round(era.progress * 100));
+  $('#tierText').textContent = era.next
+    ? `${era.icon} ${era.name} → ${era.next.name} · ${fmtC(sim.countryPop())} / ${fmtC(era.next.pop)} hab.`
+    : `${era.icon} ${era.name} · ${fmtC(sim.countryPop())} habitants`;
   updateScaleBadge();
 }
 
@@ -2767,7 +2781,7 @@ const OBJECTIVES = [
 ];
 function currentObjective() { return OBJECTIVES.find(o => !objectivesDone.includes(o.id)) || null; }
 const HINTS = [
-  { id: 'construire', when: s => s.pop >= 7, msg: '🏠 Astuce : Construire place les bâtiments tout seul, au bon endroit. Le mode manuel précis reste disponible.' },
+  { id: 'construire', when: s => s.pop >= 7, msg: '🏛️ Astuce : Gouverner fixe les budgets du pays ; les villes construisent et densifient toutes seules, visiblement.' },
   { id: 'echelles', when: s => s.pop >= 40, msg: '🗺️ Astuce : dézoome loin — village, ville, pays, continent, planète. Le badge d’échelle en bas de la carte change de vue en un toucher.' },
   { id: 'peuple', when: s => s.pop >= 80, msg: '⭐ Astuce : Peuple classe tes habitants d’exception par talent. Nomme un recteur, un directeur, un chef de parti.' },
   { id: 'lois', when: s => s.day > 200, msg: '⚖️ Astuce : Politique → Lois change vraiment les comportements. Essaie de baisser les taxes et regarde le moral.' },
@@ -2786,6 +2800,7 @@ function checkHints() {
   }
 }
 function checkObjectives() {
+  if (sim.governance?.foundedCountry) return; // les mandats remplacent les anciens objectifs
   let o;
   while ((o = currentObjective()) && o.done(sim)) {
     objectivesDone.push(o.id);
@@ -2795,13 +2810,23 @@ function checkObjectives() {
   }
 }
 function objectiveCard() {
-  const o = currentObjective();
-  if (!o) return '<div class="card">🌍 <b>Tous les objectifs sont atteints.</b> La planète est à toi ; l’histoire continue dans la Chronique.</div>';
-  const [cur, max] = o.progress(sim);
-  return `<div class="card objective"><div class="obj-kicker">🎯 Prochain objectif · ${objectivesDone.length}/${OBJECTIVES.length}</div>
-    <b>${esc(o.title)}</b> <span class="muted">${fmtC(cur)}/${fmtC(max)}</span>
-    ${bar(max ? cur / max * 100 : 0)}
-    <span class="muted">${esc(o.hint)}</span></div>`;
+  const G = sim.ensureGovernanceState();
+  const era = sim.countryEra();
+  const active = G.mandates.find(m => m.status === 'actif');
+  const proposed = G.mandates.find(m => m.status === 'propose');
+  const m = active || proposed;
+  if (m) {
+    const progress = sim.mandateProgress(m);
+    return `<div class="card objective mandate-card"><div class="obj-kicker">${m.icon} ${active ? 'Mandat en cours' : 'Mandat proposé par ton ministre'} · échéance an ${Math.floor(m.deadlineDay / 360) + 1}</div>
+      <b>${esc(m.title)}</b> <span class="muted">${fmtC(m.current)} / ${fmtC(m.target)}</span>
+      ${bar(progress * 100, false, 'Progression du mandat')}
+      <span class="muted">${esc(m.text)}</span>
+      <div class="btn-row"><button data-goto="construire" data-sub="mandats">${active ? 'Suivre le mandat' : 'Accepter, négocier ou refuser'}</button></div></div>`;
+  }
+  return `<div class="card objective"><div class="obj-kicker">${era.icon} ${era.name}</div>
+    <b>${era.next ? `Prochaine ère : ${era.next.name} à ${fmtC(era.next.pop)} habitants` : 'Ère maximale atteinte'}</b>
+    ${bar(era.progress * 100, false, 'Progression vers la prochaine ère')}
+    <span class="muted">${esc(era.desc)} Leviers actuels : ${era.lever.toLowerCase()}.</span></div>`;
 }
 
 // ---------- conseiller + alertes graduées (jamais de perte surprise) ----------
@@ -2845,17 +2870,17 @@ function alertsCard() {
 
 
 const QUICK_LABELS = {
-  ration: 'Activer le rationnement', ferme: 'Bâtir une ferme (auto)',
-  logement: 'Bâtir un logement (auto)', recherche: 'Lancer la recherche conseillée',
+  ration: 'Activer le rationnement', ferme: 'Renforcer le budget nourriture',
+  logement: 'Renforcer le budget logement', recherche: 'Lancer la recherche conseillée',
   taxes: 'Baisser les taxes de 5 points',
 };
 function quickFix(id) {
   let ok = false, msg = '';
   if (id === 'ration') { sim.setLaw('rationnement', true); ok = true; msg = '🍞 Rationnement activé : on traverse la disette ensemble.'; }
   else if (id === 'ferme' || id === 'logement') {
-    const type = id === 'ferme' ? 'ferme' : (sim.has('maconnerie') || sim.tierIdx >= 2 ? 'maison' : 'hutte');
-    ok = sim.buildAuto ? sim.buildAuto(type, 1) > 0 : false;
-    msg = ok ? `🏗️ ${BUILDINGS[type].name} : chantier ouvert au bon endroit.` : (sim.buildBlockReason(type) || 'Construction impossible pour le moment.');
+    const domain = id === 'ferme' ? 'nourriture' : 'logement';
+    const res = sim.setBudget(domain, (sim.governance.budgets[domain] || 0) + 8);
+    ok = res.ok; msg = res.ok ? res.effect.text : res.reason;
   } else if (id === 'recherche') {
     const next = TECHS.find(t => sim.canResearch && sim.canResearch(t.id));
     if (next && sim.startResearch) { ok = sim.startResearch(next.id); msg = ok ? `🔬 Recherche lancée : ${next.name}` : 'Recherche impossible.'; }
@@ -2905,7 +2930,7 @@ function renderPanel(keepScroll = false) {
   });
   const st = $('#sheetTitle'); if (st) st.textContent = TAB_TITLES[tab] || tab;
   if (tab === 'vue') { c.innerHTML = viewVue(); drawChart(); }
-  else if (tab === 'construire') { c.innerHTML = viewBuild(); bindBuild(); }
+  else if (tab === 'construire') { c.innerHTML = viewGovernance(); bindGovernance(); }
   else if (tab === 'peuple') { c.innerHTML = viewPeople(); bindPeople(); }
   else if (tab === 'institutions') { c.innerHTML = viewInstitutions(); bindInstitutions(); }
   else if (tab === 'politique') { c.innerHTML = viewPolitique(); bindPolitique(); }
@@ -2959,7 +2984,7 @@ function renderPanel(keepScroll = false) {
   c.scrollTop = scroll;
   restoreFocus(c, activeKey, selection);
 }
-const TAB_TITLES = { vue: '🧭 Vue', construire: '🏗️ Construire', peuple: '⭐ Peuple',
+const TAB_TITLES = { vue: '🧭 Vue', construire: '🏛️ Gouverner', peuple: '⭐ Peuple',
   institutions: '🎓 Institutions', politique: '⚖️ Politique', monde: '🌍 Monde', chronique: '📜 Chronique' };
 const isMobileUI = () => matchMedia('(max-width: 860px)').matches;
 function setSheet(state) { // 'closed' | 'half' | 'full' (mobile seulement)
@@ -3045,17 +3070,14 @@ const SERVICE_LABELS = [
   ['commerce', '⚖ Commerce'], ['vert', '🌳 Espaces verts'], ['culture', '🎭 Culture'], ['foi', '✦ Foi'],
 ];
 function tierCard() {
-  const next = TIERS[sim.tierIdx + 1];
-  if (!next) return `<div class="card objective"><div class="obj-kicker">🌍 Échelle maximale</div>
-    <b>Planète unifiée</b> <span class="muted">${fmtC(sim.countryPop())} habitants dans le pays. L’histoire continue.</span></div>`;
-  const reqs = sim.tierRequirements();
-  const done = reqs.filter(r => r.ok).length;
-  return `<div class="card objective">
-    <div class="obj-kicker">⬆️ Prochain palier : ${next.name} · ${done}/${reqs.length}</div>
-    <span class="muted">${esc(next.desc)} Population, institutions et technologies : jamais le seul logement.</span>
-    ${bar(reqs.length ? done / reqs.length * 100 : 0)}
-    <ul class="checklist">${reqs.map(r =>
-      `<li class="${r.ok ? 'done' : ''}"><span class="check">${r.ok ? '✅' : '⬜'}</span><span>${esc(r.label)}</span><span class="muted detail">${esc(String(r.detail).replace('onglet Lois', 'Politique → Partis'))}</span></li>`).join('')}
+  const era = sim.countryEra();
+  return `<div class="card objective era-card">
+    <div class="obj-kicker">${era.icon} Ère du pays · ${era.lever}</div>
+    <b>${era.name}</b> <span class="muted">${fmtC(sim.countryPop())} habitants</span>
+    <p class="muted">${esc(era.desc)}</p>
+    ${bar(era.progress * 100, false, 'Progression vers la prochaine ère')}
+    <ul class="checklist">${COUNTRY_ERAS.map(e =>
+      `<li class="${sim.countryPop() >= e.pop ? 'done' : ''}"><span class="check">${sim.countryPop() >= e.pop ? '✅' : '⬜'}</span><span>${e.icon} ${e.name}</span><span class="muted detail">${fmtC(Math.max(e.pop, 10000))} hab. · ${e.lever}</span></li>`).join('')}
     </ul></div>`;
 }
 function servicesCard() {
@@ -3180,8 +3202,8 @@ function viewVue() {
   const log = sim.log.slice(0, 12).map(l =>
     `<div class="log-item ${l.kind}"><span class="d">An ${Math.floor(l.day / 360) + 1}</span>${esc(l.msg)}</div>`).join('');
   return `
-  <h2>${esc(colonyName)} — ${sim.tier.name}</h2>
-  <p class="muted">${sim.tier.desc} Difficulté : <b>${DIFFICULTIES[sim.difficulty]?.name || sim.difficulty}</b>.</p>
+  <h2>🌱 GENÈSE — ${esc(colonyName)}</h2>
+  <p class="muted">${sim.countryEra().icon} ${sim.countryEra().name}. ${sim.countryEra().desc} Difficulté : <b>${DIFFICULTIES[sim.difficulty]?.name || sim.difficulty}</b>.</p>
   <div class="grid2">
     <div class="card stat"><div class="v">${fmtC(sim.countryPop())}</div><div class="l">habitants du pays</div></div>
     <div class="card stat"><div class="v">${Math.round(sim.avgMood ?? 60)}%</div><div class="l">moral moyen</div></div>
@@ -3278,6 +3300,136 @@ function sitesCard() {
       : `<div class="person"><span>${DISTRICT_PROJECTS[pr.id]?.icon || '🏘️'} <b>${DISTRICT_PROJECTS[pr.id]?.name || pr.id}</b> en développement</span><span class="meta">reste ${pr.plan.length} bâtiments<br><button data-cancel-project="${i}">Annuler</button></span></div>`).join('')}
   </div>`;
 }
+
+// ---------- GOUVERNER : budgets, grands projets, mandats ----------
+function viewGovernance() {
+  const G = sim.ensureGovernanceState();
+  const era = sim.countryEra();
+  const sub = subTab.construire || 'budgets';
+  const head = `<h2>🏛️ Gouverner ${esc(colonyName)}</h2>
+    <p class="muted">${era.icon} <b>${era.name}</b> · ${fmtC(sim.countryPop())} habitants · ${era.lever}. Tu ne poses plus chaque maison : tu fixes les priorités, le pays construit.</p>
+    ${subTabs('construire', [['budgets', '📊 Budgets'], ['projets', '🏗️ Grands projets'], ['mandats', `🧭 Mandats${G.mandates.length ? ' (' + G.mandates.length + ')' : ''}`]])}`;
+  if (sub === 'projets') {
+    const active = G.projects.map(pr => `<div class="card project-card">
+      <div class="person"><span>${pr.icon} <b>${esc(pr.name)}</b><br><span class="muted">Chantier national · aboutissement dans environ ${Math.max(0, Math.ceil((1 - pr.progress) * pr.days / 30))} mois</span></span>
+      <span class="meta"><b>${Math.round(pr.progress * 100)} %</b></span></div>
+      ${bar(pr.progress * 100, false, 'Avancement du grand projet')}</div>`).join('');
+    const cards = Object.entries(GRAND_PROJECTS).map(([id, def]) => {
+      const plan = sim.grandProjectPlan(id);
+      return `<div class="card grand-project" style="--domain:${def.color}">
+        <div class="project-head"><span class="project-icon">${def.icon}</span><span><b>${def.name}</b><br><span class="muted">${esc(def.desc)}</span></span></div>
+        <p class="muted">⏳ ${Math.round(def.days / 360 * 10) / 10} ans · ${costText(plan.cost)}${def.place === 'finger' ? ' · 📍 emplacement au doigt sur la carte' : ''}</p>
+        ${plan.ok
+          ? `<button class="primary-btn" data-grand-project="${id}">${def.place === 'finger' ? '📍 Choisir l’emplacement sur la carte' : '🚀 Lancer le projet'}</button>`
+          : `<button class="primary-btn" disabled>🔒 ${esc(plan.reasons[0] || 'Indisponible')}</button>
+             <p class="muted">${plan.reasons.map(esc).join(' ')}</p>`}
+      </div>`;
+    }).join('');
+    const history = G.projectHistory.slice(0, 5).map(pr =>
+      `<div class="person"><span>${pr.icon} <b>${esc(pr.name)}</b></span><span class="meta">achevé an ${Math.floor((pr.endedDay || 0) / 360) + 1}</span></div>`).join('');
+    return head + `<h3>Chantiers nationaux en cours (${G.projects.length}/3)</h3>${active || '<div class="card">Aucun grand projet en cours. Choisis-en un ci-dessous : peu de clics, chacun compte et se voit.</div>'}
+      <h3>Lancer un grand projet</h3><div class="project-grid">${cards}</div>
+      ${history ? `<h3>Projets achevés</h3><div class="card">${history}</div>` : ''}`;
+  }
+  if (sub === 'mandats') {
+    const cards = G.mandates.map(m => {
+      const progress = sim.mandateProgress(m);
+      return `<div class="card mandate-card">
+        <div class="obj-kicker">${m.icon} ${m.status === 'actif' ? 'Mandat en cours' : 'Proposition de ' + esc(m.advisor)} · échéance an ${Math.floor(m.deadlineDay / 360) + 1}</div>
+        <b>${esc(m.title)}</b> <span class="muted">${fmtC(m.current)} / ${fmtC(m.target)}</span>
+        ${bar(progress * 100, false, 'Progression du mandat')}
+        <p class="muted">${esc(m.text)} Récompense : ${fmtC(m.reward.pieces)} pièces, faveur +${m.reward.favor}. Échec borné : agitation +5, jamais de game over.</p>
+        ${m.status === 'propose' ? `<div class="btn-row mandate-actions">
+          <button class="primary-btn" data-mandate="${m.id}:accepter">✅ Accepter</button>
+          <button data-mandate="${m.id}:negocier" ${m.negotiated ? 'disabled' : ''}>🤝 Négocier (−20 % cible, +2 ans)</button>
+          <button data-mandate="${m.id}:refuser">✕ Refuser</button></div>`
+          : `<p class="muted">Accepté an ${Math.floor((m.acceptedDay || 0) / 360) + 1}${m.negotiated ? ' après négociation' : ''}.</p>`}
+      </div>`;
+    }).join('');
+    const history = G.mandateHistory.slice(0, 6).map(m =>
+      `<div class="person"><span>${m.icon} <b>${esc(m.title)}</b></span><span class="meta">${m.status === 'reussi' ? '✅ accompli' : m.status === 'echoue' ? '⚠️ manqué' : m.status}</span></div>`).join('');
+    return head + `<p class="muted">Ton ministre conseiller propose des objectifs chiffrés, datés et négociables. Ils remplacent l’ancienne barre de palier.</p>
+      ${cards || '<div class="card">Aucun mandat pour le moment. Ton ministre prépare la prochaine proposition.</div>'}
+      <div class="btn-row"><button id="askMandatesBtn">🧭 Demander une analyse au ministre</button></div>
+      ${history ? `<h3>Historique des mandats</h3><div class="card">${history}</div>` : ''}`;
+  }
+  const envelope = Math.round(sim.budgetEnvelope());
+  const rows = Object.entries(BUDGET_DOMAINS).map(([id, def]) => {
+    const fx = sim.budgetEffect(id);
+    return `<div class="card budget-card" style="--domain:${def.color}">
+      <div class="budget-head"><span class="budget-icon">${def.icon}</span>
+        <span class="budget-title"><b>${def.name}</b><span class="muted">${esc(def.desc)}</span></span>
+        <span class="budget-share" id="budgetShare-${id}">${fx.share} %</span></div>
+      <input type="range" min="0" max="55" step="1" value="${Math.round(fx.share)}"
+        data-budget="${id}" aria-label="Budget ${def.name} en pour cent du budget national">
+      <div class="budget-meta"><span>Capacité <b>${fx.capacity} %</b> · ${fx.trend}</span>
+        <span>~${fmtC(fx.monthly)} pièces/mois</span></div>
+      ${bar(fx.capacity, fx.capacity < 40, 'Capacité ' + def.name)}
+      <p class="muted budget-effect" id="budgetEffect-${id}">${esc(def.effect)}. Les villes bâtissent et densifient visiblement quand ce poste est fort.</p>
+    </div>`;
+  }).join('');
+  return head + `<div class="card budget-summary">
+      <div class="person"><span><b>Enveloppe mensuelle du pays</b><br><span class="muted">Assise fiscale de ${fmtC(sim.countryPop())} habitants, taxes ${sim.laws.taxes} %. Déplacer un curseur rééquilibre les autres postes à 100 %.</span></span>
+      <span class="meta"><b>${fmtC(envelope)}</b><br>pièces/mois</span></div>
+      ${G.visibleGrowth.lastText ? `<p class="muted">🏗️ Dernier effet visible : ${esc(G.visibleGrowth.lastText)} (${G.visibleGrowth.buildings} bâtiments, ${G.visibleGrowth.densified} densifications par les budgets.)</p>` : ''}
+    </div>
+    <div class="budget-grid">${rows}</div>
+    <p class="muted">Astuce session de 5 minutes : un curseur, un mandat, un zoom planète. Le pays fait le reste sous tes yeux.</p>`;
+}
+function bindGovernance() {
+  const c = $('#tabContent');
+  c.querySelectorAll('[data-budget]').forEach(input => {
+    input.addEventListener('input', () => {
+      const res = sim.setBudget(input.dataset.budget, +input.value);
+      if (!res.ok) return;
+      for (const [id, share] of Object.entries(res.after)) {
+        const el = c.querySelector(`[data-budget="${id}"]`);
+        if (el && el !== input) el.value = Math.round(share);
+        const label = c.querySelector('#budgetShare-' + id);
+        if (label) label.textContent = share + ' %';
+      }
+      const fx = c.querySelector('#budgetEffect-' + input.dataset.budget);
+      if (fx) fx.textContent = res.effect.text;
+      renderHUD();
+    });
+    input.addEventListener('change', () => {
+      toast(sim.budgetEffect(input.dataset.budget).text);
+      sfx.click(); renderPanel(true); save();
+    });
+  });
+  c.querySelectorAll('[data-grand-project]').forEach(b => b.onclick = () => {
+    const type = b.dataset.grandProject;
+    const def = GRAND_PROJECTS[type];
+    if (def.place === 'finger') {
+      pendingGrandProject = type;
+      tab = 'vue'; renderPanel(); openSheet('closed');
+      toast(`📍 Touche la carte à l’emplacement de « ${def.name} » — pays, continent ou planète.`);
+      sfx.click(); return;
+    }
+    const res = sim.launchGrandProject(type);
+    if (res.ok) { toast(`${def.icon} Grand projet lancé : ${res.project.name}`); sfx.objective(); }
+    else { toast(res.reasons.join(' ')); sfx.error(); }
+    renderHUD(); renderPanel(true); save();
+  });
+  c.querySelectorAll('[data-mandate]').forEach(b => b.onclick = () => {
+    const [id, action] = b.dataset.mandate.split(':');
+    const res = sim.respondMandate(id, action);
+    if (res.ok) {
+      toast(action === 'accepter' ? `✅ Mandat accepté : ${res.mandate.title}`
+        : action === 'negocier' ? `🤝 Mandat négocié : cible ${fmtC(res.mandate.target)}, échéance an ${Math.floor(res.mandate.deadlineDay / 360) + 1}`
+        : `✕ Mandat refusé : le ministre en tiendra compte.`);
+      sfx.objective();
+    } else { toast(res.reason); sfx.error(); }
+    renderHUD(); renderPanel(true); save();
+  });
+  const ask = c.querySelector('#askMandatesBtn');
+  if (ask) ask.onclick = () => {
+    const fresh = sim.generateMandates(true);
+    toast(fresh.length ? `🧭 ${fresh.length} nouveau${fresh.length > 1 ? 'x' : ''} mandat${fresh.length > 1 ? 's' : ''} déposé${fresh.length > 1 ? 's' : ''}.` : '🧭 Ton ministre n’a rien de nouveau à proposer pour le moment.');
+    sfx.click(); renderPanel(true); save();
+  };
+}
+
 function buildCard(id) {
   const b = BUILDINGS[id];
   const targetId = currentBuildTarget();
@@ -4785,7 +4937,7 @@ function settlementsCard() {
         <input type="checkbox" data-auto-export="${s.id}" ${s.autoExport ? 'checked' : ''}></label>`}</span>
       <span class="meta nowrap"><b>${fmtC(s.pop)}</b> hab.<br>
       <button data-visit-name="${esc(s.name)}">📍 Visiter</button>
-      <button data-build-place="${s.id}">🏗️ Bâtir ici</button></span></div>`;
+      <button data-build-place="${s.id}">🏛️ Gouverner</button></span></div>`;
   }).join('');
   const cards = Object.entries(SETTLEMENT_TYPES).filter(([id]) => !['colonie', 'orbite', 'planete'].includes(id)).map(([id, def]) => {
     const lockedTier = sim.tierIdx < def.tier;
@@ -4869,7 +5021,7 @@ function futureCard() {
     ${offworld.length ? offworld.map(st => `<div class="person"><span>🚀 <b>${esc(st.name)}</b>
       <span class="muted">· ${esc(st.bodyName)} · ${fmtC(st.pop)} hab.${st.lastContribution ? ` · dernière contribution +${fmtFr(st.lastContribution.savoir, 1)} savoir, +${fmtFr(st.lastContribution.metal, 1)} métal, +${fmtFr(st.lastContribution.produits, 1)} produits, ravitaillement ${fmtC(st.lastContribution.supply)} pièces` : ''}</span></span>
       <span class="meta nowrap"><button data-visit-name="${esc(st.name)}">📍 Sol</button>
-      <button data-build-place="${st.id}">🏗️ Bâtir</button></span></div>`).join('') : ''}
+      <button data-build-place="${st.id}">🏛️ Gouverner</button></span></div>`).join('') : ''}
   </details>
   <details ${F.ai.level || sim.has('intelligenceArtificielle') ? 'open' : ''}><summary><b>🤖 IA de civilisation</b>${F.ai.name ? ' — ' + esc(F.ai.name) : ''}</summary>
     ${F.ai.level ? `<p class="muted">Niveau <b>${AI_LEVELS[F.ai.level].name}</b> · aide mesurable <b>+${Math.round(fx.aiHelp * 100)} %</b>
@@ -5961,7 +6113,7 @@ registerServiceWorker();
 $('#startBtn').onclick = () => {
   const existing = saveSummary();
   if (existing && !confirm(
-    `Fonder une nouvelle civilisation effacera « ${existing.name} » ` +
+    `Fonder un nouveau pays effacera « ${existing.name} » ` +
     `(an ${existing.year}, ${fmtC(existing.pop)} habitants, ${existing.tier}). Continuer ?`)) {
     toast('Nouvelle partie annulée : ta civilisation t’attend.');
     return;
@@ -5972,9 +6124,10 @@ $('#startBtn').onclick = () => {
   sim = new Sim(chosenSeed || randomSeedLabel());
   focus = { kind: 'capital', name: null, lat: CAPITAL_LAT, lon: CAPITAL_LON, continentId: 0 };
   sim.setDifficulty(selectedDifficulty);
+  sim.foundCountry(colonyName);
   history = []; objectivesDone = []; selectedPersonId = null; sessionSummary = null;
   simPhase = 0.32;
-  begin(`🌱 ${colonyName} est fondée (${DIFFICULTIES[selectedDifficulty].name}). Bonne chance, bâtisseur.`);
+  begin(`👑 ${colonyName} est fondé : 10 000 habitants, capitale et trois bourgs (${DIFFICULTIES[selectedDifficulty].name}). Gouverne par budgets, projets et mandats.`);
 };
 $('#continueBtn').onclick = () => {
   if (load()) begin(`▶ Reprise de ${colonyName} — an ${sim.year()}, ${fmtC(sim.countryPop())} habitants.`);

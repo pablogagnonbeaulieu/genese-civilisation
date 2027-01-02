@@ -24,6 +24,8 @@ import { URBAN_FORMS, MISSION_TYPES, AI_LEVELS, AI_POLICIES, TRANSHUMAN_POLICIES
 export { URBAN_FORMS, MISSION_TYPES, AI_LEVELS, AI_POLICIES, TRANSHUMAN_POLICIES, AUGMENTATIONS };
 import { PROPHECY_KINDS, ARC_MILESTONES, MYSTERY_STAGES, generateMystery, oracleName, megalopolisName, advisorName, soulRoll } from './soul.js';
 export { PROPHECY_KINDS, ARC_MILESTONES, MYSTERY_STAGES };
+import { BUDGET_DOMAINS, COUNTRY_ERAS, GRAND_PROJECTS, MANDATE_KINDS, countryEraForPop, normalizeBudgets } from './governance.js';
+export { BUDGET_DOMAINS, COUNTRY_ERAS, GRAND_PROJECTS, MANDATE_KINDS, countryEraForPop };
 
 export const MAX_AGENTS = 1200;
 
@@ -370,6 +372,7 @@ export class Sim {
     this.economy = null; // Phase 5 : marché, monnaie/banque, chaînes, compagnies
     this.future = null; // Phase 6 : urbanisme extrême, espace, IA, transhumanisme
     this.soul = null; // Phase 7 : prophéties, mystère, arc 100 M, conseiller
+    this.governance = null; // DA hybride B : budgets, grands projets, mandats, ères de pays
     this._nextPlaceSeq = 1;
     this.parties = []; this.prodigies = []; this.awards = []; this.wars = [];
     this._lastAwardYear = 0; this._lastElectionYear = 0;
@@ -423,6 +426,7 @@ export class Sim {
     this.ensureEconomyState();
     this.ensureFutureState();
     this.ensureSoulState();
+    this.ensureGovernanceState();
     this.wonders = {}; // id -> {progress 0..1, built, day}
     this.regime = null; // constitution choisie à l'échelle Ville
     this.traditions = []; this.pendingTradition = null;
@@ -470,7 +474,7 @@ export class Sim {
   totalB(type) { this.buildingCounts(); return (this._allCounts[type] || 0) + (this.settlements || []).reduce((n, st) => n + (st.buildings || []).filter(b => b.type === type && !b.auto).length, 0); }
   activeSites() { this.buildingCounts(); return this._sitesCache + this.buildings.filter(b => b.upgradingTo || b.upgradingLevel).length + (this.settlements || []).reduce((n, st) => n + (st.buildings || []).filter(b => b.construction > 0 && !b.auto).length, 0) + (this.infrastructures || []).filter(i => i.construction > 0).length; }
   maxSites() { return Math.max(2, Math.min(24, 2 + Math.floor(this.countryPop() / 180))); }
-  housing() { this.buildingCounts(); return this._housingCache; }
+  housing() { this.buildingCounts(); return this._housingCache + Math.round(this.governance?.urbanHousing || 0); }
   diff() { return DIFFICULTIES[this.difficulty] || DIFFICULTIES.equilibre; }
   setDifficulty(id) {
     if (!DIFFICULTIES[id]) return false;
@@ -500,10 +504,10 @@ export class Sim {
     for (const [r, c] of Object.entries(this.costOf(target))) out[r] = Math.ceil(c * 0.72);
     return out;
   }
-  foodCap() { return (480 + this.countB('grenier') * 680 + this.pop * 1.45) * (this.has('poterie') ? 1.5 : 1); }
-  stockCap() { return 520 + this.countB('entrepot') * 620 + this.countB('grenier') * 170 + this.pop * 0.9; }
-  treasuryCap() { return 950 * Math.pow(this.tierIdx + 1, 1.55) + this.countB('marche') * 420 + this.countB('entrepot') * 520 + this.countryPop() * 0.8; }
-  savoirCap() { return 280 + this.countB('ecole') * 180 + this.countB('universite') * 900 + this.countB('laboratoire') * 700 + this.pop * 0.55 + (this.hasWonder('bibliotheque') ? 1200 : 0); }
+  foodCap() { return (480 + this.countB('grenier') * 680 + this.pop * 1.45 + (this.governance?.foundedCountry ? this.countryPop() * (4 + (this.governance.capacities?.nourriture || 0) * 22) : 0)) * (this.has('poterie') ? 1.5 : 1); }
+  stockCap() { return 520 + this.countB('entrepot') * 620 + this.countB('grenier') * 170 + this.pop * 0.9 + (this.governance?.foundedCountry ? this.countryPop() * 1.6 : 0); }
+  treasuryCap() { return 950 * Math.pow(this.tierIdx + 1, 1.55) + this.countB('marche') * 420 + this.countB('entrepot') * 520 + this.countryPop() * (this.governance?.foundedCountry ? 3.2 : 0.8); }
+  savoirCap() { return 280 + this.countB('ecole') * 180 + this.countB('universite') * 900 + this.countB('laboratoire') * 700 + this.pop * (this.governance?.foundedCountry ? 1.8 : 0.55) + (this.hasWonder('bibliotheque') ? 1200 : 0); }
   // Couverture des services : 0..1 par besoin. La densité sans services
   // ne loge pas vraiment : elle entasse.
   services() {
@@ -532,6 +536,16 @@ export class Sim {
     out.eau = Math.min(1, out.eau + infraFx.water * 0.12);
     out.commerce = Math.min(1, out.commerce * infraFx.trade);
     out.culture = Math.min(1, out.culture + infraFx.energy * 0.05);
+    const govCap = this.governance?.capacities || {};
+    if (this.governance?.foundedCountry) {
+      out.eau = Math.min(1, out.eau + (govCap.infrastructures || 0) * 0.28);
+      out.sante = Math.min(1, out.sante + (govCap.sante || 0) * 0.42);
+      out.education = Math.min(1, out.education + (govCap.education || 0) * 0.55);
+      out.securite = Math.min(1, out.securite + (govCap.defense || 0) * 0.4);
+      out.commerce = Math.min(1, out.commerce + (govCap.infrastructures || 0) * 0.3);
+      out.vert = Math.min(1, out.vert + (govCap.culture || 0) * 0.18);
+      out.culture = Math.min(1, out.culture + (govCap.culture || 0) * 0.48);
+    }
     out.index = out.eau * 0.18 + out.sante * 0.18 + out.education * 0.12 + out.securite * 0.14
       + out.commerce * 0.1 + out.vert * 0.14 + out.culture * 0.07 + out.foi * 0.07;
     return out;
@@ -1702,6 +1716,7 @@ export class Sim {
     this.economyTick();
     this.futureTick();
     this.soulTick();
+    this.governanceTick();
     this.wonderTick();
     tickEvents(this);
     this.calendarTick();
@@ -1718,7 +1733,8 @@ export class Sim {
       if (room > 0 && !this.famine) {
         // Naissances + migration agrégées : la grande ville attire (point 8).
         const rate = (0.00012 + svcIdx * 0.00022 + Math.max(0, (this.avgMood ?? 60) - 55) * 0.000005
-          + (this.attractivityBonus || 0) * 0.000018) * this.diff().growth;
+          + (this.attractivityBonus || 0) * 0.000018) * this.diff().growth
+          * (this.governance?.foundedCountry ? 0.18 : 1); // un pays croît en décennies, pas en mois
         this.aggregatePop += Math.min(room, this.aggregatePop * rate + this.pop * rate * 0.25);
       } else this.aggregatePop += room * 0.0012; // reflux graduel
       // Mortalité agrégée, adoucie par santé et eau.
@@ -1826,7 +1842,7 @@ export class Sim {
     }
     // les villes du pays offrent des postes agrégés proportionnels
     const settlePop = (this.settlements || []).reduce((sum, st) => sum + (st.pop || 0), 0);
-    slots.agriculteur = (slots.agriculteur || 0) + settlePop * 0.10;
+    slots.agriculteur = (slots.agriculteur || 0) + settlePop * 0.10 + (this.governance?.foundedCountry ? this.pop * 0.10 * (0.45 + (this.governance.capacities?.nourriture || 0)) : 0);
     slots.artisan = (slots.artisan || 0) + settlePop * 0.05;
     slots.marchand = (slots.marchand || 0) + settlePop * 0.04;
     let remaining = cohortWorkers;
@@ -4514,7 +4530,7 @@ export class Sim {
   settlementCap(st) {
     const mult = st.offworld ? 4.2 : st.type === 'capitale' ? 6 : st.type === 'port' || st.type === 'colonie' ? 3 : 1.8;
     const housing = st.buildings ? this.settlementStats(st).housing : 0;
-    return Math.round(95 * Math.pow(st.level || 1, 1.48) * mult + housing * 1.35);
+    return Math.round(95 * Math.pow(st.level || 1, 1.48) * mult + housing * 1.35 + (st.urbanCapacity || 0));
   }
   canFoundSettlement(type) {
     const def = SETTLEMENT_TYPES[type];
@@ -4576,7 +4592,7 @@ export class Sim {
         + (foodRatio - 0.85) * 28 + stats.infra.water * 4 + stats.infra.energy * 3 + livingFx.mood
         + peopleFx.mood));
       st.mood = Math.max(5, Math.min(98, (st.mood ?? 62) + (moodTarget - (st.mood ?? 62)) * 0.09));
-      const housingFactor = stats.housing >= st.pop * 0.72 ? 1.12 : stats.housing >= st.pop * 0.4 ? 0.88 : 0.68;
+      const housingFactor = (stats.housing + (st.urbanCapacity || 0)) >= st.pop * 0.72 ? 1.12 : (stats.housing + (st.urbanCapacity || 0)) >= st.pop * 0.4 ? 0.88 : 0.68;
       const growth = (0.0021 + stats.serviceIndex * 0.004
         + Math.max(0, (st.mood ?? 60) - 55) * 0.0001
         + (this.attractivityBonus || 0) * 0.001)
@@ -8203,6 +8219,469 @@ export class Sim {
       }
   }
 
+  // ---------- DA hybride B : gouverner un pays (2027-01-01) ----------
+  ensureGovernanceState() {
+    if (!this.governance || typeof this.governance !== 'object') this.governance = {};
+    const G = this.governance;
+    if (G._ready && G.budgets && G.capacities) return G;
+    G.mode = 'pays'; // seul mode : départ pays ~10 000, pas de mode Origines
+    G.budgets = normalizeBudgets(G.budgets || {});
+    G.capacities = G.capacities && typeof G.capacities === 'object' ? G.capacities : {};
+    for (const id of Object.keys(BUDGET_DOMAINS))
+      G.capacities[id] = Math.max(0, Math.min(1, G.capacities[id] ?? 0.45));
+    G.urbanHousing = Math.max(0, G.urbanHousing || 0);
+    G.projects = Array.isArray(G.projects) ? G.projects : [];
+    G.projectHistory = Array.isArray(G.projectHistory) ? G.projectHistory : [];
+    G.mandates = Array.isArray(G.mandates) ? G.mandates : [];
+    G.mandateHistory = Array.isArray(G.mandateHistory) ? G.mandateHistory : [];
+    G.refusedMandates = G.refusedMandates && typeof G.refusedMandates === 'object' ? G.refusedMandates : {};
+    G.lastBudgetDay = G.lastBudgetDay ?? -9999;
+    G.lastMandateDay = G.lastMandateDay ?? -9999;
+    G.visibleGrowth = G.visibleGrowth || { buildings: 0, densified: 0, lastText: '' };
+    G.eraIdx = G.eraIdx ?? countryEraForPop(this.countryPop ? this.countryPop() : this.pop).idx;
+    G.convertedNotice = !!G.convertedNotice;
+    G.foundedCountry = !!G.foundedCountry;
+    G._ready = true;
+    return G;
+  }
+  countryEra() {
+    const era = countryEraForPop(this.countryPop());
+    const progress = era.next
+      ? Math.max(0, Math.min(1, (Math.log10(Math.max(10, this.countryPop())) - Math.log10(Math.max(10, era.pop || 10000)))
+        / (Math.log10(era.next.pop) - Math.log10(Math.max(10, era.pop || 10000)))))
+      : 1;
+    return { ...era, progress, pop: this.countryPop() };
+  }
+  // Nouvelle partie unique : un pays fondé de ~10 000 habitants.
+  foundCountry(name = 'Aube-Nouvelle') {
+    const G = this.ensureGovernanceState();
+    if (G.foundedCountry) return { ok: false, reason: 'Pays déjà fondé.' };
+    this.colonyName = name;
+    // Technologies d'un pays déjà vivant, sans ouvrir le futur d'un coup.
+    for (const t of ['agriculture', 'poterie', 'ecriture', 'monnaie', 'maconnerie',
+      'medecine', 'education', 'ingenierie', 'navigation', 'imprimerie']) this.techs.add(t);
+    this.tierIdx = Math.max(this.tierIdx, 4); // Cité héritée ; ères de pays par-dessus
+    this.regime = this.regime || 'republique';
+    this.res = { nourriture: 150000, bois: 5200, pierre: 3800, savoir: 900, pieces: 6500,
+      foi: 240, minerai: 320, metal: 180, produits: 420 };
+    this.laws.taxes = 12; this.laws.immigration = 55; this.laws.environnement = 35;
+    // Notables individuels bornés + cohortes : capitale ~6 000.
+    while (this.agents.length < 180) this.spawn(Math.floor(this.rand(16, 62)));
+    this.aggregatePop = Math.max(0, 6000 - this.agents.length);
+    G.urbanHousing = 6800;
+    for (const id of Object.keys(BUDGET_DOMAINS)) G.capacities[id] = 0.62;
+    G.capacities.nourriture = 0.68; G.capacities.logement = 0.66;
+    // Capitale visible : quartiers représentatifs, pas 6 000 emprises.
+    const capitalPlan = [
+      ...Array(14).fill('maison'), ...Array(8).fill('immeuble'), ...Array(10).fill('ferme'),
+      ...Array(4).fill('marche'), ...Array(3).fill('ecole'), ...Array(3).fill('clinique'),
+      ...Array(3).fill('parc'), ...Array(2).fill('temple'), ...Array(2).fill('atelier'),
+      'grenier', 'grenier', 'entrepot', 'garde', 'garde', 'aqueduc', 'universite', 'laboratoire', 'theatre', 'banque',
+    ];
+    for (const type of capitalPlan) this.build(type, undefined, undefined, true);
+    // Deux ou trois bourgs contributifs, stocks et bâtiments locaux.
+    const bourgs = [
+      { name: 'Valbrume', pop: 1800, type: 'village' },
+      { name: 'Port-aux-Saules', pop: 1300, type: 'port' },
+      { name: 'Rocfendu', pop: 900, type: 'village' },
+    ];
+    const spots = this.settlementSpots();
+    bourgs.forEach((b, i) => {
+      const spot = spots[i] || { x: 0.4 + i * 0.5, y: 0.4 + i * 0.4 };
+      const ll = worldToLatLon(spot.x, spot.y);
+      const st = { id: 'implantation-' + (this._nextPlaceSeq++), type: b.type, name: b.name,
+        x: spot.x, y: spot.y, lat: ll.lat, lon: ll.lon, continentId: 0, overseas: false,
+        pop: b.pop, foundedDay: 0, level: 7, buildings: [], autoExport: true, mood: 68,
+        urbanCapacity: Math.round(b.pop * 1.18),
+        stock: { nourriture: b.pop * 22, bois: 900, pierre: 620, pieces: 700, savoir: 80,
+          foi: 40, minerai: 60, metal: 30, produits: 90 } };
+      this.settlements.push(st);
+      for (const type of ['maison', 'maison', 'ferme', 'ferme', 'marche', 'temple', 'ecole', 'clinique', 'parc', 'grenier']) {
+        const s2 = this.findSettlementSpot(st, type);
+        if (s2) st.buildings.push({ type, x: s2.x, y: s2.y, variant: st.buildings.length % 3,
+          construction: 0, totalDays: 0, bornDay: 0, auto: true });
+      }
+    });
+    this.ensureTerritoryState(); this.ensurePeopleState();
+    for (const place of this.territoryPlaces(false)) this.ensureCultureEducation(place);
+    if (this.people) this.people.educationLevel = Math.max(this.people.educationLevel || 0, 2);
+    G.foundedCountry = true;
+    G.eraIdx = this.countryEra().idx;
+    this.pushLog(`👑 ${name} est fondé : ${this.countryPop().toLocaleString('fr-CA')} habitants, une capitale et trois bourgs. Gouverne par budgets, grands projets et mandats.`, 'tier');
+    recordEvent(this, { family: 'fondation-pays', category: 'gouvernance', kind: 'tier', major: true,
+      title: `Fondation de ${name}`,
+      text: `${name} naît comme un pays entier : capitale, bourgs, frontières, culture et voisins. Le dieu-gouverneur ne pose plus chaque maison ; il fixe les budgets, lance les grands projets et répond aux mandats de son ministre.`,
+      actors: [], place: name, context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    this.generateMandates(true);
+    return { ok: true, pop: this.countryPop(), capital: this.pop,
+      settlements: this.settlements.map(st => ({ name: st.name, pop: st.pop })) };
+  }
+  setBudget(domain, share) {
+    const G = this.ensureGovernanceState();
+    if (!BUDGET_DOMAINS[domain]) return { ok: false, reason: 'Domaine inconnu.' };
+    const before = { ...G.budgets };
+    const target = Math.max(0, Math.min(55, Number(share) || 0));
+    const others = Object.keys(BUDGET_DOMAINS).filter(id => id !== domain);
+    const otherTotal = others.reduce((n, id) => n + G.budgets[id], 0) || 1;
+    G.budgets[domain] = target;
+    for (const id of others) G.budgets[id] = G.budgets[id] / otherTotal * (100 - target);
+    G.budgets = normalizeBudgets(G.budgets);
+    const drift = Math.round((target - G.budgets[domain]) * 10) / 10;
+    if (drift) {
+      const other = Object.entries(G.budgets).filter(([id]) => id !== domain)
+        .sort((a, b) => b[1] - a[1])[0][0];
+      G.budgets[domain] = target;
+      G.budgets[other] = Math.round((G.budgets[other] - drift) * 10) / 10;
+    }
+    return { ok: true, before, after: { ...G.budgets },
+      effect: this.budgetEffect(domain) };
+  }
+  budgetEnvelope() {
+    // Enveloppe mensuelle réelle : assise fiscale du pays, bornée par le trésor.
+    const fiscal = this.countryPop() * 0.10 * (this.laws.taxes / 10)
+      * (0.75 + (this.ensureGovernanceState().capacities.infrastructures || 0) * 0.5);
+    return Math.max(0, Math.min(this.res.pieces * 0.35, fiscal));
+  }
+  budgetEffect(domain) {
+    const G = this.ensureGovernanceState();
+    const def = BUDGET_DOMAINS[domain];
+    const monthly = this.budgetEnvelope() * (G.budgets[domain] || 0) / 100;
+    const need = Math.max(70, this.countryPop() * 0.016);
+    const pressure = monthly / need;
+    return { domain, share: G.budgets[domain], monthly: Math.round(monthly),
+      capacity: Math.round((G.capacities[domain] || 0) * 100),
+      trend: pressure > 1.25 ? 'en forte croissance' : pressure > 0.75 ? 'stable ou en croissance'
+        : pressure > 0.35 ? 'en érosion lente' : 'en déclin',
+      text: `${def.icon} ${def.name} : ${G.budgets[domain]} % du budget, ~${Math.round(monthly).toLocaleString('fr-CA')} pièces/mois, capacité ${Math.round((G.capacities[domain] || 0) * 100)} % — ${def.effect.toLowerCase()}.` };
+  }
+  budgetReport() {
+    return Object.keys(BUDGET_DOMAINS).map(id => this.budgetEffect(id));
+  }
+  governanceVisibleBuild(domain) {
+    const G = this.ensureGovernanceState();
+    const def = BUDGET_DOMAINS[domain];
+    const types = def.buildings.filter(t => !BUILDINGS[t].tech || this.has(BUILDINGS[t].tech));
+    if (!types.length) return null;
+    const type = types[(G.visibleGrowth.buildings + domain.length) % types.length];
+    // Densifier d'abord quand la carte est déjà riche : visible, borné.
+    const densifiable = this.buildings.filter(b => ['maison', 'immeuble'].includes(b.type)
+      && (b.level || 1) < 5 && !(b.construction > 0));
+    if (domain === 'logement' && densifiable.length && this.buildings.length > 90) {
+      const b = densifiable[G.visibleGrowth.densified % densifiable.length];
+      b.level = (b.level || 1) + 1; this._buildingVersion = (this._buildingVersion || 0) + 1;
+      G.visibleGrowth.densified++;
+      G.visibleGrowth.lastText = `Un quartier de la capitale densifie (niveau ${b.level}).`;
+      return { kind: 'densification', type: b.type, level: b.level };
+    }
+    if (this.buildings.length < 260 && this.build(type, undefined, undefined, true)) {
+      const b = this.buildings[this.buildings.length - 1];
+      if (b) { b.auto = true; b.construction = Math.min(b.construction || 45, 45); b.totalDays = b.construction; }
+      G.visibleGrowth.buildings++;
+      G.visibleGrowth.lastText = `${BUILDINGS[type].name} achevé par le budget ${def.name.toLowerCase()}.`;
+      return { kind: 'batiment', type };
+    }
+    const st = [...(this.settlements || [])].sort((a, b) => a.pop - b.pop)[0];
+    if (st) {
+      const spot = this.findSettlementSpot(st, type);
+      if (spot) {
+        st.buildings.push({ type, x: spot.x, y: spot.y, variant: st.buildings.length % 3,
+          construction: 45, totalDays: 45, bornDay: this.day, auto: true });
+        G.visibleGrowth.buildings++;
+        G.visibleGrowth.lastText = `${BUILDINGS[type].name} en chantier à ${st.name}.`;
+        return { kind: 'batiment', type, place: st.name };
+      }
+    }
+    return null;
+  }
+  governanceTick() {
+    const G = this.ensureGovernanceState();
+    if (!G.foundedCountry || this.day % 30 !== 0) return;
+    // Budgets mensuels : le trésor paie, les capacités montent ou s'érodent.
+    const envelope = this.budgetEnvelope();
+    const spent = Math.min(this.res.pieces, envelope);
+    this.res.pieces -= spent;
+    const need = Math.max(70, this.countryPop() * 0.016);
+    let built = null;
+    for (const [id, def] of Object.entries(BUDGET_DOMAINS)) {
+      const monthly = spent * (G.budgets[id] || 0) / 100;
+      const pressure = monthly / need;
+      const delta = pressure > 0.75
+        ? Math.min(0.012, 0.002 + (pressure - 0.75) * 0.007) * (1 - G.capacities[id])
+        : -Math.min(0.02, 0.004 + (0.75 - pressure) * 0.02) * (0.35 + G.capacities[id]);
+      G.capacities[id] = Math.max(0.03, Math.min(1, G.capacities[id] + delta));
+      if (pressure > 1.05 && G.budgets[id] >= 10 && G.capacities[id] < 0.92
+          && (!built || pressure > built.pressure)) built = { id, pressure };
+    }
+    // Construction visible trimestrielle : le poste le plus fort bâtit
+    // ou densifie sous les yeux du joueur, sans spam de bâtiments.
+    if (built && this.day % 90 === 0 && Object.values(G.capacities).reduce((a, b) => a + b, 0) / 8 > 0.25) this.governanceVisibleBuild(built.id);
+    G.lastBudgetDay = this.day;
+    G.lastEnvelope = Math.round(spent);
+    // Logement-cohorte : le budget logement ouvre des places, la négligence les ferme.
+    const housingPressure = (spent * G.budgets.logement / 100) / need;
+    const housingDelta = this.countryPop() * (housingPressure > 0.8
+      ? 0.002 + Math.min(0.004, (housingPressure - 0.8) * 0.003)
+      : -0.0025);
+    G.urbanHousing = Math.max(this.pop * 0.55, G.urbanHousing + housingDelta);
+    for (const st of this.settlements || []) {
+      st.urbanCapacity = Math.max(st.pop * 0.62,
+        (st.urbanCapacity || st.pop) + st.pop * (housingPressure > 0.8 ? 0.002 : -0.002));
+    }
+    // Éducation/santé branchées sur les systèmes existants.
+    if (this.people) {
+      const targetEdu = Math.round(G.capacities.education * 5);
+      this.people.educationLevel = Math.max(0, Math.min(5,
+        (this.people.educationLevel || 0) + Math.sign(targetEdu - (this.people.educationLevel || 0)) * (Math.abs(targetEdu - (this.people.educationLevel || 0)) > 0 ? 1 : 0)));
+    }
+    // Grands projets : progression datée, achèvement visible.
+    for (const pr of [...G.projects]) {
+      pr.progress = Math.min(1, (this.day - pr.startedDay) / Math.max(30, pr.days));
+      if (pr.progress >= 1) this.completeGrandProject(pr);
+    }
+    // Mandats : progression, résolution bornée, nouvelles propositions.
+    for (const m of [...G.mandates]) {
+      m.progress = this.mandateProgress(m);
+      if (m.status === 'actif' && m.progress >= 1) this.resolveMandate(m, true);
+      else if (m.status === 'actif' && this.day > m.deadlineDay) this.resolveMandate(m, false);
+      else if (m.status === 'propose' && this.day > m.expiresDay) {
+        m.status = 'expire'; G.mandates = G.mandates.filter(x => x !== m);
+        G.mandateHistory.unshift(m);
+      }
+    }
+    if (this.countryPop() >= 900 && G.mandates.length < 2
+        && this.day - G.lastMandateDay > 720) this.generateMandates();
+    // Ères de pays : annonce historique, leviers qui montent d'échelle.
+    const era = this.countryEra();
+    if (era.idx > G.eraIdx) {
+      G.eraIdx = era.idx;
+      this.favor = Math.min(100, (this.favor || 0) + 12);
+      this.pushLog(`${era.icon} NOUVELLE ÈRE : ${era.name} — ${era.desc} Leviers : ${era.lever.toLowerCase()}.`, 'tier');
+      recordEvent(this, { family: 'ere-' + era.id, category: 'gouvernance', kind: 'tier', major: true,
+        title: era.name, text: `Le pays entre dans l’ère ${era.name.toLowerCase()} avec ${this.countryPop().toLocaleString('fr-CA')} habitants. ${era.desc}`,
+        actors: [], place: this.colonyName || 'Capitale',
+        context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    }
+  }
+  grandProjectPlan(type, opts = {}) {
+    const G = this.ensureGovernanceState();
+    const def = GRAND_PROJECTS[type];
+    const reasons = [];
+    if (!def) return { ok: false, reasons: ['Projet inconnu.'], cost: {}, days: 0 };
+    if (def.tech && !this.has(def.tech))
+      reasons.push('Technologie requise : ' + (TECHS.find(t => t.id === def.tech)?.name || def.tech) + '.');
+    if (G.projects.length >= 3) reasons.push('Trois grands projets déjà en cours : termine-en un avant d’en lancer un autre.');
+    if (type === 'merveille' && !WONDERS.some(w => !this.wonders[w.id]?.built && this.countryPop() >= w.pop && (!w.tech || this.has(w.tech))))
+      reasons.push('Aucune merveille accessible pour le moment (population ou technologie).');
+    if (type === 'megalopole' && !this.megalopolisPlan().ok)
+      reasons.push(...this.megalopolisPlan().reasons);
+    if (def.infra) {
+      const toId = opts.toId || (this.settlements || []).find(st => !st.offworld)?.id;
+      if (!toId) reasons.push('Il faut une deuxième ville du pays à relier.');
+      else {
+        const infra = this.infrastructurePlan(def.infra, 'capital', toId);
+        if (!infra.ok) reasons.push(...infra.reasons);
+      }
+    }
+    const scale = def.costScale * (1 + Math.log10(Math.max(10, this.countryPop())) * 0.22) * this.diff().cost;
+    const cost = { pieces: Math.round(900 * scale), bois: Math.round(420 * scale),
+      pierre: Math.round(360 * scale), nourriture: Math.round(500 * scale) };
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${Math.ceil(c - this.res[r]).toLocaleString('fr-CA')} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: reasons.length === 0, reasons, cost, days: def.days, def,
+      toId: opts.toId || (this.settlements || []).find(st => !st.offworld)?.id || null,
+      lat: opts.lat, lon: opts.lon, x: opts.x, y: opts.y };
+  }
+  launchGrandProject(type, opts = {}) {
+    const G = this.ensureGovernanceState();
+    const plan = this.grandProjectPlan(type, opts);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    const project = { id: 'projet-' + this.day + '-' + G.projects.length + '-' + type,
+      type, name: opts.name || plan.def.name, icon: plan.def.icon,
+      startedDay: this.day, days: plan.days, progress: 0, cost: plan.cost,
+      toId: plan.toId, lat: opts.lat, lon: opts.lon, x: opts.x, y: opts.y, status: 'actif' };
+    G.projects.push(project);
+    this.pushLog(`${plan.def.icon} Grand projet lancé : ${project.name} — aboutissement dans environ ${Math.round(plan.days / 360 * 10) / 10} ans.`, 'tier');
+    return { ok: true, project, plan };
+  }
+  completeGrandProject(project) {
+    const G = this.ensureGovernanceState();
+    G.projects = G.projects.filter(p => p !== project);
+    project.status = 'acheve'; project.endedDay = this.day; project.progress = 1;
+    let detail = '';
+    if (project.type === 'fonder-ville' || project.type === 'colonisation') {
+      const hasGeo = Number.isFinite(project.lat) && Number.isFinite(project.lon);
+      const local = hasGeo ? latLonToWorld(project.lat, project.lon)
+        : (Number.isFinite(project.x) ? { x: project.x, y: project.y } : this.settlementSpots()[0] || { x: 0.45, y: 0.45 });
+      const ll = hasGeo ? { lat: project.lat, lon: project.lon } : worldToLatLon(local.x, local.y);
+      const names = ['Nouvelle-Aube', 'Clairval', 'Haute-Rive', 'Port-Lumière', 'Roc-Aube', 'Sableclair'];
+      const st = { id: 'implantation-' + (this._nextPlaceSeq++),
+        type: project.type === 'colonisation' ? 'colonie' : 'village',
+        name: project.cityName || names[(this.settlements.length) % names.length],
+        x: local.x, y: local.y, lat: ll.lat, lon: ll.lon,
+        continentId: this.planet().continents.findIndex(c => Math.hypot(c.lat - ll.lat, c.lon - ll.lon) < 0.9),
+        overseas: project.type === 'colonisation', pop: project.type === 'colonisation' ? 650 : 900,
+        foundedDay: this.day, level: 5, buildings: [], autoExport: true, mood: 68,
+        urbanCapacity: 1200,
+        stock: { nourriture: 16000, bois: 900, pierre: 600, pieces: 700, savoir: 60, foi: 30, minerai: 40, metal: 20, produits: 70 } };
+      if (st.continentId < 0) st.continentId = 0;
+      this.settlements.push(st);
+      for (const type of ['maison', 'ferme', 'marche', 'temple', 'ecole', 'grenier']) {
+        const spot = this.findSettlementSpot(st, type);
+        if (spot) st.buildings.push({ type, x: spot.x, y: spot.y, variant: st.buildings.length % 3,
+          construction: 0, totalDays: 0, bornDay: this.day, auto: true });
+      }
+      this.ensurePeopleState(); this.ensureCultureEducation({ ...st, kind: 'implantation' });
+      detail = `${st.name} compte déjà ${st.pop.toLocaleString('fr-CA')} habitants.`;
+    } else if (GRAND_PROJECTS[project.type]?.infra) {
+      const infraType = GRAND_PROJECTS[project.type].infra;
+      const plan = this.infrastructurePlan(infraType, 'capital', project.toId);
+      // Le coût du grand projet couvre la ligne : on la pose sans double paiement.
+      if (plan.ok || plan.path?.length) {
+        const saved = { ...this.res };
+        for (const [r, c] of Object.entries(plan.cost || {})) this.res[r] = (this.res[r] || 0) + c;
+        const built = this.buildInfrastructure(infraType, 'capital', project.toId);
+        if (!built.ok) this.res = saved;
+        detail = built.ok ? `${INFRASTRUCTURES[infraType].name} ouverte entre la capitale et ${this.placeById(project.toId)?.name || 'la province'}.`
+          : 'La ligne est tracée ; son ouverture complète attend les derniers travaux.';
+      }
+    } else if (project.type === 'merveille') {
+      const wonder = WONDERS.find(w => !this.wonders[w.id]?.built && this.countryPop() >= w.pop && (!w.tech || this.has(w.tech)));
+      if (wonder) {
+        this.wonders[wonder.id] = { progress: 1, built: true, day: this.day };
+        detail = `${wonder.name} se dresse désormais sur la carte.`;
+      }
+    } else if (project.type === 'spatioport') {
+      if (!this.countB('spatioport')) this.build('spatioport', undefined, undefined, true);
+      detail = 'Le spatioport est prêt pour les missions spatiales.';
+    } else if (project.type === 'megalopole') {
+      const mega = this.foundMegalopolis();
+      detail = mega.ok ? `${mega.megalopolis.name} ouvre ses premiers quartiers.` : 'Les fondations de la mégalopole sont posées.';
+    }
+    G.projectHistory.unshift(project);
+    this.favor = Math.min(100, (this.favor || 0) + 8);
+    this.pushLog(`${project.icon} Grand projet achevé : ${project.name}. ${detail}`, 'joie');
+    recordEvent(this, { family: 'grand-projet-' + project.id, category: 'gouvernance', kind: 'tier', major: true,
+      title: project.name, text: `Le chantier national s’achève. ${detail} Le pays voit le résultat sur sa carte, pas seulement dans ses comptes.`,
+      actors: [], place: this.colonyName || 'Capitale',
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    return { ok: true, project, detail };
+  }
+  mandateMetric(kind, domain) {
+    const G = this.ensureGovernanceState();
+    if (kind === 'population' || kind === 'era') return this.countryPop();
+    if (kind === 'reserves') return this.pop ? Math.floor(this.res.nourriture / (this.pop * 0.62)) : 999;
+    if (kind === 'alphabetisation') return Math.round((this.literacyOf ? this.literacyOf('capital') : 0.4) * 100);
+    if (kind === 'capacite') return Math.round((G.capacities[domain] || 0) * 100);
+    if (kind === 'infrastructures') return (this.infrastructures || []).filter(i => !(i.construction > 0)).length;
+    if (kind === 'tresor') return Math.floor(this.res.pieces);
+    return 0;
+  }
+  mandateProgress(m) {
+    const current = this.mandateMetric(m.kind, m.domain);
+    m.current = current;
+    if (m.target <= m.start) return current >= m.target ? 1 : 0;
+    return Math.max(0, Math.min(1, (current - m.start) / (m.target - m.start)));
+  }
+  generateMandates(force = false) {
+    const G = this.ensureGovernanceState();
+    if (!force && G.mandates.filter(m => m.status === 'propose').length >= 2) return [];
+    const advisor = this.advisorIdentity ? this.advisorIdentity() : 'Le ministre conseiller';
+    const pop = this.countryPop();
+    const era = this.countryEra();
+    const weakDomain = Object.entries(G.capacities).sort((a, b) => a[1] - b[1])[0][0];
+    const candidates = [
+      { kind: 'population', title: `Porter le pays à ${Math.round(pop * 1.18).toLocaleString('fr-CA')} habitants`,
+        target: Math.round(pop * 1.18), years: 6,
+        text: 'Logement, nourriture et moral doivent suivre ensemble.' },
+      { kind: 'capacite', domain: weakDomain,
+        title: `Relever ${BUDGET_DOMAINS[weakDomain].name.toLowerCase()} à ${Math.min(92, Math.round(G.capacities[weakDomain] * 100) + 18)} % de capacité`,
+        target: Math.min(92, Math.round(G.capacities[weakDomain] * 100) + 18), years: 5,
+        text: `C’est le point faible du pays : le budget ${BUDGET_DOMAINS[weakDomain].name.toLowerCase()} doit porter l’effort.` },
+      { kind: 'reserves', title: 'Porter les réserves à 75 jours de nourriture',
+        target: 75, years: 4, text: 'Un pays de cette taille ne vit pas d’une récolte à l’autre.' },
+      { kind: 'infrastructures', title: 'Ouvrir deux lignes entre les villes du pays',
+        target: this.mandateMetric('infrastructures') + 2, years: 7,
+        text: 'Routes, canal ou rail : le territoire doit tenir ensemble.' },
+      era.next ? { kind: 'era', title: `Préparer l’ère ${era.next.name} (${era.next.pop.toLocaleString('fr-CA')} habitants)`,
+        target: era.next.pop, years: 25, text: era.next.desc } : null,
+    ].filter(Boolean);
+    const fresh = [];
+    for (const c of candidates) {
+      if (fresh.length >= 2) break;
+      if (G.mandates.some(m => m.kind === c.kind && m.domain === c.domain)) continue;
+      const refused = G.refusedMandates[c.kind];
+      if (refused && refused.count >= 2 && this.day - refused.lastDay < 720) continue;
+      const start = this.mandateMetric(c.kind, c.domain);
+      if (start >= c.target) continue;
+      const mandate = { id: 'mandat-' + this.day + '-' + c.kind + '-' + fresh.length,
+        kind: c.kind, domain: c.domain || null, icon: MANDATE_KINDS[c.kind].icon,
+        title: c.title, text: c.text, advisor, status: 'propose',
+        start, current: start, target: c.target, progress: 0,
+        proposedDay: this.day, expiresDay: this.day + 720,
+        deadlineDay: this.day + c.years * 360, years: c.years,
+        reward: { pieces: Math.round(500 + pop * 0.05), favor: 8 },
+        negotiated: false };
+      G.mandates.push(mandate); fresh.push(mandate);
+    }
+    if (fresh.length) {
+      G.lastMandateDay = this.day;
+      this.pushLog(`🧭 ${advisor} dépose ${fresh.length} mandat${fresh.length > 1 ? 's' : ''} chiffré${fresh.length > 1 ? 's' : ''} dans Gouverner → Mandats.`, 'info');
+    }
+    return fresh;
+  }
+  respondMandate(id, action) {
+    const G = this.ensureGovernanceState();
+    const m = G.mandates.find(x => x.id === id);
+    if (!m) return { ok: false, reason: 'Mandat introuvable.' };
+    if (action === 'accepter') {
+      if (m.status !== 'propose') return { ok: false, reason: 'Mandat déjà tranché.' };
+      m.status = 'actif'; m.acceptedDay = this.day;
+      this.pushLog(`${m.icon} Mandat accepté : ${m.title} — échéance an ${Math.floor(m.deadlineDay / 360) + 1}.`, 'info');
+      return { ok: true, mandate: m };
+    }
+    if (action === 'negocier') {
+      if (m.status !== 'propose' || m.negotiated) return { ok: false, reason: 'Négociation impossible.' };
+      m.negotiated = true;
+      m.target = Math.round(m.start + (m.target - m.start) * 0.8);
+      m.deadlineDay += 720; m.years += 2;
+      m.reward.pieces = Math.round(m.reward.pieces * 0.75);
+      m.title += ' (négocié)';
+      m.status = 'actif'; m.acceptedDay = this.day;
+      this.pushLog(`${m.icon} Mandat négocié et accepté : ${m.title} — échéance an ${Math.floor(m.deadlineDay / 360) + 1}.`, 'info');
+      return { ok: true, mandate: m };
+    }
+    if (action === 'refuser') {
+      G.mandates = G.mandates.filter(x => x !== m);
+      m.status = 'refuse'; m.endedDay = this.day;
+      G.mandateHistory.unshift(m);
+      const r = G.refusedMandates[m.kind] || { count: 0, lastDay: -9999 };
+      r.count++; r.lastDay = this.day; G.refusedMandates[m.kind] = r;
+      this.pushLog(`${m.icon} Mandat refusé : ${m.title}. Le ministre en tiendra compte.`, 'info');
+      return { ok: true, mandate: m };
+    }
+    return { ok: false, reason: 'Action inconnue.' };
+  }
+  resolveMandate(m, success) {
+    const G = this.ensureGovernanceState();
+    G.mandates = G.mandates.filter(x => x !== m);
+    m.status = success ? 'reussi' : 'echoue'; m.endedDay = this.day;
+    m.progress = success ? 1 : this.mandateProgress(m);
+    G.mandateHistory.unshift(m);
+    if (success) {
+      this.res.pieces += m.reward.pieces;
+      this.favor = Math.min(100, (this.favor || 0) + m.reward.favor);
+      this.unrest = Math.max(0, this.unrest - 4);
+      this.pushLog(`${m.icon} Mandat accompli : ${m.title}. Récompense ${m.reward.pieces.toLocaleString('fr-CA')} pièces, faveur +${m.reward.favor}.`, 'joie');
+    } else {
+      this.unrest = Math.min(100, this.unrest + 5);
+      this.pushLog(`${m.icon} Mandat manqué : ${m.title}. Le pays s’en relève, le ministre demande des comptes.`, 'alerte');
+    }
+    return { ok: true, mandate: m, success };
+  }
+
+
   serialize() {
     return JSON.stringify({
       day: this.day, res: this.res, agents: this.agents, buildings: this.buildings,
@@ -8234,6 +8713,7 @@ export class Sim {
       economy: this.ensureEconomyState(),
       future: this.ensureFutureState(),
       soul: this.ensureSoulState(),
+      governance: this.ensureGovernanceState(),
     });
   }
   static deserialize(json) {
@@ -8372,6 +8852,12 @@ export class Sim {
     s.soul = (d.soul && typeof d.soul === 'object') ? d.soul : null;
     if (s.soul) s.soul._ready = false;
     s.ensureSoulState();
+    // DA hybride B / axe planétaire : anciennes parties converties au
+    // modèle de gouvernement sans perte (population, bâtiments, stocks
+    // et chronique intacts ; budgets/mandats initialisés, avis UI).
+    s.governance = (d.governance && typeof d.governance === 'object') ? d.governance : null;
+    if (s.governance) s.governance._ready = false;
+    s.ensureGovernanceState(); // minimum technique : ne pas planter sur une ancienne sauvegarde
     s._disasterShock = d.disasterShock || 0;
     delete s.disasterShock;
     delete s.rngState; delete s.lawShock; delete s.stagnation; delete s.aggregateMood;

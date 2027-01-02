@@ -1,9 +1,11 @@
-# 🌱 GENÈSE — De trois âmes à une planète
+# 🌱 GENÈSE — Gouverne un pays, vise une planète
 
-Simulation de civilisation **par agents** dans le navigateur. Tu fondes une colonie de
-3 habitants au bord d'une rivière, et tu la guides — village, bourg, ville, cité,
-nation, planète — en fixant les **taxes**, les **lois**, les **droits**, la **foi** et
-les **technologies**. Tout le reste émerge du comportement des habitants.
+Simulation de civilisation dans le navigateur. Tu fondes un **pays de
+10 000 habitants** — capitale et trois bourgs — et tu le gouvernes par
+**budgets** (les villes construisent et densifient toutes seules),
+**grands projets** placés au doigt et **mandats** de ton ministre,
+du royaume naissant à la nation, au continent, puis à la civilisation
+planétaire.
 
 GENÈSE est une partie **long terme, type survie** : des sessions de 5 minutes à 1 heure
 sur téléphone, un monde persistant qui grandit à son rythme, et **aucun game over** —

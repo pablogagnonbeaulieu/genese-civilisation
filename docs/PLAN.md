@@ -1369,3 +1369,54 @@ pincement iOS et verdict iPhone de Pablo restent la preuve tactile finale.
 **Feuille de route 28 points / 7 phases : complétée.** Prochaine étape :
 le verdict de joueur de Pablo sur l'app installée, avant tout nouveau
 chantier.
+
+
+## Chantier DA hybride B + axe planétaire (2027-01-01, lancé 21 h 47 EST)
+
+Vision validée par Pablo à 100 % : nouvelle DA hybride B (cartes
+crème, bordures nettes, pastilles colorées, gros boutons, aucun logo
+permanent, vraie carte planète), départ pays ~10 000 habitants,
+gouverner par budgets / grands projets / mandats au lieu d'acheter
+chaque bâtiment, ères de pays. Corrections de Pablo : **aucun mode
+Origines** (21 h 48) et **aucune migration de l'ancienne partie
+Kali** (21 h 49) — on repart en neuf, minimum technique seulement
+pour ne pas planter sur une ancienne sauvegarde.
+
+Étapes livrées :
+1. **Simulation** (`src/governance.js` + branchement `sim.js`) :
+   `foundCountry()` capitale 6 000 + Valbrume 1 800 + Port-aux-Saules
+   1 300 + Rocfendu 900 = 10 000, 52 bâtiments représentatifs,
+   technologies d'un pays vivant, réserves ~41 jours. Budgets 8
+   domaines (17/16/12/12/10/10/11/12 = 100), enveloppe fiscale
+   mensuelle ~1 272 pièces au départ, capacités qui montent ou
+   s'érodent, construction/densification visible trimestrielle par le
+   poste le plus fort. Grands projets 8 (fonder-ville et colonisation
+   au doigt), mandats négociables. Ères : Royaume naissant →
+   Nation 250 000 → Puissance continentale 5 M → Civilisation
+   planétaire 100 M → système 400 M, leviers qui montent d'échelle.
+2. **Équilibre mesuré** (graine 42) : bot équilibré 10 000 →
+   10 423 (an 1) → 12 161 (an 5) → 14 426 (an 10), nourriture
+   41 jours, moral 58 %, capacités 75-86 % sauf culture/défense à
+   arbitrer ; bot négligent (tout culture) : capacités nourriture et
+   logement effondrées, famine, population en déclin dès l'an 5.
+   Spam impossible par construction : aucun achat de bâtiment.
+3. **DA hybride B** (`index.html`, `style.css`, `src/main.js`) :
+   chip d'ère sans logo permanent, pastilles ressources colorées,
+   navigation modules, panneau Gouverner Budgets/Projets/Mandats,
+   sliders animés avec effet chiffré avant/après, pop-ups crème,
+   objectif mandat/ère, anciens objectifs et achats individuels
+   retirés de l'UI. Phases 1-7 regroupées dans les zones existantes.
+4. **Vérifications** : `npm run test:da-planetaire` 32 vérifications
+   (départ, slider, construction visible, projet au doigt abouti,
+   mandat négocié/résolu/refusé, ères, ancienne sauvegarde sans
+   crash, négligence, performance 5,3 ms/jour, UI sans logo ni
+   Origines). Playtests Chromium mobile 390×844 et bureau 1280×860,
+   parcours complet par boutons UI, captures regardées en boucles
+   avec corrections (nav tronquée, bande sombre sous-onglets, toasts
+   d'anciens objectifs, réserves initiales), zéro erreur console.
+
+Limites honnêtes : arc 10 000 → Nation 250 000 mesuré sur 10 ans
+(14 426) et extrapolé par ères, pas encore joué par bot jusqu'à
+250 000 dans le nouveau modèle (l'arc 100 M phase 7 reste prouvé
+depuis un état mature) ; vrai pincement iOS et verdict iPhone de
+Pablo restent la preuve tactile finale.
