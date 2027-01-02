@@ -14,6 +14,8 @@ import {
 export { RARE_BIOMES };
 import { generateSpecies, DISASTERS, disasterCandidates, diseaseName, SPECIES_ROLES } from './living.js';
 export { DISASTERS, SPECIES_ROLES };
+import { generateCulture, CULTURE_TRAITS, lineageMotto, religionName, schismName, QUEST_KINDS } from './people.js';
+export { CULTURE_TRAITS, QUEST_KINDS };
 
 export const MAX_AGENTS = 1200;
 
@@ -335,6 +337,7 @@ export class Sim {
     this.infrastructures = []; // Phase 1 : lignes entre lieux du territoire
     this.transports = []; // Phase 1 : cargaisons réelles en transit/livrées
     this.living = null; // Phase 2 : faune, catastrophes, santé publique
+    this.people = null; // Phase 3 : lignées, cultures, religions, éducation, quêtes
     this._nextPlaceSeq = 1;
     this.parties = []; this.prodigies = []; this.awards = []; this.wars = [];
     this._lastAwardYear = 0; this._lastElectionYear = 0;
@@ -383,6 +386,7 @@ export class Sim {
     this.tierIdx = 0;
     this.neighbors = this.makeNeighbors();
     this.ensureLivingState();
+    this.ensurePeopleState();
     this.wonders = {}; // id -> {progress 0..1, built, day}
     this.regime = null; // constitution choisie à l'échelle Ville
     this.traditions = []; this.pendingTradition = null;
@@ -393,6 +397,7 @@ export class Sim {
     // Fondateurs : 3 habitants
     this.spawn(26, 'f'); this.spawn(28, 'm'); this.spawn(19, 'f');
     this.agents[0].partner = this.agents[1].id; this.agents[1].partner = this.agents[0].id;
+    this.registerMarriage(this.agents[0], this.agents[1]);
     if (!this.build('hutte', 0.94, 1.0, true)) this.build('hutte', undefined, undefined, true);
     if (!this.build('hutte', 1.07, 1.0, true)) this.build('hutte', undefined, undefined, true);
     if (!this.build('ferme', 0.88, 1.14, true)) this.build('ferme', undefined, undefined, true);
@@ -509,20 +514,48 @@ export class Sim {
     return n;
   }
 
-  spawn(age, sex, parents = null) {
+  spawn(age, sex, parents = null, opts = {}) {
     const s = sex || (this.rng() < 0.5 ? 'f' : 'm');
+    const lineage = opts.lineage || parents || this.pick(LAST);
+    const parentAgents = (opts.parentIds || [])
+      .map(id => this.agents.find(x => x.id === id)).filter(Boolean);
+    // Héritage : un enfant reçoit une part des talents et parfois le
+    // trait d'un parent — les lignées de génies ou de marchands existent.
+    const inheritedTalents = {};
+    for (const p of parentAgents) {
+      const scores = this.talentScores ? this.talentScores(p) : {};
+      for (const [talent, score] of Object.entries(scores))
+        inheritedTalents[talent] = Math.min(16, (inheritedTalents[talent] || 0)
+          + Math.max(0, score - 42) * 0.14);
+    }
     const a = {
       id: nextId++, sex: s,
-      name: this.pick(s === 'f' ? FIRST_F : FIRST_M) + ' ' + (parents ? parents : this.pick(LAST)),
+      name: this.pick(s === 'f' ? FIRST_F : FIRST_M) + ' ' + lineage,
       age, health: this.rand(70, 100), mood: this.rand(55, 80),
       hunger: this.rand(70, 95), energy: this.rand(70, 95), social: this.rand(50, 85), meaning: this.rand(40, 75),
-      job: age < 14 ? 'enfant' : 'cueilleur', faith: this.faith && this.rng() < 0.5 ? this.faith.name : null,
-      trait: this.pick(TRAITS), partner: null, partnerSince: null, children: 0, lastBirth: -9999, wealth: this.rand(0, 10),
-      education: 0, sick: 0,
+      job: age < 14 ? 'enfant' : 'cueilleur',
+      faith: opts.faith !== undefined ? opts.faith
+        : parentAgents.find(p => p.faith)?.faith
+        || (this.faith && this.rng() < 0.5 ? this.faith.name : null),
+      trait: parentAgents.length && this.rng() < 0.35
+        ? this.pick(parentAgents).trait : this.pick(TRAITS),
+      partner: null, partnerSince: null, children: 0, childrenIds: [], lastBirth: -9999,
+      wealth: opts.wealth ?? this.rand(0, 10),
+      education: opts.education || 0, sick: 0,
+      // Phase 3 : généalogie navigable, même après la mort (archive).
+      parents: [...(opts.parentIds || [])],
+      lineage,
+      generation: opts.generation || (parentAgents.length
+        ? Math.max(...parentAgents.map(p => p.generation || 1)) + 1 : 1),
+      birthDay: this.day - Math.round(age * 360),
+      birthPlaceId: opts.placeId || 'capital',
+      inheritedTalents,
+      crisisMarks: [],
       x: this.rand(0.86, 1.14), y: this.rand(0.9, 1.16), tx: 0, ty: 0, wait: 0,
     };
     a.tx = a.x; a.ty = a.y;
     if (this.agents.length < MAX_AGENTS) this.agents.push(a); else this.aggregatePop += 1;
+    if (this.people) this.registerPerson(a, parentAgents);
     return a;
   }
 
@@ -1381,15 +1414,29 @@ export class Sim {
   }
   hasTradition(id) { return this.traditions?.includes(id); }
 
-  foundFaith(name, doctrine) {
+  foundFaith(name, doctrine, opts = {}) {
     this.faith = { name, doctrine, founded: this.day };
-    this.pushLog(`Une foi nouvelle naît : ${name}.`, 'foi');
-    if (this.eventState && this.day > 0) recordEvent(this, {
-      family: 'fondation-foi', category: 'foi', kind: 'foi', major: true,
-      title: `Naissance de ${name}`,
-      text: `Une foi nouvelle voit le jour : ${name}. Compassion ${Math.round(doctrine.compassion * 100)} %, rigueur ${Math.round(doctrine.rigueur * 100)} %, prosélytisme ${Math.round(doctrine.proselytisme * 100)} %. Ce que les habitants en feront, nul ne le sait encore.`,
-      actors: [], context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+    this.ensurePeopleState();
+    const religion = this.registerReligion(name, doctrine, {
+      foundedDay: this.day, originPlaceId: opts.originPlaceId || 'capital',
+      origin: opts.origin || 'foi fondatrice',
+      founderId: opts.founder?.id || null, founderName: opts.founder?.name || null,
+      initialShare: opts.initialShare ?? 0.16,
     });
+    if (opts.founder) {
+      opts.founder.faith = name;
+      const lineage = this.ensureLineage(opts.founder.lineage, opts.founder);
+      lineage.prestige = Math.min(100, lineage.prestige + 6);
+    }
+    this.pushLog(`Une foi nouvelle naît : ${name}${opts.founder ? `, prêchée par ${opts.founder.name}` : ''}.`, 'foi');
+    if (this.eventState && this.day > 0) recordEvent(this, {
+      family: 'fondation-foi-' + religion.id, category: 'foi', kind: 'foi', major: true,
+      title: `Naissance de ${name}`,
+      text: `Une foi nouvelle voit le jour : ${name}${opts.founder ? `, portée par ${opts.founder.name}` : ''}${opts.origin ? ` (${opts.origin})` : ''}. Compassion ${Math.round(doctrine.compassion * 100)} %, rigueur ${Math.round(doctrine.rigueur * 100)} %, prosélytisme ${Math.round(doctrine.proselytisme * 100)} %. Ce que les habitants en feront, nul ne le sait encore.`,
+      actors: opts.founder ? [opts.founder.name] : [],
+      context: { pop: this.pop, season: this.season(), tier: this.tier.id },
+    });
+    return religion;
   }
 
   // ---------- faveur divine, miracles, édits, relèvement ----------
@@ -1601,6 +1648,7 @@ export class Sim {
     this.expeditionTick();
     this.transportTick();
     this.livingTick();
+    this.peopleTick();
     this.settlementTick();
     this.institutionTick();
     this.produce(workers);
@@ -1827,6 +1875,10 @@ export class Sim {
     if (this.hasWonder('bibliotheque')) savoir *= 1.4;
     if (this.hasWonder('observatoire')) savoir *= 1.5;
     if (this.hasTradition('ecoles-ouvertes')) savoir *= 1.25;
+    // Phase 3 : alphabétisation et culture du savoir, effets bornés.
+    const peopleFx = this.peopleEffects('capital');
+    savoir *= peopleFx.savoir;
+    pieces *= 0.97 + peopleFx.trade * 0.03;
     const cohort = this.cohortFlows();
     food += cohort.food; wood += cohort.wood; stone += cohort.stone;
     savoir += cohort.savoir; pieces += cohort.pieces; foi += cohort.foi;
@@ -1874,7 +1926,10 @@ export class Sim {
       // éducation des enfants
       if (a.age >= 5 && a.age < 16) {
         if (svc.education > 0.15 || this.laws.ecoleObligatoire)
-          a.education = Math.min(10, a.education + 0.0045 * Math.max(svc.education, this.laws.ecoleObligatoire ? 0.35 : 0));
+          a.education = Math.min(10, a.education + 0.0045
+            * Math.max(svc.education, this.laws.ecoleObligatoire ? 0.35 : 0)
+            * (0.55 + this.literacyOf('capital') * 0.9
+              + (this.people?.educationLevel || 0) * 0.07));
       }
       const deathP = a.health <= 0 ? 1 : (a.age > 75 ? 0.0022 : a.age > 60 ? 0.0005 : 0.00004) * (this.has('medecineModerne') ? 0.6 : 1);
       if (this.rng() < deathP) dead.push(a);
@@ -1883,7 +1938,8 @@ export class Sim {
       const byId = new Map(this.agents.map(x => [x.id, x]));
       for (const d of dead) {
         this.stats.morts++;
-        if (d.role) {
+        const heir = this.registerDeath(d);
+        if (d.role && !heir) {
           this.roleVacancies = this.roleVacancies || [];
           if (!this.roleVacancies.includes(d.role)) this.roleVacancies.push(d.role);
           this.pushLog(`Le poste de ${d.role} est vacant après la mort de ${d.name} : nomme un successeur dans Peuple.`, 'alerte');
@@ -1908,6 +1964,7 @@ export class Sim {
     // humeur moyenne -> agitation
     let moodSum = 0;
     const livingMood = this.livingEffects('capital').mood - (this._disasterShock || 0);
+    const peopleFx = this.peopleEffects('capital');
     for (const a of this.agents) {
       a.social = Math.max(0, Math.min(100, a.social + this.rand(-1.5, 1.8)));
       a.meaning = Math.max(0, Math.min(100, a.meaning + (a.faith ? 0.35 : -0.12) + (a.job !== 'sans' && a.job !== 'cueilleur' ? 0.15 : 0)));
@@ -1939,7 +1996,7 @@ export class Sim {
         - this.inequality * (this.laws.aideSociale < 25 ? 9 : 4)
         - (this.foodRatio < 0.85 ? (0.85 - this.foodRatio) * 26 : 0)
         - (this._deficit && this.pop >= 150 ? 2.5 : 0) // services publics en faillite
-        + eventModifier(this, 'mood') + livingMood;
+        + eventModifier(this, 'mood') + livingMood + peopleFx.mood;
       a.mood += (Math.max(2, Math.min(98, target)) - a.mood) * 0.06;
       moodSum += a.mood;
     }
@@ -1960,7 +2017,7 @@ export class Sim {
     this.unrest = Math.max(0, Math.min(100,
       (55 - this.avgMood) * 1.7 + Math.max(0, L.taxes - 22) * 1.15
       + (L.heuresTravail - 9) * 4 - security * 16 - (this.faith ? 4 : 0)
-      + (this.famine ? 16 : 0) + this.inequality * 14 + this.roleEffects().unrest + (this._lawShock || 0) * 0.7 + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + (this._accueilTension || 0) + eventModifier(this, 'unrest')));
+      + (this.famine ? 16 : 0) + this.inequality * 14 + this.roleEffects().unrest + (this._lawShock || 0) * 0.7 + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + (this._accueilTension || 0) + eventModifier(this, 'unrest') + peopleFx.unrest));
     // crime
     if (this.rng() < this.unrest / 9000 && this.pop > 40) {
       this.stats.crimes++;
@@ -1982,6 +2039,7 @@ export class Sim {
       if (this.rng() < 0.012) {
         singles[i].partner = singles[i + 1].id; singles[i + 1].partner = singles[i].id;
         singles[i].partnerSince = this.day; singles[i + 1].partnerSince = this.day;
+        this.registerMarriage(singles[i], singles[i + 1]);
       }
     }
     const room = this.effectiveHousing() - this.pop;
@@ -1998,7 +2056,8 @@ export class Sim {
         * Math.max(0.12, 1.15 - childShare * 1.9)          // pyramide des âges réaliste
         * Math.max(0.25, 1 - a.children * 0.16);           // familles nombreuses plus rares
       if (this.rng() < p) {
-        const baby = this.spawn(0, null, a.name.split(' ').slice(1).join(' '));
+        const baby = this.spawn(0, null, a.lineage || a.name.split(' ').slice(1).join(' '),
+          { parentIds: [a.id, partner.id], lineage: a.lineage });
         a.children++; partner.children++; a.lastBirth = this.day;
         this.stats.naissances++;
         if (this.pop < 80) this.pushLog(`Naissance : ${baby.name} rejoint la colonie.`, 'joie');
@@ -2008,11 +2067,26 @@ export class Sim {
 
   faithSpread() {
     if (!this.faith) {
-      // prophète émergent
-      if (this.pop >= 30 && this.rng() < 0.0012) {
-        const names = ['Culte de l’Aube', 'Voie des Ancêtres', 'Église du Fleuve', 'Ordre du Soleil Levant', 'Foi des Étoiles'];
-        this.foundFaith(this.pick(names), { compassion: this.rand(0.2, 0.9), rigueur: this.rand(0.2, 0.9), proselytisme: this.rand(0.3, 0.95) });
-        this.pushLog('Un prophète parcourt les rues et prêche une foi nouvelle.', 'foi');
+      // Prophète émergent : un notable réel, souvent né d'une crise
+      // traversée (épidémie, catastrophe) ou d'une espèce vénérée.
+      const crisis = this.activeOutbreak() || this.ensureLivingState().disasters[0];
+      const chance = crisis ? 0.004 : 0.0012;
+      if (this.pop >= 30 && this.rng() < chance) {
+        const prophet = this.topTalents(16).find(e => e.talent === 'foi')?.agent
+          || this.agents.find(a => a.trait === 'pieux' && a.age >= 18);
+        const species = this.ensureLivingState().species
+          .find(sp => sp.continentId === 0 && (sp.policy === 'protegee' || sp.role === 'merveille'));
+        const cause = this.activeOutbreak() ? 'epidemie' : crisis ? 'catastrophe' : 'prophète';
+        const name = religionName(this.worldSeed ?? this.seed, {
+          placeName: crisis?.placeName || null, speciesName: species?.name || null,
+          cause, serial: this.ensurePeopleState().seq,
+        });
+        this.foundFaith(name,
+          { compassion: this.rand(0.35, 0.95), rigueur: this.rand(0.15, 0.85), proselytisme: this.rand(0.3, 0.95) },
+          { founder: prophet, origin: crisis
+            ? `née pendant ${crisis.name || DISASTERS[crisis.type]?.name || 'une crise'}`
+            : 'prophète émergent', originPlaceId: crisis?.placeId || 'capital' });
+        this.pushLog(`Un prophète parcourt les rues et prêche une foi nouvelle${prophet ? ` : ${prophet.name}` : ''}.`, 'foi');
       }
       return;
     }
@@ -2147,6 +2221,7 @@ export class Sim {
     const aid = Math.min(this.res.pieces + collected, this.pop * 0.0042 * (L.aideSociale / 50));
     const services = (L.santeGratuite ? this.pop * 0.0022 : 0)
       + (L.ecoleObligatoire ? this.agents.filter(a => a.age >= 5 && a.age < 16).length * 0.008 : 0)
+      + (this.people?.educationLevel || 0) * this.countryPop() * 0.0011
       + (L.religionEtat && this.faith ? this.countB('temple') * 0.03 : 0);
     const expenses = upkeep + aid + services;
     const paid = Math.min(this.res.pieces, expenses);
@@ -2181,7 +2256,8 @@ export class Sim {
       const baseAttract = (this.avgMood - 50) / 42 + (this.laws.immigration - 50) / 75
         + (svc.index - 0.55) * 1.1 + (jobsFree > 4 ? 0.35 : 0)
         + (this.pop < 20 ? 0.8 : 0) + (this.hasWonder('phare') ? 0.3 : 0)
-        + (this.hasTradition('accueil') ? 0.35 : 0) + (this.attractivityBonus || 0) * 0.09 - this.unrest / 130;
+        + (this.hasTradition('accueil') ? 0.35 : 0) + (this.attractivityBonus || 0) * 0.09 - this.unrest / 130
+        + (this.peopleEffects('capital').recruit - 1) * 1.4;
       // Édit d'accueil : +35 % d'attractivité quand elle est positive, plus
       // un socle qui aide même une colonie mal aimée à attirer quelqu'un.
       const attract = baseAttract + (this.edicts?.accueil ? 0.22 + Math.max(0, baseAttract) * 0.35 : 0);
@@ -3325,14 +3401,18 @@ export class Sim {
         : Math.min(1, 0.32 + L.healthLevel * 0.08
           + (place.kind === 'implantation' ? this.settlementStats(place).serviceIndex * 0.45 : (place.techEra || 0) * 0.07));
       const density = Math.min(1.8, 0.65 + Math.sqrt(pop) / 55);
+      // Phase 3 : une population alphabétisée comprend consignes et
+      // registres — propagation et mortalité baissent, sans magie.
+      const literacy = this.literacyOf(placeId);
       const beta = 0.58 * density * (1.25 - care * 0.55) * quarantine
-        * (o.deployed ? 0.45 : 1) * (this.has('medecineModerne') ? 0.72 : 1);
+        * (o.deployed ? 0.45 : 1) * (this.has('medecineModerne') ? 0.72 : 1)
+        * (1 - literacy * 0.2);
       const susceptible = Math.max(0, pop - state.cases - state.recovered - state.immune);
       const newCases = Math.min(susceptible,
         state.cases * beta * (susceptible / pop) * (0.75 + this.livingRoll() * 0.5));
       const recovered = state.cases * Math.min(0.5, 0.17 + care * 0.24 + (o.deployed ? 0.16 : 0));
       const deathRate = 0.012 * (1.25 - care) * (o.deployed ? 0.35 : 1)
-        * (this.has('medecineModerne') ? 0.55 : 1);
+        * (this.has('medecineModerne') ? 0.55 : 1) * (1 - literacy * 0.34);
       const deaths = Math.min(state.cases, state.cases * deathRate);
       state.cases = Math.max(0, state.cases + newCases - recovered - deaths);
       state.recovered += recovered; state.immune += recovered * 0.8;
@@ -3419,6 +3499,892 @@ export class Sim {
     if (this._disasterShock > 0) this._disasterShock = Math.max(0, this._disasterShock - 0.025);
   }
 
+  // ---------- Phase 3 : peuple (lignées, cultures, religions, éducation, quêtes) ----------
+  ensurePeopleState() {
+    if (this.people?._ready && this.people.cultures && this.people.lineages) return this.people;
+    if (!this.people || typeof this.people !== 'object') this.people = {};
+    const P = this.people;
+    if (!P.lineages || typeof P.lineages !== 'object') P.lineages = {};
+    if (!Array.isArray(P.archive)) P.archive = [];
+    if (!P.cultures || typeof P.cultures !== 'object') P.cultures = {};
+    if (!Array.isArray(P.religions)) P.religions = [];
+    if (!P.educationPlaces || typeof P.educationPlaces !== 'object') P.educationPlaces = {};
+    if (!Array.isArray(P.quests)) P.quests = [];
+    if (!Array.isArray(P.questHistory)) P.questHistory = [];
+    P.culturePolicy = ['melange', 'assimilation', 'autonomie'].includes(P.culturePolicy)
+      ? P.culturePolicy : 'melange';
+    P.religionPolicy = ['tolerance', 'etat', 'laicite'].includes(P.religionPolicy)
+      ? P.religionPolicy : (this.laws?.religionEtat ? 'etat' : 'tolerance');
+    P.educationLevel = Math.max(0, Math.min(5, P.educationLevel || 0));
+    P.seq = P.seq || 1;
+    P.lastQuestDay = P.lastQuestDay ?? -100000;
+    P.pilgrims = P.pilgrims || 0;
+    // Habitants hérités : compléter la généalogie sans rien perdre.
+    for (const a of this.agents || []) {
+      a.lineage = a.lineage || a.name.split(' ').slice(1).join(' ') || a.name;
+      if (!Array.isArray(a.parents)) a.parents = [];
+      if (!Array.isArray(a.childrenIds)) a.childrenIds = [];
+      a.generation = a.generation || 1;
+      a.birthDay = a.birthDay ?? (this.day - Math.round((a.age || 0) * 360));
+      a.birthPlaceId = a.birthPlaceId || 'capital';
+      if (!a.inheritedTalents) a.inheritedTalents = {};
+      if (!Array.isArray(a.crisisMarks)) a.crisisMarks = [];
+      this.ensureLineage(a.lineage, a);
+    }
+    for (const place of this.territoryPlaces(true)) this.ensureCultureEducation(place);
+    if (this.faith && !P.religions.some(r => r.name === this.faith.name))
+      this.registerReligion(this.faith.name, this.faith.doctrine, {
+        foundedDay: this.faith.founded || this.day, originPlaceId: 'capital', origin: 'foi fondatrice',
+      });
+    P._ready = true;
+    return P;
+  }
+  // Tirages du peuple sur RNG indépendant : ne pas décaler démographie
+  // ni événements du RNG principal (même règle que le monde vivant).
+  peopleRoll() {
+    const P = this.ensurePeopleState();
+    P.rollSeq = (P.rollSeq || 0) + 1;
+    return makeRng(hashSeed(`${this.worldSeed ?? this.seed ?? 0}:peuple:${this.day}:${P.rollSeq}`))();
+  }
+  ensureLineage(name, founder = null) {
+    const P = this.people;
+    if (!P.lineages[name]) {
+      P.lineages[name] = {
+        name, motto: lineageMotto(this.worldSeed ?? this.seed ?? 0, name),
+        founderId: founder?.id || null, founderName: founder?.name || null,
+        foundedDay: founder?.birthDay ?? this.day,
+        prestige: 10, membersBorn: 0, deaths: 0, maxGeneration: 1,
+        alliances: {}, rivalries: {}, crisisMarks: [], questWins: 0,
+      };
+    }
+    return P.lineages[name];
+  }
+  registerPerson(a, parents = []) {
+    const P = this.ensurePeopleState();
+    const lineage = this.ensureLineage(a.lineage, a);
+    lineage.membersBorn = (lineage.membersBorn || 0) + 1;
+    lineage.maxGeneration = Math.max(lineage.maxGeneration || 1, a.generation || 1);
+    for (const p of parents) {
+      if (!p.childrenIds) p.childrenIds = [];
+      if (!p.childrenIds.includes(a.id)) p.childrenIds.push(a.id);
+      if (p.lineage && p.lineage !== a.lineage) this.linkLineages(p.lineage, a.lineage, 'alliance', 4);
+    }
+    void P;
+  }
+  linkLineages(aName, bName, kind = 'alliance', amount = 3) {
+    if (!aName || !bName || aName === bName) return;
+    const a = this.ensureLineage(aName), b = this.ensureLineage(bName);
+    const key = kind === 'rivalite' ? 'rivalries' : 'alliances';
+    a[key][bName] = Math.min(100, (a[key][bName] || 0) + amount);
+    b[key][aName] = Math.min(100, (b[key][aName] || 0) + amount);
+  }
+  registerMarriage(a, b) {
+    if (!a || !b) return;
+    this.ensurePeopleState();
+    this.linkLineages(a.lineage, b.lineage, 'alliance', 7);
+    const la = this.ensureLineage(a.lineage), lb = this.ensureLineage(b.lineage);
+    la.prestige = Math.min(100, la.prestige + 0.4);
+    lb.prestige = Math.min(100, lb.prestige + 0.4);
+  }
+  archivePerson(a, cause = null) {
+    const P = this.ensurePeopleState();
+    if (P.archive.some(r => r.id === a.id)) return;
+    const notable = a.role || (a.childrenIds || []).length || a.children > 0
+      || (this.prodigies || []).some(p => p.agentId === a.id)
+      || (this.parties || []).some(p => p.leaderId === a.id) || a.age >= 65;
+    if (!notable) return;
+    P.archive.push({
+      id: a.id, name: a.name, sex: a.sex, lineage: a.lineage,
+      generation: a.generation || 1, parents: [...(a.parents || [])],
+      childrenIds: [...(a.childrenIds || [])], partner: a.partner || null,
+      birthDay: a.birthDay, deathDay: this.day, age: Math.floor(a.age),
+      job: a.job, trait: a.trait, role: a.role || null, faith: a.faith || null,
+      crisisMarks: [...(a.crisisMarks || [])], cause,
+    });
+    if (P.archive.length > 700) {
+      // Garder les ancêtres de vivants et les figures marquantes.
+      const livingParents = new Set((this.agents || []).flatMap(x => x.parents || []));
+      P.archive = P.archive.filter(r => livingParents.has(r.id) || r.role
+        || r.childrenIds.length >= 2).slice(-700);
+    }
+  }
+  registerDeath(a) {
+    const P = this.ensurePeopleState();
+    const lineage = this.ensureLineage(a.lineage, a);
+    lineage.deaths = (lineage.deaths || 0) + 1;
+    const crisis = this.activeOutbreak?.() || this.ensureLivingState().disasters[0];
+    if (crisis && (a.sick > 0 || crisis.placeId === 'capital')) {
+      const mark = crisis.name || DISASTERS[crisis.type]?.name || 'crise';
+      if (!a.crisisMarks.includes(mark)) a.crisisMarks.push(mark);
+      if (!lineage.crisisMarks.includes(mark)) lineage.crisisMarks.push(mark);
+    }
+    // Héritage matériel : conjoint puis enfants se partagent la fortune.
+    const heirs = [this.agents.find(x => x.id === a.partner),
+      ...(a.childrenIds || []).map(id => this.agents.find(x => x.id === id))].filter(Boolean);
+    if (heirs.length && a.wealth > 0)
+      for (const h of heirs) h.wealth += a.wealth / heirs.length;
+    // Héritage de rôle : un enfant adulte reprend le poste familial,
+    // sinon vacance classique (le joueur nomme dans Peuple).
+    let heir = null;
+    if (a.role) {
+      heir = (a.childrenIds || []).map(id => this.agents.find(x => x.id === id))
+        .filter(x => x && x.age >= 16 && !x.role)
+        .sort((x, y) => y.age - x.age)[0] || null;
+      if (heir) {
+        heir.role = a.role;
+        lineage.prestige = Math.min(100, lineage.prestige + 3);
+        this.pushLog(`🌳 ${heir.name} hérite du poste de son parent ${a.name} : la lignée ${a.lineage} transmet ses charges.`, 'joie');
+      }
+    }
+    this.archivePerson(a, a.sick > 0 ? 'maladie' : null);
+    void P;
+    return heir;
+  }
+  personRecord(id) {
+    const archived = this.ensurePeopleState().archive.find(r => r.id === id);
+    if (archived) return { ...archived, alive: false };
+    const living = (this.agents || []).find(a => a.id === id);
+    return living ? { ...living, alive: true } : null;
+  }
+  familyTree(id, depth = 3) {
+    const person = this.personRecord(id);
+    if (!person) return null;
+    const node = (rec, d) => {
+      if (!rec) return null;
+      return {
+        id: rec.id, name: rec.name, alive: rec.alive !== false && !rec.deathDay,
+        age: rec.alive === false ? rec.age : Math.floor(rec.age || 0),
+        generation: rec.generation || 1, lineage: rec.lineage,
+        job: rec.job, role: rec.role || null, trait: rec.trait,
+        crisisMarks: rec.crisisMarks || [],
+        parents: d > 0 ? (rec.parents || []).map(pid => node(this.personRecord(pid), d - 1)).filter(Boolean) : [],
+        children: d > 0 ? (rec.childrenIds || []).map(cid => node(this.personRecord(cid), d - 1)).filter(Boolean) : [],
+      };
+    };
+    const partner = person.partner ? this.personRecord(person.partner) : null;
+    return {
+      ...node(person, depth),
+      partner: partner ? { id: partner.id, name: partner.name, alive: partner.alive !== false } : null,
+      lineageInfo: this.ensureLineage(person.lineage),
+    };
+  }
+  lineageSummaries(limit = 8) {
+    const P = this.ensurePeopleState();
+    const living = {};
+    for (const a of this.agents || []) {
+      const l = living[a.lineage] ||= { members: 0, wealth: 0, oldest: 0, roles: 0, maxGeneration: 1 };
+      l.members++; l.wealth += a.wealth || 0; l.oldest = Math.max(l.oldest, a.age);
+      if (a.role) l.roles++;
+      l.maxGeneration = Math.max(l.maxGeneration, a.generation || 1);
+    }
+    return Object.values(P.lineages).map(l => ({
+      ...l, ...(living[l.name] || { members: 0, wealth: 0, oldest: 0, roles: 0 }),
+      maxGeneration: Math.max(l.maxGeneration || 1, living[l.name]?.maxGeneration || 1),
+      topAlliance: Object.entries(l.alliances || {}).sort((a, b) => b[1] - a[1])[0] || null,
+      topRivalry: Object.entries(l.rivalries || {}).sort((a, b) => b[1] - a[1])[0] || null,
+    })).sort((a, b) => (b.members + b.prestige / 8) - (a.members + a.prestige / 8)).slice(0, limit);
+  }
+  placeBiome(place) {
+    const cont = this.planet().continents[place.continentId ?? 0];
+    return { biome: place.biome || cont?.biome || 'tempéré',
+      rareBiome: place.rareBiome || cont?.rareBiome || null };
+  }
+  ensureCultureEducation(place) {
+    const P = this.people;
+    if (!place?.id) return null;
+    if (!P.cultures[place.id]) {
+      const parent = place.kind === 'implantation' ? P.cultures.capital : null;
+      P.cultures[place.id] = generateCulture(this.worldSeed ?? this.seed ?? 0,
+        { ...place, ...this.placeBiome(place) }, parent);
+    }
+    if (!P.educationPlaces[place.id]) {
+      const counts = place.kind === 'implantation'
+        ? this.settlementBuildingCounts(place) : {};
+      const schools = place.kind === 'capital' ? this.countB('ecole') : (counts.ecole || 0);
+      const unis = place.kind === 'capital' ? this.countB('universite') : (counts.universite || 0);
+      P.educationPlaces[place.id] = {
+        literacy: Math.min(0.85, 0.04 + (this.has('ecriture') ? 0.1 : 0)
+          + (this.has('education') ? 0.1 : 0) + schools * 0.05 + unis * 0.12
+          + (place.kind === 'voisin' ? (place.techEra || 0) * 0.07 : 0)),
+        mobility: 0.3, brainDrain: 0, lastChange: 0,
+      };
+    }
+    return P.cultures[place.id];
+  }
+  cultureOf(placeId) {
+    const P = this.ensurePeopleState();
+    if (!P.cultures[placeId]) {
+      const place = this.placeById(placeId);
+      if (place) this.ensureCultureEducation(place);
+    }
+    return P.cultures[placeId] || null;
+  }
+  educationOf(placeId) {
+    const P = this.ensurePeopleState();
+    if (!P.educationPlaces[placeId]) {
+      const place = this.placeById(placeId);
+      if (place) this.ensureCultureEducation(place);
+    }
+    return P.educationPlaces[placeId] || { literacy: 0.05, mobility: 0.3, brainDrain: 0 };
+  }
+  literacyOf(placeId) { return this.educationOf(placeId).literacy || 0; }
+  cultureEffects(placeId) {
+    const c = this.cultureOf(placeId);
+    const out = { mood: 0, trade: 1, savoir: 1, stability: 0, recruit: 1, food: 1 };
+    if (!c) return out;
+    const has = t => c.traits.includes(t);
+    if (has('accueil')) { out.recruit += 0.12; out.mood += 1.2; }
+    if (has('artisanat')) out.trade += 0.06;
+    if (has('recits')) { out.savoir += 0.05; out.stability += 1; }
+    if (has('fetes')) out.mood += 1.6;
+    if (has('ancetres')) out.stability += 1.6;
+    if (has('mer')) out.trade += 0.05;
+    if (has('terre')) out.food += 0.04;
+    if (has('independance')) out.stability += 1.2;
+    if (has('etude')) out.savoir += 0.07;
+    if (has('foi')) out.mood += 0.8;
+    out.mood += (c.values.ouverture - 0.5) * 2 - (c.tension || 0) * 7;
+    out.trade *= 0.96 + c.values.artisanat * 0.09;
+    out.savoir *= 0.97 + c.values.savoir * 0.08;
+    out.stability -= (c.tension || 0) * 9;
+    return out;
+  }
+  setCulturePolicy(policy) {
+    if (!['melange', 'assimilation', 'autonomie'].includes(policy)) return false;
+    const P = this.ensurePeopleState();
+    P.culturePolicy = policy;
+    this.pushLog(policy === 'assimilation'
+      ? '🎭 Politique culturelle : assimilation — la capitale impose sa langue, les colonies grondent.'
+      : policy === 'autonomie'
+        ? '🎭 Politique culturelle : autonomie — chaque lieu garde sa langue et ses fêtes.'
+        : '🎭 Politique culturelle : mélange — les cultures se rencontrent sans se nier.', 'info');
+    return true;
+  }
+  registerReligion(name, doctrine, opts = {}) {
+    const P = this.people;
+    let religion = P.religions.find(r => r.name === name);
+    if (!religion) {
+      religion = {
+        id: 'religion-' + (P.seq++), name,
+        doctrine: doctrine || { compassion: 0.6, rigueur: 0.4, proselytisme: 0.6 },
+        foundedDay: opts.foundedDay ?? this.day,
+        founderId: opts.founderId || null, founderName: opts.founderName || null,
+        originPlaceId: opts.originPlaceId || 'capital', origin: opts.origin || 'prophète',
+        parentId: opts.parentId || null,
+        adherents: {}, pilgrims: 0, schisms: 0,
+      };
+      P.religions.push(religion);
+    }
+    if (religion.adherents[religion.originPlaceId] === undefined)
+      religion.adherents[religion.originPlaceId] = opts.initialShare ?? 0.14;
+    return religion;
+  }
+  religionById(id) { return this.ensurePeopleState().religions.find(r => r.id === id) || null; }
+  mainReligion() {
+    const P = this.ensurePeopleState();
+    if (this.faith) return P.religions.find(r => r.name === this.faith.name) || P.religions[0] || null;
+    return [...P.religions].sort((a, b) =>
+      Object.values(b.adherents).reduce((s, v) => s + v, 0)
+      - Object.values(a.adherents).reduce((s, v) => s + v, 0))[0] || null;
+  }
+  adherentsAt(placeId) {
+    return this.ensurePeopleState().religions
+      .map(r => ({ religion: r, share: r.adherents[placeId] || 0 }))
+      .filter(x => x.share > 0.005).sort((a, b) => b.share - a.share);
+  }
+  religionEffects(placeId) {
+    const P = this.ensurePeopleState();
+    const list = this.adherentsAt(placeId);
+    const total = Math.min(1, list.reduce((s, x) => s + x.share, 0));
+    const diversity = list.length > 1 ? Math.min(0.5, list[1].share) : 0;
+    let mood = total * 2.2;
+    let unrest = 0;
+    if (P.religionPolicy === 'etat') {
+      mood += total > 0.45 ? 1.6 : -1.2;
+      unrest += diversity * 9 + (1 - total) * 1.4;
+    } else if (P.religionPolicy === 'laicite') {
+      mood += diversity * 2.4 - total * 0.5;
+      unrest -= diversity * 3;
+    } else {
+      mood += diversity * 1.8;
+      unrest -= total * 1.2;
+    }
+    return { total, diversity, mood, unrest, list };
+  }
+  setReligionPolicy(policy) {
+    if (!['tolerance', 'etat', 'laicite'].includes(policy)) return false;
+    const P = this.ensurePeopleState();
+    P.religionPolicy = policy;
+    this.laws.religionEtat = policy === 'etat';
+    this.laws.liberteCulte = policy !== 'etat';
+    this.pushLog(policy === 'etat'
+      ? '✦ Religion d’État : la foi officielle se répand, les minorités se sentent visées.'
+      : policy === 'laicite'
+        ? '🕊️ Laïcité : l’État ne choisit aucun ciel, les cultes vivent libres.'
+        : '🕊️ Tolérance religieuse : chaque foi a sa place dans la cité.', 'foi');
+    return true;
+  }
+  pilgrimagePlan(religionId) {
+    const religion = this.religionById(religionId);
+    const reasons = [];
+    if (!religion) reasons.push('Religion inconnue.');
+    const temples = this.countB('temple')
+      + (this.settlements || []).reduce((n, st) => n + (this.settlementBuildingCounts(st).temple || 0), 0);
+    if (!temples) reasons.push('Un temple est requis pour organiser un pèlerinage.');
+    const cost = { pieces: 60 + this.tierIdx * 35, nourriture: 50 };
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: reasons.length === 0, reasons, cost, religion, temples };
+  }
+  fundPilgrimage(religionId) {
+    const plan = this.pilgrimagePlan(religionId);
+    if (!plan.ok) return plan;
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    const religion = plan.religion;
+    const P = this.ensurePeopleState();
+    const pilgrims = Math.round(12 + this.countryPop() * 0.02 * (0.4 + (religion.adherents.capital || 0)));
+    religion.pilgrims += pilgrims; P.pilgrims += pilgrims;
+    for (const place of this.territoryPlaces(false)) {
+      const linked = place.id === religion.originPlaceId
+        || (this.infrastructures || []).some(i => i.construction <= 0
+          && ((i.fromId === religion.originPlaceId && i.toId === place.id)
+            || (i.toId === religion.originPlaceId && i.fromId === place.id)));
+      if (linked) religion.adherents[place.id] = Math.min(0.92,
+        (religion.adherents[place.id] || 0) + 0.035);
+    }
+    this.res.foi += 18 + plan.temples * 4;
+    this._boostMood(2);
+    this.favor = Math.min(this.favorMax(), (this.favor || 0) + 4);
+    this.pushLog(`✦ Pèlerinage de ${religion.name} : ${pilgrims} fidèles marchent vers ${this.placeById(religion.originPlaceId)?.name || 'le lieu saint'}, par les routes et les ports.`, 'foi');
+    recordEvent(this, {
+      family: 'pelerinage-' + religion.id + '-' + this.day, category: 'foi', kind: 'foi',
+      title: `Pèlerinage de ${religion.name}`,
+      text: `${pilgrims} fidèles convergent par les infrastructures du pays. On chante dans les gares de caravanes, on partage le pain aux étapes : la foi devient un pays dans le pays.`,
+      actors: religion.founderName ? [religion.founderName] : [],
+      place: this.placeById(religion.originPlaceId)?.name || null,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+    });
+    return { ok: true, pilgrims, plan };
+  }
+  educationActionPlan() {
+    const P = this.ensurePeopleState();
+    const reasons = [];
+    if (P.educationLevel >= 5) reasons.push('Éducation publique au niveau maximal.');
+    if (!this.has('ecriture')) reasons.push('Écriture requise pour un système d’écoles.');
+    const cost = { pieces: 100 + P.educationLevel * 150, bois: 50 + P.educationLevel * 40,
+      savoir: 40 + P.educationLevel * 60 };
+    const missing = Object.entries(cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: reasons.length === 0, reasons, cost, level: P.educationLevel };
+  }
+  actOnEducation() {
+    const plan = this.educationActionPlan();
+    if (!plan.ok) return plan;
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    const P = this.ensurePeopleState();
+    P.educationLevel++;
+    if (P.educationLevel >= 2) this.laws.ecoleObligatoire = true;
+    this.pushLog(`🎓 Éducation de masse niveau ${P.educationLevel}/5 : maîtres itinérants, bibliothèques de quartier, bourses pour les talents des colonies.`, 'joie');
+    return { ok: true, plan };
+  }
+  peopleEffects(placeId = 'capital') {
+    const culture = this.cultureEffects(placeId);
+    const religion = this.religionEffects(placeId);
+    const literacy = this.literacyOf(placeId);
+    return {
+      mood: culture.mood + religion.mood + literacy * 1.4,
+      unrest: religion.unrest - culture.stability - literacy * 2.2,
+      trade: culture.trade,
+      savoir: culture.savoir * (1 + literacy * 0.38),
+      recruit: culture.recruit * (0.94 + literacy * 0.12),
+      food: culture.food,
+      literacy, culture, religion,
+    };
+  }
+  questCandidates() {
+    const P = this.ensurePeopleState();
+    const out = [];
+    const notable = (filter = () => true) => {
+      const top = this.topTalents(24).filter(e => filter(e.agent));
+      return top.length ? top[Math.floor(this.peopleRoll() * Math.min(6, top.length))].agent : null;
+    };
+    const species = this.ensureLivingState().species
+      .find(sp => sp.discovered && this.playerOnContinent(sp.continentId)
+        && (sp.policy === 'protegee' || sp.policy === 'domestiquee' || this.speciesHealth(sp) < 0.45));
+    if (species) out.push({ kind: 'espece', species,
+      agent: notable(a => ['pretre', 'enseignant', 'savant', 'chercheur'].includes(a.job)) || notable(),
+      placeId: 'capital' });
+    const outbreak = this.activeOutbreak();
+    const quarantined = Object.keys(this.ensureLivingState().quarantines.places)[0];
+    if (outbreak || quarantined) out.push({ kind: 'quarantaine', outbreak,
+      agent: notable(a => a.job === 'soignant' || a.trait === 'généreux') || notable(),
+      placeId: quarantined || outbreak.originId });
+    const lineages = this.lineageSummaries(6).filter(l => l.members >= 3);
+    if (lineages.length) out.push({ kind: 'lignee', lineage: lineages[0],
+      agent: notable(a => a.lineage === lineages[0].name) || notable(), placeId: 'capital' });
+    const tense = (this.settlements || []).map(st => ({ st, culture: this.cultureOf(st.id) }))
+      .sort((a, b) => (b.culture.tension + b.culture.divergence)
+        - (a.culture.tension + a.culture.divergence))[0];
+    if (tense && (tense.culture.divergence > 0.12 || tense.culture.tension > 0.08))
+      out.push({ kind: 'culture', settlement: tense.st, culture: tense.culture,
+        agent: notable(a => ['artiste', 'enseignant', 'marchand'].includes(a.job)) || notable(),
+        placeId: tense.st.id });
+    const religion = this.mainReligion();
+    if (religion && (this.countB('temple') || Object.keys(religion.adherents).length > 1))
+      out.push({ kind: 'foi', religion,
+        agent: notable(a => a.faith === religion.name || a.job === 'pretre') || notable(),
+        placeId: religion.originPlaceId });
+    const lowLit = this.territoryPlaces(false)
+      .map(place => ({ place, literacy: this.literacyOf(place.id) }))
+      .sort((a, b) => a.literacy - b.literacy)[0];
+    if (lowLit && (lowLit.literacy < 0.42 || this.educationOf(lowLit.place.id).brainDrain > 0.18))
+      out.push({ kind: 'education', place: lowLit.place, literacy: lowLit.literacy,
+        agent: notable(a => ['enseignant', 'savant', 'chercheur'].includes(a.job)) || notable(),
+        placeId: lowLit.place.id });
+    const disaster = this.ensureLivingState().disasters[0]
+      || this.ensureLivingState().disasterHistory[0];
+    if (disaster) out.push({ kind: 'reconstruction', disaster,
+      agent: notable(a => ['ingenieur', 'artisan', 'garde'].includes(a.job)) || notable(),
+      placeId: disaster.placeId });
+    const hungry = (this.settlements || [])
+      .find(st => this.settlementStats(st).foodDays < 45);
+    if (hungry) out.push({ kind: 'colonie', settlement: hungry,
+      agent: notable(a => ['marchand', 'agriculteur'].includes(a.job)) || notable(),
+      placeId: hungry.id });
+    void P;
+    return out.filter(c => c.agent);
+  }
+  generateQuest(forceKind = null) {
+    const P = this.ensurePeopleState();
+    const candidates = this.questCandidates()
+      .filter(c => !forceKind || c.kind === forceKind)
+      .filter(c => !P.quests.some(q => q.kind === c.kind && q.status !== 'terminee'));
+    if (!candidates.length) return null;
+    const c = candidates[Math.floor(this.peopleRoll() * candidates.length)];
+    const a = c.agent;
+    const place = this.placeById(c.placeId);
+    const placeName = place?.name || 'la capitale';
+    const serial = P.seq++;
+    const base = Math.max(40, Math.round(35 + this.countryPop() * 0.09 + this.tierIdx * 25));
+    let title, text, choices, duration = 180;
+    if (c.kind === 'espece') {
+      title = `${a.name} défend ${c.species.name}`;
+      text = `${a.name} a suivi ${c.species.icon} ${c.species.name} pendant une saison. « Si nous perdons cette espèce, nous perdons une part de ${placeName}. Donne-nous un sanctuaire, des gardes et des récits à transmettre. »`;
+      choices = [
+        { id: 'sanctuaire', label: 'Créer un sanctuaire gardé', cost: { pieces: base, bois: Math.round(base * 0.7) },
+          desc: 'Protection durable, habitat et prestige pour la lignée du demandeur.' },
+        { id: 'recits', label: 'Financer récits et écoles de pisteurs', cost: { savoir: Math.round(base * 0.6), pieces: Math.round(base * 0.5) },
+          desc: 'Moins cher : savoir, moral et protection douce.' },
+      ];
+    } else if (c.kind === 'quarantaine') {
+      title = `${a.name} demande un convoi de secours`;
+      text = `À ${placeName}, la quarantaine protège le pays mais épuise les familles. ${a.name} propose un convoi encadré de vivres et de remèdes, avec registres et relais sanitaires.`;
+      choices = [
+        { id: 'convoi', label: 'Envoyer vivres et soignants', cost: { nourriture: base * 2, pieces: base },
+          desc: 'Moral et santé en hausse, tension sanitaire apaisée.' },
+        { id: 'registres', label: 'Financer registres et relais', cost: { pieces: Math.round(base * 0.8), savoir: Math.round(base * 0.5) },
+          desc: 'Propagation mieux suivie, coût moindre.' },
+      ];
+      duration = 120;
+    } else if (c.kind === 'lignee') {
+      title = `La lignée ${c.lineage.name} demande justice`;
+      text = `${a.name}, de la lignée ${c.lineage.name} (« ${c.lineage.motto} »), réclame un arbitrage public : héritage, mariage ou vieille rivalité, l’affaire empoisonne les repas de famille depuis des mois.`;
+      choices = [
+        { id: 'arbitrage', label: 'Arbitrage public et compensation', cost: { pieces: base },
+          desc: 'Prestige de la lignée, alliance renforcée, agitation en baisse.' },
+        { id: 'conseil', label: 'Conseil des anciens', cost: { foi: Math.round(base * 0.5), pieces: Math.round(base * 0.4) },
+          desc: 'Solution lente et rituelle, cohésion durable.' },
+      ];
+    } else if (c.kind === 'culture') {
+      title = `${c.settlement.name} veut sa fête reconnue`;
+      text = `À ${c.settlement.name}, on parle ${c.culture.language} et l’on prépare ${c.culture.festival}. ${a.name} demande que la capitale reconnaisse cette culture au lieu de la traiter comme un accent à corriger.`;
+      choices = [
+        { id: 'festival', label: 'Festival commun capitale-colonie', cost: { pieces: base, nourriture: base },
+          desc: 'Tension culturelle en forte baisse, cultures rapprochées.' },
+        { id: 'ecole', label: 'École bilingue et traducteurs', cost: { pieces: Math.round(base * 0.8), savoir: Math.round(base * 0.6) },
+          desc: 'Alphabétisation et compréhension mutuelle.' },
+      ];
+    } else if (c.kind === 'foi') {
+      title = `Pèlerinage de ${c.religion.name}`;
+      text = `${a.name} veut ouvrir une route de pèlerinage pour ${c.religion.name} : étapes, eau, abris et chants le long des infrastructures du pays.`;
+      choices = [
+        { id: 'route', label: 'Baliser la route sacrée', cost: { pieces: base, bois: Math.round(base * 0.6) },
+          desc: 'Adhérents, faveur et moral en hausse.' },
+        { id: 'fete', label: 'Grande fête au lieu saint', cost: { nourriture: base, foi: Math.round(base * 0.5) },
+          desc: 'Cohésion immédiate, effet plus court.' },
+      ];
+    } else if (c.kind === 'education') {
+      title = `${a.name} réclame des maîtres pour ${placeName}`;
+      text = `À ${placeName}, seulement ${Math.round(c.literacy * 100)} % des habitants lisent couramment. Les talents partent, les rumeurs restent. ${a.name} propose maîtres itinérants et bourses de retour.`;
+      choices = [
+        { id: 'maitres', label: 'Maîtres itinérants et bibliothèque', cost: { pieces: base, bois: Math.round(base * 0.7), savoir: Math.round(base * 0.5) },
+          desc: 'Alphabétisation en hausse durable, fuite des cerveaux freinée.' },
+        { id: 'bourses', label: 'Bourses pour talents locaux', cost: { pieces: Math.round(base * 1.1) },
+          desc: 'Quelques prodiges reviennent enseigner.' },
+      ];
+      duration = 240;
+    } else if (c.kind === 'reconstruction') {
+      title = `Reconstruire ${c.disaster.placeName} ensemble`;
+      text = `Après ${DISASTERS[c.disaster.type].name.toLowerCase()}, ${a.name} veut une maison commune, des digues ou des abris avant la prochaine saison. « On ne reconstruit pas seulement des murs. »`;
+      choices = [
+        { id: 'maison', label: 'Maison commune et abris', cost: { bois: base, pierre: Math.round(base * 0.8), pieces: Math.round(base * 0.6) },
+          desc: 'Résilience, moral et prestige local.' },
+        { id: 'digues', label: 'Travaux de protection', cost: { pierre: base, pieces: Math.round(base * 0.7) },
+          desc: 'Préparation aux prochaines crises.' },
+      ];
+    } else {
+      title = `${c.settlement.name} demande un ravitaillement`;
+      text = `${a.name} a compté les greniers de ${c.settlement.name} : ${this.settlementStats(c.settlement).foodDays} jours de nourriture locale. Un convoi maintenant vaut mieux qu’une famine racontée plus tard.`;
+      choices = [
+        { id: 'convoi', label: 'Convoi de vivres et semences', cost: { nourriture: base * 2, pieces: Math.round(base * 0.6) },
+          desc: 'Stocks locaux et moral de la colonie en hausse.' },
+        { id: 'fermes', label: 'Aider à bâtir fermes et grenier', cost: { bois: base, pieces: Math.round(base * 0.7) },
+          desc: 'Autonomie alimentaire durable.' },
+      ];
+      duration = 150;
+    }
+    const quest = {
+      id: 'quete-' + serial, kind: c.kind, icon: QUEST_KINDS[c.kind].icon,
+      agentId: a.id, agentName: a.name, lineage: a.lineage,
+      placeId: c.placeId, placeName, title, text, choices,
+      speciesId: c.species?.id || null, religionId: c.religion?.id || null,
+      createdDay: this.day, expiresDay: this.day + 270,
+      duration, progress: 0, status: 'proposee', choiceId: null,
+    };
+    P.quests.push(quest);
+    P.lastQuestDay = this.day;
+    this.pushLog(`${quest.icon} Quête : ${title}. À décider dans Peuple → Quêtes.`, 'info');
+    return quest;
+  }
+  questById(id) { return this.ensurePeopleState().quests.find(q => q.id === id) || null; }
+  acceptQuest(id, choiceId) {
+    const quest = this.questById(id);
+    if (!quest || quest.status !== 'proposee') return { ok: false, reasons: ['Quête introuvable ou déjà décidée.'] };
+    const choice = quest.choices.find(c => c.id === choiceId) || quest.choices[0];
+    const missing = Object.entries(choice.cost).filter(([r, c]) => this.res[r] < c)
+      .map(([r, c]) => `${c - Math.floor(this.res[r])} ${r}`);
+    if (missing.length) return { ok: false, reasons: ['Il manque : ' + missing.join(', ') + '.'] };
+    for (const [r, c] of Object.entries(choice.cost)) this.res[r] -= c;
+    quest.status = 'active'; quest.choiceId = choice.id;
+    quest.startedDay = this.day; quest.progress = 0;
+    this.pushLog(`${quest.icon} Quête acceptée : ${quest.title} — ${choice.label.toLowerCase()}.`, 'joie');
+    return { ok: true, quest, choice };
+  }
+  refuseQuest(id) {
+    const P = this.ensurePeopleState();
+    const quest = this.questById(id);
+    if (!quest || quest.status !== 'proposee') return false;
+    quest.status = 'refusee'; quest.endedDay = this.day;
+    P.quests = P.quests.filter(q => q !== quest);
+    P.questHistory.unshift(quest); P.questHistory = P.questHistory.slice(0, 24);
+    const agent = this.agents.find(a => a.id === quest.agentId);
+    if (agent) agent.mood = Math.max(2, agent.mood - 8);
+    const lineage = this.ensureLineage(quest.lineage);
+    lineage.prestige = Math.max(0, lineage.prestige - 1.5);
+    this.unrest = Math.min(100, (this.unrest || 0) + 1.2);
+    this.pushLog(`${quest.icon} Quête refusée : ${quest.title}. ${quest.agentName} s’en souviendra.`, 'alerte');
+    return true;
+  }
+  completeQuest(quest) {
+    const P = this.ensurePeopleState();
+    quest.status = 'terminee'; quest.endedDay = this.day; quest.progress = 1;
+    const lineage = this.ensureLineage(quest.lineage);
+    lineage.prestige = Math.min(100, lineage.prestige + 5);
+    lineage.questWins = (lineage.questWins || 0) + 1;
+    const agent = this.agents.find(a => a.id === quest.agentId);
+    if (agent) { agent.mood = Math.min(98, agent.mood + 10); agent.wealth += 12; }
+    const culture = this.cultureOf(quest.placeId);
+    if (quest.kind === 'espece' && quest.speciesId) {
+      const sp = this.speciesById(quest.speciesId);
+      if (sp && !sp.extinct) {
+        sp.policy = quest.choiceId === 'sanctuaire' ? 'protegee' : sp.policy;
+        sp.pop = Math.min(sp.capacity * 1.15, sp.pop * 1.18 + 20);
+      }
+      this.res.foi += 15;
+    } else if (quest.kind === 'quarantaine') {
+      const outbreak = this.activeOutbreak();
+      if (outbreak) {
+        outbreak.cure = Math.min(100, (outbreak.cure || 0) + 22);
+        for (const state of Object.values(outbreak.places)) state.cases *= 0.82;
+      }
+      this.ensureLivingState().healthLevel = Math.min(5,
+        this.ensureLivingState().healthLevel + (quest.choiceId === 'registres' ? 1 : 0));
+    } else if (quest.kind === 'lignee') {
+      const other = Object.keys(lineage.rivalries || {})[0];
+      if (other) {
+        lineage.rivalries[other] = Math.max(0, lineage.rivalries[other] - 18);
+        this.linkLineages(quest.lineage, other, 'alliance', 10);
+      }
+      this.unrest = Math.max(0, (this.unrest || 0) - 4);
+    } else if (quest.kind === 'culture' && culture) {
+      culture.tension = Math.max(0, culture.tension - 0.22);
+      culture.divergence = Math.max(0.04, culture.divergence - 0.08);
+      const capital = this.cultureOf('capital');
+      if (capital && quest.choiceId === 'festival' && !capital.traits.includes(culture.traits[0]))
+        capital.traits = [capital.traits[0], culture.traits[0]];
+      if (quest.choiceId === 'ecole')
+        this.educationOf(quest.placeId).literacy = Math.min(0.95,
+          this.educationOf(quest.placeId).literacy + 0.09);
+      const st = this.settlementById(quest.placeId);
+      if (st) st.mood = Math.min(98, (st.mood ?? 62) + 7);
+    } else if (quest.kind === 'foi' && quest.religionId) {
+      const religion = this.religionById(quest.religionId);
+      if (religion) {
+        religion.adherents[quest.placeId] = Math.min(0.92,
+          (religion.adherents[quest.placeId] || 0) + 0.09);
+        religion.pilgrims += 40;
+      }
+      this.favor = Math.min(this.favorMax(), (this.favor || 0) + 8);
+      this._boostMood(3);
+    } else if (quest.kind === 'education') {
+      const edu = this.educationOf(quest.placeId);
+      edu.literacy = Math.min(0.96, edu.literacy + 0.13);
+      edu.brainDrain = Math.max(0, edu.brainDrain - 0.25);
+      edu.mobility = Math.min(1, edu.mobility + 0.18);
+      this.res.savoir += 45;
+    } else if (quest.kind === 'reconstruction') {
+      for (const d of this.ensureLivingState().disasters)
+        if (d.placeId === quest.placeId) {
+          d.preparedness = Math.min(1, d.preparedness + 0.35);
+          d.resilience = Math.min(1, (d.resilience || 0) + 0.4);
+        }
+      const st = this.settlementById(quest.placeId);
+      if (st) { st.mood = Math.min(98, (st.mood ?? 62) + 8); st.stock.bois += 80; }
+      else this._boostMood(3);
+    } else if (quest.kind === 'colonie') {
+      const st = this.settlementById(quest.placeId);
+      if (st) {
+        st.stock.nourriture += 420; st.stock.bois += 90;
+        st.mood = Math.min(98, (st.mood ?? 62) + 8);
+        if (quest.choiceId === 'fermes') {
+          const spot = this.findSettlementSpot(st, 'ferme');
+          if (spot) st.buildings.push({ type: 'ferme', x: spot.x, y: spot.y,
+            construction: 45, totalDays: 45, auto: true });
+        }
+      }
+    }
+    P.quests = P.quests.filter(q => q !== quest);
+    P.questHistory.unshift(quest); P.questHistory = P.questHistory.slice(0, 24);
+    recordEvent(this, {
+      family: 'quete-' + quest.id, category: 'peuple', kind: 'joie', major: true,
+      title: `Quête accomplie : ${quest.title.toLowerCase()}`,
+      text: `${quest.agentName} voit sa demande aboutir à ${quest.placeName}. La lignée ${quest.lineage} gagne en prestige, et la chronique retient que le pays a écouté l’un des siens au bon moment.`,
+      actors: [quest.agentName], place: quest.placeName,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+    });
+    return quest;
+  }
+  peopleTick() {
+    const P = this.ensurePeopleState();
+    if (this.day % 30 !== 0) return;
+    // Nouveaux lieux fondés/annexés depuis le mois dernier.
+    for (const place of this.territoryPlaces(true)) this.ensureCultureEducation(place);
+    const playerPlaces = this.territoryPlaces(false);
+    const capitalCulture = this.cultureOf('capital');
+    // --- cultures : divergence, diffusion par lignes/convois, tension ---
+    for (const place of playerPlaces) {
+      const culture = this.cultureOf(place.id);
+      const edu = this.educationOf(place.id);
+      if (place.id !== 'capital') {
+        const km = distanceKm(CAPITAL_CENTER, place);
+        const linked = (this.infrastructures || []).some(i => i.construction <= 0
+          && ((i.fromId === 'capital' && i.toId === place.id)
+            || (i.toId === 'capital' && i.fromId === place.id)));
+        const convoys = (this.transports || []).some(t => t.status === 'en-route'
+          && (t.fromId === place.id || t.toId === place.id));
+        const drift = 0.0016 + Math.min(0.004, km / 2500000) + (place.overseas ? 0.0022 : 0);
+        culture.divergence = Math.min(0.92, culture.divergence + drift
+          - (linked ? 0.0028 : 0) - (convoys ? 0.0012 : 0)
+          - (P.culturePolicy === 'assimilation' ? 0.004 : 0)
+          + (P.culturePolicy === 'autonomie' ? 0.0016 : 0));
+        culture.identity = Math.max(0.08, 1 - culture.divergence);
+        // Diffusion des valeurs par commerce et infrastructures.
+        if (linked || convoys || P.culturePolicy === 'melange') {
+          const rate = linked ? 0.035 : convoys ? 0.02 : 0.008;
+          for (const k of Object.keys(culture.values))
+            culture.values[k] += (capitalCulture.values[k] - culture.values[k]) * rate;
+          capitalCulture.values.ouverture = Math.min(0.95,
+            capitalCulture.values.ouverture + culture.values.ouverture * 0.0008);
+        }
+        const valueGap = Object.keys(culture.values).reduce((sum, k) =>
+          sum + Math.abs(culture.values[k] - capitalCulture.values[k]), 0) / 5;
+        const tensionTarget = Math.max(0, Math.min(0.85,
+          culture.divergence * 0.42 + valueGap * 0.55
+          + (P.culturePolicy === 'assimilation' ? 0.24 : 0)
+          - (P.culturePolicy === 'autonomie' ? 0.14 : 0)
+          - (linked ? 0.07 : 0) - edu.literacy * 0.08));
+        culture.tension += (tensionTarget - culture.tension) * 0.16;
+      } else {
+        culture.tension = Math.max(0, culture.tension * 0.92);
+      }
+      // Fête annuelle du lieu : moral, cohésion, parfois chronique.
+      const dayOfYear = this.day % 360;
+      if (Math.abs(dayOfYear - culture.festivalDay) < 30
+        && culture.lastFestivalYear !== this.year()
+        && this.placePopulation(place) >= 45) {
+        culture.lastFestivalYear = this.year();
+        if (place.id === 'capital') this._boostMood(1.2);
+        const st = this.settlementById(place.id);
+        if (st) st.mood = Math.min(98, (st.mood ?? 62) + 2.5);
+        culture.tension = Math.max(0, culture.tension - 0.035);
+        if (this.peopleRoll() < 0.35)
+          this.pushLog(`🎉 ${culture.festival} à ${place.name} : on parle ${culture.language}, on partage le pain, les lignées se reconnaissent.`, 'joie');
+      }
+    }
+    // --- éducation : alphabétisation, mobilité, fuite des cerveaux ---
+    const literacyByPlace = playerPlaces.map(p => this.literacyOf(p.id));
+    const bestLiteracy = Math.max(...literacyByPlace, 0.05);
+    for (const place of playerPlaces) {
+      const edu = this.educationOf(place.id);
+      const counts = place.kind === 'implantation' ? this.settlementBuildingCounts(place) : {};
+      const schools = place.kind === 'capital' ? this.countB('ecole') : (counts.ecole || 0);
+      const unis = place.kind === 'capital' ? this.countB('universite') : (counts.universite || 0);
+      const labs = place.kind === 'capital' ? this.countB('laboratoire') : (counts.laboratoire || 0);
+      const pop = Math.max(20, this.placePopulation(place));
+      const culture = this.cultureOf(place.id);
+      const target = Math.min(0.97, 0.05
+        + (this.has('ecriture') ? 0.13 : 0) + (this.has('education') ? 0.14 : 0)
+        + (this.has('imprimerie') ? 0.13 : 0) + (this.has('informatique') ? 0.12 : 0)
+        + Math.min(0.28, schools * 175 / pop * 0.34) + Math.min(0.2, unis * 0.09 + labs * 0.05)
+        + P.educationLevel * 0.055 + (this.laws.ecoleObligatoire ? 0.07 : 0)
+        + (culture.traits.includes('etude') ? 0.06 : 0)
+        + (culture.traits.includes('recits') ? 0.025 : 0));
+      const before = edu.literacy;
+      edu.literacy += (target - edu.literacy) * (0.055 + P.educationLevel * 0.012);
+      edu.literacy = Math.max(0.01, Math.min(0.98, edu.literacy));
+      edu.lastChange = edu.literacy - before;
+      edu.mobility = Math.max(0.05, Math.min(1,
+        0.22 + edu.literacy * 0.62 + unis * 0.08 - (culture.tension || 0) * 0.18));
+      const opportunityGap = Math.max(0, bestLiteracy - edu.literacy);
+      const localOpportunity = unis * 0.22 + labs * 0.14 + schools * 0.035
+        + (place.kind === 'capital' ? 0.22 : 0.05);
+      edu.brainDrain = Math.max(0, Math.min(1,
+        edu.brainDrain + (edu.literacy > 0.42 && localOpportunity < 0.24 ? 0.025 : -0.018)
+        + opportunityGap * 0.012));
+      // Fuite mesurable mais bornée : quelques talents vers la capitale,
+      // jamais un effondrement de colonie.
+      if (place.id !== 'capital' && edu.brainDrain > 0.45 && pop > 90
+        && this.peopleRoll() < 0.3) {
+        const st = this.settlementById(place.id);
+        const moved = Math.min(4, Math.max(1, Math.round(pop * 0.004)));
+        if (st) { st.pop = Math.max(8, st.pop - moved); this.aggregatePop += moved; }
+        if (this.peopleRoll() < 0.4)
+          this.pushLog(`🎓 Fuite des cerveaux : ${moved} talents de ${place.name} partent chercher universités et laboratoires à la capitale.`, 'alerte');
+      }
+    }
+    // Enfants et adultes de la capitale : l’alphabétisation devient éducation.
+    const capitalLiteracy = this.literacyOf('capital');
+    for (const a of this.agents) {
+      if (a.age >= 5 && a.age < 18)
+        a.education = Math.min(10, a.education + capitalLiteracy * 0.028
+          + P.educationLevel * 0.006);
+      else if (a.age < 55 && capitalLiteracy > 0.55 && this.peopleRoll() < 0.002)
+        a.education = Math.min(10, a.education + 0.05);
+    }
+    // --- religions : diffusion, pèlerinages organiques, schismes ---
+    if (this.faith) {
+      const main = this.mainReligion();
+      if (main) main.adherents.capital = Math.max(main.adherents.capital || 0,
+        this.faithShare || main.adherents.capital || 0.12);
+    }
+    for (const religion of P.religions) {
+      for (const place of playerPlaces) {
+        const counts = place.kind === 'implantation' ? this.settlementBuildingCounts(place) : {};
+        const temples = place.kind === 'capital' ? this.countB('temple') : (counts.temple || 0);
+        const linked = place.id === religion.originPlaceId
+          || (this.infrastructures || []).some(i => i.construction <= 0
+            && ((i.fromId === religion.originPlaceId && i.toId === place.id)
+              || (i.toId === religion.originPlaceId && i.fromId === place.id)));
+        const current = religion.adherents[place.id] || 0;
+        if (!current && !linked && !temples) continue;
+        const culture = this.cultureOf(place.id);
+        let growth = 0.0018 + temples * 0.0035 + (linked ? 0.0028 : 0)
+          + religion.doctrine.proselytisme * 0.0032
+          + (culture.traits.includes('foi') ? 0.0016 : 0)
+          + (P.religionPolicy === 'etat' && religion === this.mainReligion() ? 0.004 : 0)
+          - (P.religionPolicy === 'laicite' ? 0.0012 : 0);
+        if (this.has('imprimerie')) growth *= 1.45;
+        religion.adherents[place.id] = Math.max(0, Math.min(0.94,
+          current + growth * (1 - current) - current * 0.0012));
+      }
+      // Pèlerinage organique mensuel, petit et visible dans les comptes.
+      const originShare = religion.adherents[religion.originPlaceId] || 0;
+      if (originShare > 0.22 && this.countB('temple') && this.peopleRoll() < 0.4) {
+        const pilgrims = Math.round(3 + this.countryPop() * 0.004 * originShare);
+        religion.pilgrims += pilgrims; P.pilgrims += pilgrims;
+        this.res.pieces += pilgrims * 0.12;
+        this.res.foi += pilgrims * 0.08;
+      }
+      // Schisme : divergence culturelle + rigueur + minorité locale.
+      if (religion.schisms < 3 && this.countryPop() > 260) {
+        const candidate = playerPlaces.find(place => {
+          const share = religion.adherents[place.id] || 0;
+          const culture = this.cultureOf(place.id);
+          return place.id !== religion.originPlaceId && share > 0.24
+            && culture.divergence > 0.3 && religion.doctrine.rigueur > 0.42;
+        });
+        if (candidate && this.peopleRoll() < 0.035 + religion.doctrine.rigueur * 0.035) {
+          const founder = this.topTalents(20).find(e => e.talent === 'foi')?.agent;
+          const branch = this.registerReligion(
+            schismName(this.worldSeed ?? this.seed, religion.name, candidate.name, religion.schisms + 1),
+            { compassion: Math.min(0.95, religion.doctrine.compassion + 0.12),
+              rigueur: Math.max(0.08, religion.doctrine.rigueur - 0.18),
+              proselytisme: religion.doctrine.proselytisme },
+            { originPlaceId: candidate.id, origin: 'schisme',
+              founderId: founder?.id || null, founderName: founder?.name || null,
+              parentId: religion.id, initialShare: (religion.adherents[candidate.id] || 0) * 0.55 });
+          religion.adherents[candidate.id] *= 0.45;
+          religion.schisms++;
+          this.pushLog(`✦ Schisme : ${branch.name} naît à ${candidate.name}. La foi se divise sans se renier.`, 'foi');
+          recordEvent(this, {
+            family: 'schisme-' + branch.id, category: 'foi', kind: 'foi', major: true,
+            title: `Schisme à ${candidate.name}`,
+            text: `Loin de la capitale, les fidèles de ${religion.name} ne se reconnaissent plus dans ses rites. ${branch.name} voit le jour : mêmes racines, autre accent, autre langue de prière.`,
+            actors: founder ? [founder.name] : [], place: candidate.name,
+            context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id },
+          });
+        }
+      }
+    }
+    // --- lignées : prestige vivant, rivalités qui refroidissent ---
+    for (const summary of this.lineageSummaries(40)) {
+      const lineage = P.lineages[summary.name];
+      const target = Math.min(100, 8 + summary.members * 1.1 + summary.roles * 9
+        + Math.min(24, summary.wealth / 28) + summary.maxGeneration * 2.2
+        + (lineage.questWins || 0) * 4);
+      lineage.prestige += (target - lineage.prestige) * 0.06;
+      for (const other of Object.keys(lineage.rivalries || {}))
+        lineage.rivalries[other] = Math.max(0, lineage.rivalries[other] - 0.35);
+    }
+    // Crises traversées : les lignées présentes en gardent la marque.
+    const crisis = this.activeOutbreak() || this.ensureLivingState().disasters[0];
+    if (crisis) {
+      const mark = crisis.name || DISASTERS[crisis.type]?.name || 'crise';
+      for (const lineage of Object.values(P.lineages))
+        if (!lineage.crisisMarks.includes(mark)
+          && (this.agents || []).some(a => a.lineage === lineage.name))
+          lineage.crisisMarks.push(mark);
+    }
+    // --- quêtes : expiration, progression, naissance ---
+    for (const quest of [...P.quests]) {
+      if (quest.status === 'proposee' && this.day > quest.expiresDay) {
+        quest.status = 'expiree'; quest.endedDay = this.day;
+        P.quests = P.quests.filter(q => q !== quest);
+        P.questHistory.unshift(quest);
+        this.pushLog(`${quest.icon} Quête expirée sans réponse : ${quest.title}.`, 'alerte');
+      } else if (quest.status === 'active') {
+        quest.progress = Math.min(1, (this.day - quest.startedDay) / Math.max(30, quest.duration));
+        if (quest.progress >= 1) this.completeQuest(quest);
+      }
+    }
+    P.questHistory = P.questHistory.slice(0, 24);
+    if (this.countryPop() >= 45 && P.quests.length < 3
+      && this.day - P.lastQuestDay > 150
+      && this.peopleRoll() < 0.34 * this.storyteller)
+      this.generateQuest();
+  }
   territoryClaims() {
     this.ensureTerritoryState();
     const cacheKey = [this.day, this.tierIdx, this.countryPop(), this.buildings.length,
@@ -3491,6 +4457,7 @@ export class Sim {
       pop: 24, foundedDay: this.day, level: 1, buildings: [], autoExport: true, mood: 64,
       stock: { nourriture: 220, bois: 90, pierre: 40, pieces: 50, savoir: 0, foi: 0 } };
     this.settlements.push(settlement);
+    this.ensurePeopleState(); this.ensureCultureEducation({ ...settlement, kind: 'implantation' });
     for (const btype of ['hutte', 'hutte', 'ferme']) {
       const bspot = this.findSettlementSpot(settlement, btype);
       if (bspot) settlement.buildings.push({ type: btype, x: bspot.x, y: bspot.y,
@@ -3522,15 +4489,18 @@ export class Sim {
       const foodRatio = need ? eaten / need : 1;
       st.foodRatio = foodRatio;
       const livingFx = this.livingEffects(st.id);
+      const peopleFx = this.peopleEffects(st.id);
       const moodTarget = Math.max(8, Math.min(96, 34 + stats.serviceIndex * 52
-        + (foodRatio - 0.85) * 28 + stats.infra.water * 4 + stats.infra.energy * 3 + livingFx.mood));
+        + (foodRatio - 0.85) * 28 + stats.infra.water * 4 + stats.infra.energy * 3 + livingFx.mood
+        + peopleFx.mood));
       st.mood = Math.max(5, Math.min(98, (st.mood ?? 62) + (moodTarget - (st.mood ?? 62)) * 0.09));
       const housingFactor = stats.housing >= st.pop * 0.72 ? 1.12 : stats.housing >= st.pop * 0.4 ? 0.88 : 0.68;
       const growth = (0.0021 + stats.serviceIndex * 0.004
         + Math.max(0, (st.mood ?? 60) - 55) * 0.0001
         + (this.attractivityBonus || 0) * 0.001)
         * this.diff().growth * fx.growth * housingFactor
-        * (foodRatio > 0.9 ? 1 : foodRatio > 0.65 ? 0.45 : -0.7) * livingFx.growth;
+        * (foodRatio > 0.9 ? 1 : foodRatio > 0.65 ? 0.45 : -0.7) * livingFx.growth
+        * peopleFx.recruit * (1 - this.educationOf(st.id).brainDrain * 0.12);
       st.pop = Math.max(8, Math.min(cap, st.pop * (1 + growth * this.rand(0.6, 1.4))));
       if (st.pop > cap * 0.9 && st.level < 12) {
         st.level++;
@@ -3569,9 +4539,9 @@ export class Sim {
       st.stock.bois += (c.bucheron || 0) * 104 * staffing * fx.wood / (1 + (c.bucheron || 0) / 45);
       st.stock.pierre += (c.carriere || 0) * 104 * staffing * fx.stone / (1 + (c.carriere || 0) / 40);
       st.stock.pieces += ((c.marche || 0) * 54 + (c.atelier || 0) * 42 + (c.usine || 0) * 150)
-        * staffing * fx.pieces * stats.infra.trade * livingFx.trade;
+        * staffing * fx.pieces * stats.infra.trade * livingFx.trade * peopleFx.trade;
       st.stock.savoir += ((c.ecole || 0) * 34 + (c.universite || 0) * 142
-        + (c.laboratoire || 0) * 164 + (c.temple || 0) * 5) * staffing * fx.savoir;
+        + (c.laboratoire || 0) * 164 + (c.temple || 0) * 5) * staffing * fx.savoir * peopleFx.savoir;
       st.stock.foi += (c.temple || 0) * 36 * staffing;
       void jobShare;
       this.res.pieces += st.pop * 0.016 * (this.laws.taxes / 10) * fx.pieces;
@@ -3714,6 +4684,7 @@ export class Sim {
         stock: { nourriture: 320, bois: 130, pierre: 60, pieces: 90, savoir: 0, foi: 0 },
       };
       this.settlements.push(settlement);
+      this.ensurePeopleState(); this.ensureCultureEducation({ ...settlement, kind: 'implantation' });
       for (const btype of ['hutte', 'hutte', 'ferme', 'grenier']) {
         const bspot = this.findSettlementSpot(settlement, btype);
         if (bspot) settlement.buildings.push({ type: btype, x: bspot.x, y: bspot.y,
@@ -3740,15 +4711,16 @@ export class Sim {
       const h = Math.sin(a.id * 127.1 + seed * 311.7) * 43758.5453;
       return (h - Math.floor(h)) * 34; // talent inné déterministe par personne
     };
+    const inherited = a.inheritedTalents || {};
     return {
-      genie: base(1) + a.education * 6.2 + traitBonus('inventif', 14) + (['savant','chercheur','enseignant'].includes(a.job) ? 10 : 0),
-      force: base(2) + a.health * 0.42 + traitBonus('audacieux', 12) + (['garde','bucheron','tailleur','ouvrier'].includes(a.job) ? 9 : 0),
-      politique: base(3) + a.social * 0.3 + a.education * 2.4 + traitBonus('ambitieux', 13) + rep * 2,
-      influence: base(4) + a.social * 0.38 + Math.min(18, a.wealth * 0.12) + traitBonus('sociable', 12) + rep * 2.4,
-      art: base(5) + a.meaning * 0.3 + traitBonus('inventif', 8) + (a.job === 'artiste' ? 16 : 0),
-      foi: base(6) + (a.faith ? 20 : 0) + traitBonus('pieux', 15) + (a.job === 'pretre' ? 14 : 0),
-      commerce: base(7) + Math.min(24, a.wealth * 0.16) + traitBonus('ambitieux', 8) + (['marchand','artisan'].includes(a.job) ? 12 : 0),
-      medecine: base(8) + a.education * 4.4 + traitBonus('généreux', 9) + (a.job === 'soignant' ? 16 : 0),
+      genie: base(1) + a.education * 6.2 + traitBonus('inventif', 14) + (['savant','chercheur','enseignant'].includes(a.job) ? 10 : 0) + (inherited.genie || 0),
+      force: base(2) + a.health * 0.42 + traitBonus('audacieux', 12) + (['garde','bucheron','tailleur','ouvrier'].includes(a.job) ? 9 : 0) + (inherited.force || 0),
+      politique: base(3) + a.social * 0.3 + a.education * 2.4 + traitBonus('ambitieux', 13) + rep * 2 + (inherited.politique || 0),
+      influence: base(4) + a.social * 0.38 + Math.min(18, a.wealth * 0.12) + traitBonus('sociable', 12) + rep * 2.4 + (inherited.influence || 0),
+      art: base(5) + a.meaning * 0.3 + traitBonus('inventif', 8) + (a.job === 'artiste' ? 16 : 0) + (inherited.art || 0),
+      foi: base(6) + (a.faith ? 20 : 0) + traitBonus('pieux', 15) + (a.job === 'pretre' ? 14 : 0) + (inherited.foi || 0),
+      commerce: base(7) + Math.min(24, a.wealth * 0.16) + traitBonus('ambitieux', 8) + (['marchand','artisan'].includes(a.job) ? 12 : 0) + (inherited.commerce || 0),
+      medecine: base(8) + a.education * 4.4 + traitBonus('généreux', 9) + (a.job === 'soignant' ? 16 : 0) + (inherited.medecine || 0),
     };
   }
   // Top 50 des habitants d'exception, regroupés par talent dominant.
@@ -3865,8 +4837,11 @@ export class Sim {
         if (party.axis === 'social') drift += this.inequality * 3 - this.laws.aideSociale / 40;
         if (party.axis === 'liberal') drift += (18 - this.laws.taxes) / 12;
         if (party.axis === 'ecolo') drift += this.pollution * 1.6 - this.laws.environnement / 45;
-        if (party.axis === 'conservateur') drift += this.unrest / 35;
-        if (party.axis === 'progressiste') drift += this.countB('universite') * 0.5;
+        if (party.axis === 'conservateur') drift += this.unrest / 35
+          + this.religionEffects('capital').total * 1.6
+          + (this.cultureOf('capital')?.values.tradition || 0.5);
+        if (party.axis === 'progressiste') drift += this.countB('universite') * 0.5
+          + this.literacyOf('capital') * 1.8;
         party.support = Math.max(1, Math.min(72, party.support + drift));
       }
       const totalSupport = this.parties.reduce((sum, p) => sum + p.support, 0);
@@ -3874,7 +4849,13 @@ export class Sim {
       // Succession : un chef mort est remplacé par un notable du même camp.
       for (const party of this.parties) {
         if (!this.agents.some(a => a.id === party.leaderId)) {
-          const heir = this.topTalents(20).find(t => t.talent === 'politique' || t.talent === 'influence');
+          const deadLeader = this.personRecord(party.leaderId);
+          const childHeir = (deadLeader?.childrenIds || [])
+            .map(id => this.agents.find(a => a.id === id))
+            .filter(a => a && a.age >= 18)
+            .sort((a, b) => this.talentScores(b).politique - this.talentScores(a).politique)[0];
+          const heir = childHeir ? { agent: childHeir }
+            : this.topTalents(20).find(t => t.talent === 'politique' || t.talent === 'influence');
           if (heir) {
             party.leaderId = heir.agent.id; party.leaderName = heir.agent.name;
             heir.agent.role = 'parti';
@@ -3970,10 +4951,19 @@ export class Sim {
     if (w.progress >= 3) {
       n.annexed = true; n.relation = 20;
       this.settlements = this.settlements || [];
-      this.settlements.push({ type: n.overseas ? 'colonie' : 'village', name: n.name, pop: n.pop,
+      const annexedPlace = { id: 'implantation-' + (this._nextPlaceSeq++),
+        type: n.overseas ? 'colonie' : 'village', name: n.name, pop: n.pop,
         x: n.x, y: n.y, lat: n.lat, lon: n.lon, continentId: n.continentId,
         rareBiome: n.rareBiome || null,
-        overseas: !!n.overseas, foundedDay: this.day, annexed: true, level: 1 });
+        overseas: !!n.overseas, foundedDay: this.day, annexed: true, level: 1 };
+      this.settlements.push(annexedPlace);
+      this.ensureTerritoryState(); this.ensurePeopleState();
+      if (this.people.cultures[n.id]) {
+        this.people.cultures[annexedPlace.id] = { ...this.people.cultures[n.id],
+          placeId: annexedPlace.id, tension: 0.35 };
+        this.people.educationPlaces[annexedPlace.id] =
+          this.people.educationPlaces[n.id] || { literacy: 0.2, mobility: 0.3, brainDrain: 0 };
+      } else this.ensureCultureEducation({ ...annexedPlace, kind: 'implantation' });
       this.wars.shift();
       this.pushLog(`🏳️ ${n.name} est annexée après ${Math.round((this.day - w.startDay) / 30)} mois de campagne. Son peuple rejoint ton pays.`, 'joie');
     } else if (w.progress <= -3) {
@@ -4037,6 +5027,19 @@ export class Sim {
     for (const sp of this.ensureLivingState().species)
       if (sp.discovered && !sp.extinct && this.speciesHealth(sp) < 0.2 && this.playerOnContinent(sp.continentId))
         out.push({ level: 1, text: `${sp.icon} ${sp.name} décline (${Math.round(this.speciesHealth(sp) * 100)} % de son habitat) : protection conseillée.` });
+    const P = this.ensurePeopleState();
+    for (const quest of P.quests.filter(q => q.status === 'proposee'))
+      out.push({ level: 1, text: `${quest.icon} Quête en attente : ${quest.title} — à décider dans Peuple → Quêtes avant l’an ${Math.floor(quest.expiresDay / 360) + 1}.` });
+    for (const st of this.settlements || []) {
+      const culture = this.cultureOf(st.id);
+      if (culture && culture.tension > 0.42)
+        out.push({ level: 2, text: `🎭 Tension culturelle à ${st.name} (${Math.round(culture.tension * 100)} %) : langue ${culture.language}, divergence ${Math.round(culture.divergence * 100)} %. Festival, autonomie ou école bilingue dans Monde.` });
+      const edu = this.educationOf(st.id);
+      if (edu.brainDrain > 0.55)
+        out.push({ level: 1, text: `🎓 Fuite des cerveaux à ${st.name} : les talents alphabétisés partent. Université, laboratoire ou bourses conseillés.` });
+    }
+    if (P.religions.length > 1 && P.religionPolicy === 'etat')
+      out.push({ level: 1, text: `✦ ${P.religions.length} religions coexistent sous une religion d’État : les minorités grondent. Tolérance possible dans Politique → Foi.` });
     return out.sort((a, b) => b.level - a.level);
   }
   serialize() {
@@ -4065,6 +5068,7 @@ export class Sim {
       stagnation: this._stagnation || null, seasonalObjective: this.seasonalObjective || null,
       aggregateMood: this._aggregateMood ?? 62, discoveredContinents: this.discoveredContinents || [],
       living: this.ensureLivingState(), disasterShock: this._disasterShock || 0,
+      people: this.ensurePeopleState(),
     });
   }
   static deserialize(json) {
@@ -4178,6 +5182,11 @@ export class Sim {
     s.ensureTerritoryState();
     s.living = (d.living && typeof d.living === 'object') ? d.living : null;
     s.ensureLivingState();
+    // Phase 3 : anciennes sauvegardes complétées (lignées depuis les
+    // noms, cultures par lieu, religion depuis la foi existante).
+    s.people = (d.people && typeof d.people === 'object') ? d.people : null;
+    if (s.people) s.people._ready = false;
+    s.ensurePeopleState();
     s._disasterShock = d.disasterShock || 0;
     delete s.disasterShock;
     delete s.rngState; delete s.lawShock; delete s.stagnation; delete s.aggregateMood;

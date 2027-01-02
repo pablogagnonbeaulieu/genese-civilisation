@@ -918,3 +918,103 @@ par maladies/catastrophes, cultures et religions réagissant aux
 crises traversées, éducation de masse réduisant rumeurs et
 mortalité, quêtes de personnages nées des espèces protégées et des
 lieux en quarantaine.
+
+### Phase 3 — Peuple (2027-01-01, points 11, 12, 13, 15, 32)
+
+- **11. Arbres généalogiques** : chaque agent porte parents, enfants,
+  lignée nommée avec devise, génération, lieu et jour de naissance,
+  talents hérités (bonus borné 16/talent depuis les scores des
+  parents), trait et foi parfois transmis, marques de crise Phase 2.
+  Mariages = alliances de lignées, rivalités quand un rôle convoité
+  change de famille, prestige vivant (membres, rôles, fortune,
+  générations, quêtes gagnées). Décès : archive des notables
+  (plafond 700, ancêtres de vivants prioritaires), fortune transmise
+  au conjoint et aux enfants, rôle repris par un enfant adulte sinon
+  vacance annoncée ; chef de parti succédé par son enfant d'abord.
+  UI Peuple → Lignées : fiche avec arbre navigable parents /
+  grands-parents / conjoint / enfants sur 3 générations, dynasties
+  avec alliances, rivalités et crises traversées.
+- **12. Cultures et langues** : module pur `src/people.js`, culture
+  déterministe par graine et lieu (nom, langue procédurale, 2 traits
+  parmi 10 selon biome/terre rare, fête annuelle, valeurs ouverture/
+  tradition/artisanat/foi/savoir). La colonie hérite de la culture
+  mère puis diverge (distance, outre-mer, temps) ; routes, convois
+  et festivals rapprochent ; tension = divergence × politique.
+  Décision joueur : mélange, autonomie, assimilation. Effets bornés
+  sur moral, agitation, commerce, savoir, recrutement, nourriture,
+  dans la capitale comme dans chaque colonie. UI Monde → Cultures,
+  foi et éducation, par lieu.
+- **13. Religions vivantes** : foi fondée par le joueur ou prophète
+  notable réel, probabilité renforcée pendant épidémie/catastrophe,
+  nom né du contexte (lieu, espèce vénérée, crise). Adhérents par
+  lieu, diffusion par temples, lignes Phase 1, prosélytisme,
+  imprimerie et politique ; pèlerinages organiques et organisés
+  (coût chiffré, temple requis) ; schismes quand une colonie
+  divergente et rigoureuse s'éloigne (max 3 par religion).
+  Décision joueur : tolérance, religion d'État, laïcité, synchronisée
+  avec les lois. Effets moraux et politiques bornés (dérive des
+  partis conservateur/progressiste), jamais de punition arbitraire.
+  UI Politique → Foi et Monde.
+- **15. Éducation de masse** : alphabétisation par lieu (cible selon
+  écriture, écoles, universités, laboratoires, imprimerie, école
+  obligatoire, traits culturels), investissement joueur 0-5 à coût
+  croissant et entretien borné, niveau 2 = école obligatoire.
+  Effets : savoir multiplié (borné), éducation des enfants,
+  propagation et mortalité épidémiques réduites, mobilité des
+  talents, fuite des cerveaux des colonies sans débouchés (alerte).
+  UI Institutions → Savoir et culture et Monde.
+- **32. Quêtes de personnages** : demandes nées du monde joué —
+  espèce protégée/domestiquée/en déclin, épidémie et quarantaine,
+  lignée, culture de colonie tendue, religion, faible
+  alphabétisation, catastrophe, colonie affamée — textes français
+  personnalisés (personnage, lignée, lieu, espèce, chiffres du
+  moment), deux choix chiffrés, durée 120-240 jours, expiration
+  sans réponse, refus avec conséquence. Résolution : effet durable
+  selon le type, prestige de lignée, chronique majeure, historique.
+  Naissance naturelle bornée (population du pays ≥ 45, max 3,
+  cooldown 150 jours). UI Peuple → Quêtes.
+
+Critère d'acceptation mesuré (graine Kali-42) : arbre 3 générations
+navigable dans l'UI (parents, conjoint, enfants cliquables) ;
+Nouvelle-Aube culture « Peuple des rives de Nouvelle-Aube », langue
+mirosique contre dallorais à la capitale, divergence croissante sur
+6 ans, tension apaisée par l'autonomie ; religion « Voie des
+Marées » fondée par un prophète nommé, religion d'État puis
+tolérance par décision, pèlerinage de 20 fidèles, schisme né dans
+la colonie divergente ; alphabétisation capitale en hausse de plus
+de 15 points sur 5 ans avec investissement niveau 2 + écoles +
+université (57 % dans le playtest UI) ; quête « défendre Loutre des
+vents contraires » acceptée par bouton UI, résolue en test avec
+trace chronique, historique et prestige de lignée.
+
+Vérifications : nouvelle suite `npm run test:phase3` (58
+vérifications : généalogie/héritage de rôle, culture déterministe
+et divergence, religion/pèlerinage/schisme, alphabétisation,
+quête complète/refus/expiration, migration ancienne sauvegarde
+sans `people` ni champs de lignée, aller-retour stable, 720 jours
+avec 300 agents en ~0,7 s). Suites vertes : npm test, phase1,
+phase2, gameplay, 30 points, PWA, planète jouable,
+graines-biomes-rivaux, planète. Événements : échec « histoires
+trop semblables » préexistant (4 textes partagés A/D, contre 5 en
+Phase 2 — pas une régression). Bots progression : spam logement
+40 ans toujours Colonie, pop 120, 437 jours de famine ; équivalent
+10 min à ×16 Ville an 31, pop 1 123 ; équilibré strict Ville
+an 74 — arc conservé, effets peuple bornés, tirages isolés sur
+RNG indépendant. Playtests Chromium mobile 390×844 et bureau
+1280×860, parcours complet par boutons (lignées, quête acceptée,
+politique culturelle autonomie, pèlerinage, investissement
+éducation niveau 3), 2 boucles de captures regardées (bouton de
+politique actif illisible et carte éducation absente corrigés),
+zéro erreur console.
+
+Limites honnêtes : notables de la capitale seulement pour la
+généalogie individuelle (colonies en cohortes + culture propre) ;
+une religion « principale » pilote encore l'ancien champ `faith`
+(foi, fête, temples) ; quêtes limitées aux contextes ci-dessus ;
+vrai pincement iOS et verdict iPhone de Pablo restent la preuve
+tactile finale ; arc Nation → Planète → 100 M toujours point 46.
+
+Phase 4 (Politique mondiale) pourra brancher : traités entre
+cultures et religions, guerres où les lignées perdent leurs
+héritiers, assemblée planétaire des cultures, âges d'or portés
+par une génération alphabétisée.

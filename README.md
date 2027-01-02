@@ -291,6 +291,8 @@ node tests/ameliorations30.test.mjs # chantier 30 points : cohortes, pays, file,
 node tests/pwa.test.mjs     # manifeste, icônes, service worker, transfert de sauvegarde
 node tests/planet-playable.test.mjs # planète jouable : focal, colonisation, migration
 npm run test:phase1          # territoire : colonies constructibles, lignes, convois, frontières
+npm run test:phase2          # monde vivant : faune, catastrophes en chaîne, santé publique
+npm run test:phase3          # peuple : généalogies, cultures/langues, religions, éducation, quêtes
 ```
 
 Attention aux durées : un run viable de 40 ans coûte ~15-35 s, 80 ans ~45 s et

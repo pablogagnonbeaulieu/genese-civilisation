@@ -8,6 +8,7 @@ import {
   DIFFICULTIES, DISTRICT_PROJECTS, SETTLEMENT_TYPES, TALENTS, TALENT_NAMES,
   QUANTITY_UNLOCK, ERA_TIER, UPGRADES, MIRACLES, EDICTS, rivalPace,
   INFRASTRUCTURES, TRANSPORT_MODES, DISASTERS, SPECIES_ROLES,
+  CULTURE_TRAITS, QUEST_KINDS,
 } from './sim.js';
 import { worldToLatLon, projectLatLon, inverseProject, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
 import {
@@ -53,7 +54,7 @@ let buildTargetId = 'capital';     // Phase 1 : capitale ou colonie constructibl
 let infraForm = { type: 'route', fromId: 'capital', toId: '' };
 let transportForm = { fromId: 'capital', toId: '', resource: 'nourriture', amount: 200 };
 let buildQty = 1;
-let subTab = { institutions: 'savoir', politique: 'partis' };
+let subTab = { institutions: 'savoir', politique: 'partis', peuple: 'talents' };
 let talentFilter = 'tout';
 let selectedPersonId = null;
 let selectedDifficulty = 'equilibre';
@@ -3305,20 +3306,70 @@ function notablesCard() {
   return `<h3>Figures de la cité</h3><div class="card">${rows}${elderRows}
     <p class="muted">Leurs noms reviennent dans la Chronique. Touche un habitant sur la carte pour le rencontrer.</p></div>`;
 }
+function personChip(rec, label) {
+  if (!rec) return '';
+  return `<button class="person-chip" data-person-row="${rec.id}">
+    <span class="muted">${label}</span><b>${esc(rec.name)}</b>
+    <span class="muted">${rec.alive === false ? '† mémoire' : Math.floor(rec.age || 0) + ' ans'} · gén. ${rec.generation || 1}</span>
+  </button>`;
+}
+function genealogyHtml(a) {
+  const tree = sim.familyTree ? sim.familyTree(a.id, 3) : null;
+  if (!tree) return '';
+  const parents = tree.parents || [];
+  const grandparents = parents.flatMap(p => p.parents || []);
+  const children = tree.children || [];
+  const lineage = tree.lineageInfo || {};
+  return `<div class="genealogy">
+    <div class="obj-kicker">🌳 Lignée ${esc(a.lineage || '')} · génération ${a.generation || 1}</div>
+    <p class="muted">« ${esc(lineage.motto || '')} » · prestige ${Math.round(lineage.prestige || 0)}
+      ${lineage.crisisMarks?.length ? `· crises traversées : ${lineage.crisisMarks.map(esc).join(', ')}` : ''}
+      ${a.crisisMarks?.length ? `<br>Marques personnelles : ${a.crisisMarks.map(esc).join(', ')}` : ''}</p>
+    ${grandparents.length ? `<div class="tree-row"><span class="tree-label">Grands-parents</span>${grandparents.map(g => personChip(g, 'grand-parent')).join('')}</div>` : ''}
+    ${parents.length ? `<div class="tree-row"><span class="tree-label">Parents</span>${parents.map(p => personChip(p, 'parent')).join('')}</div>` : '<p class="muted">Fondateur ou migrant : la lignée commence ici.</p>'}
+    <div class="tree-row"><span class="tree-label">Personnage</span>${personChip(tree, 'sélectionné')}
+      ${tree.partner ? personChip(tree.partner, 'conjoint') : ''}</div>
+    ${children.length ? `<div class="tree-row"><span class="tree-label">Enfants</span>${children.map(c => personChip(c, 'enfant')).join('')}</div>` : ''}
+    <p class="muted">Touche un parent ou un enfant pour remonter la lignée sur trois générations. Talents, trait, fortune et parfois rôle se transmettent.</p>
+  </div>`;
+}
 function dynastiesCard() {
-  if (sim.pop < 60) return '';
-  const fams = {};
-  for (const a of sim.agents) {
-    const name = a.name.split(' ').slice(1).join(' ') || a.name;
-    const f = fams[name] ||= { name, n: 0, wealth: 0, oldest: 0, children: 0 };
-    f.n++; f.wealth += a.wealth; f.oldest = Math.max(f.oldest, a.age); f.children += a.children;
-  }
-  const top = Object.values(fams).sort((a, b) => b.n - a.n).slice(0, 5);
-  if (!top.length) return '';
-  return `<h3>Grandes familles</h3><div class="card">${top.map(f =>
-    `<div class="person"><span><b>Famille ${esc(f.name)}</b><br><span class="muted">${f.n} membres · aîné de ${Math.floor(f.oldest)} ans</span></span>
-     <span class="meta">fortune ${Math.round(f.wealth)}<br>${f.children} enfants nés</span></div>`).join('')}
-    <p class="muted">Les dynasties naissent des mariages et des naissances ; leurs querelles et leurs alliances font la Chronique.</p></div>`;
+  const lineages = sim.lineageSummaries ? sim.lineageSummaries(6) : [];
+  if (!lineages.length) return '';
+  return `<h3>🌳 Lignées et dynasties</h3><div class="card">${lineages.map(l => `
+    <div class="person"><span><b>Lignée ${esc(l.name)}</b> <span class="muted">· « ${esc(l.motto)} »</span><br>
+      <span class="muted">${l.members} membres vivants · ${l.maxGeneration} génération${l.maxGeneration > 1 ? 's' : ''} · aîné ${Math.floor(l.oldest || 0)} ans${l.roles ? ` · ${l.roles} rôle${l.roles > 1 ? 's' : ''}` : ''}${l.crisisMarks?.length ? `<br>Crises traversées : ${l.crisisMarks.map(esc).join(', ')}` : ''}${l.topAlliance ? `<br>🤝 Alliance : ${esc(l.topAlliance[0])}` : ''}${l.topRivalry && l.topRivalry[1] > 2 ? ` · ⚔️ Rivalité : ${esc(l.topRivalry[0])}` : ''}</span></span>
+      <span class="meta">prestige ${Math.round(l.prestige)}<br>fortune ${fmtC(l.wealth || 0)}</span></div>`).join('')}
+    <p class="muted">Mariages = alliances de lignées, naissances = talents hérités, décès = fortune et parfois rôle transmis à un enfant adulte.</p></div>`;
+}
+function questsCard() {
+  sim.ensurePeopleState();
+  const quests = sim.people.quests || [];
+  const history = sim.people.questHistory || [];
+  const rows = quests.map(q => {
+    if (q.status === 'active') return `<div class="card objective quest-card">
+      <div class="obj-kicker">${q.icon} Quête active · ${esc(QUEST_KINDS[q.kind]?.label || q.kind)}</div>
+      <b>${esc(q.title)}</b>
+      <p class="muted">${esc(q.text)}</p>
+      ${bar((q.progress || 0) * 100, false, 'Progression de la quête')}
+      <p class="muted">Choix : ${esc(q.choices.find(c => c.id === q.choiceId)?.label || '')} · aboutissement dans environ ${Math.max(0, Math.ceil((1 - (q.progress || 0)) * q.duration))} jours.</p>
+    </div>`;
+    return `<div class="card objective quest-card">
+      <div class="obj-kicker">${q.icon} Quête proposée · ${esc(QUEST_KINDS[q.kind]?.label || q.kind)} · ${esc(q.placeName)}</div>
+      <b>${esc(q.title)}</b>
+      <p>${esc(q.text)}</p>
+      <p class="muted">Demandée par <button class="link-btn" data-person-row="${q.agentId}">${esc(q.agentName)}</button>, lignée ${esc(q.lineage)}. Sans réponse, elle expire en l’an ${Math.floor(q.expiresDay / 360) + 1}.</p>
+      ${q.choices.map(c => `<button class="choice" data-quest-accept="${q.id}:${c.id}">
+        <b>${esc(c.label)} · ${costText(c.cost)}</b><span>${esc(c.desc)}</span></button>`).join('')}
+      <button data-quest-refuse="${q.id}" class="danger-btn">Refuser cette demande</button>
+    </div>`;
+  }).join('');
+  const done = history.slice(0, 6).map(q => `<div class="person">
+    <span>${q.icon} <b>${esc(q.title)}</b><br><span class="muted">${q.status === 'terminee' ? 'accomplie' : q.status === 'refusee' ? 'refusée' : 'expirée'} · ${esc(q.placeName)} · lignée ${esc(q.lineage)}</span></span>
+    <span class="meta">${q.status === 'terminee' ? '✅ trace durable' : '—'}</span></div>`).join('');
+  return `<h3>🧭 Quêtes de personnages</h3>
+    ${rows || '<div class="card"><p class="muted">Aucune demande pour le moment. Les quêtes naissent du monde joué : espèce protégée, quarantaine, lignée, culture de colonie, foi, école, reconstruction. Jamais une banque fixe.</p></div>'}
+    ${done ? `<div class="card"><h4>Mémoire des quêtes</h4>${done}</div>` : ''}`;
 }
 function personFiche(entry) {
   if (!entry) return '';
@@ -3348,6 +3399,7 @@ function personFiche(entry) {
       <div class="service"><span>${TALENT_ICONS[t]} ${TALENT_NAMES[t]}</span><b>${Math.round(entry.scores[t])}</b>
       ${bar(Math.min(100, entry.scores[t]))}</div>`).join('')}
     </div>
+    ${genealogyHtml(a)}
     <p class="muted">Nommer ce personnage (tu places tes pions ; leur vie reste autonome) :</p>
     <div class="btn-row">${roleButtons}</div>
   </div>`;
@@ -3356,7 +3408,7 @@ function viewPeople() {
   const ages = { enfants: 0, adultes: 0, aines: 0 };
   for (const a of sim.agents) ages[a.age < 14 ? 'enfants' : a.age >= 65 ? 'aines' : 'adultes']++;
   const top = sim.topTalents ? sim.topTalents(50) : [];
-  if (!top.some(e => e.agent.id === selectedPersonId)) selectedPersonId = top[0]?.agent.id ?? null;
+  if (!sim.agents.some(a => a.id === selectedPersonId)) selectedPersonId = top[0]?.agent.id ?? null;
   const selected = top.find(e => e.agent.id === selectedPersonId)
     || (() => {
       const a = sim.agents.find(x => x.id === selectedPersonId);
@@ -3393,9 +3445,14 @@ function viewPeople() {
   const faces = [...sorted.slice(0, 6), ...sorted.slice(-3)].map(a => `<div class="person">
     <span>${a.sex === 'f' ? '♀' : '♂'} <b>${esc(a.name)}</b><br><span class="muted">${JOB_NAMES[a.job]} · ${a.trait}${a.faith ? ' · ✦' : ''}${a.sick > 0 ? ' · 🤒' : ''}</span></span>
     <span class="meta">${Math.floor(a.age)} ans<br>moral ${Math.round(a.mood)}% · santé ${Math.round(a.health)}%</span></div>`).join('');
+  const sub = subTab.peuple || 'talents';
+  const questCount = (sim.people?.quests || []).filter(q => q.status === 'proposee').length;
   return `<h2>Le peuple</h2>
   <p class="muted">Chaque habitant vit sa vie ; les <b>${top.length} plus remarquables</b> sont classés par talent dominant.
-  Nomme-les à la tête des institutions et des partis, influence leurs décisions au besoin.</p>
+  Nomme-les, suis leurs lignées sur trois générations, réponds à leurs quêtes.</p>
+  ${subTabs('peuple', [['talents', '⭐ Talents'], ['lignees', '🌳 Lignées'], ['quetes', `🧭 Quêtes${questCount ? ' (' + questCount + ')' : ''}`]])}
+  ${sub === 'quetes' ? questsCard() : ''}
+  ${sub === 'lignees' ? personFiche(selected) + dynastiesCard() + notablesCard() : ''}
   <div class="grid2">
     <div class="card stat"><div class="v">${fmtC(ages.enfants)}</div><div class="l">enfants</div></div>
     <div class="card stat"><div class="v">${fmtC(ages.adultes)}</div><div class="l">adultes</div></div>
@@ -3405,16 +3462,16 @@ function viewPeople() {
   ${(sim.roleVacancies || []).length ? `<div class="card" style="border-color:var(--accent2)"><div class="obj-kicker">👑 Postes vacants</div>
     ${(sim.roleVacancies || []).map(r => `<p>⚠️ <b>${ROLE_LABELS[r] || r}</b> est vacant. Choisis un successeur ci-dessous et nomme-le dans sa fiche.</p>`).join('')}
   </div>` : ''}
-  ${personFiche(selected)}
-  <div class="subtabs">${filters.map(([id, label]) =>
+  ${sub === 'talents' ? personFiche(selected) : ''}
+  ${sub === 'talents' ? `<div class="subtabs">${filters.map(([id, label]) =>
     `<button data-talent-filter="${id}" class="${talentFilter === id ? 'on' : ''}">${label}</button>`).join('')}</div>
   <div class="btn-row pager">
     <button data-people-page="-1" ${peoplePage <= 0 ? 'disabled' : ''}>← Précédent</button>
     <span class="muted">Page ${peoplePage + 1}/${pageCount} · ${filtered.length} personnages</span>
     <button data-people-page="1" ${peoplePage >= pageCount - 1 ? 'disabled' : ''}>Suivant →</button>
   </div>
-  ${talentList || '<div class="card">Aucun adulte pour le moment : laisse la colonie grandir.</div>'}
-  ${notablesCard()}${dynastiesCard()}
+  ${talentList || '<div class="card">Aucun adulte pour le moment : laisse la colonie grandir.</div>'}` : ''}
+  ${sub === 'talents' ? notablesCard() + dynastiesCard() : ''}
   <h3>Visages de la colonie</h3>
   <div class="card">${faces || '<p class="muted">Personne… la colonie s’est éteinte.</p>'}</div>
   <p class="muted">Morts : ${fmtC(sim.stats.morts)} · migrants accueillis : ${fmtC(sim.stats.migrants)} · révoltes : ${sim.stats.revoltes} · crimes : ${sim.stats.crimes}</p>`;
@@ -3433,6 +3490,21 @@ function bindPeople() {
     selectedPersonId = +b.dataset.personRow;
     renderPanel(true);
     $('#personFiche')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+  });
+  document.querySelectorAll('[data-quest-accept]').forEach(b => b.onclick = () => {
+    const [id, choiceId] = b.dataset.questAccept.split(':');
+    const quest = sim.questById(id);
+    const choice = quest?.choices.find(c => c.id === choiceId);
+    if (choice && !confirm(`${quest.title}\n\n${choice.label}\nCoût : ${costText(choice.cost)}`)) return;
+    const res = sim.acceptQuest(id, choiceId);
+    if (res.ok) { sfx.objective(); toast(`${quest.icon} Quête acceptée : ${quest.title}`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  document.querySelectorAll('[data-quest-refuse]').forEach(b => b.onclick = () => {
+    const quest = sim.questById(b.dataset.questRefuse);
+    if (quest && confirm(`Refuser la demande de ${quest.agentName} ?\n\n${quest.title}`) && sim.refuseQuest(quest.id)) {
+      sfx.alert(); toast('Quête refusée'); renderPanel(true); save();
+    }
   });
   document.querySelectorAll('[data-role]').forEach(b => b.onclick = () => {
     const agent = sim.agents.find(a => a.id === +b.dataset.agent);
@@ -3493,6 +3565,25 @@ function institutionCard(type, effect) {
       ${!total ? '<button data-goto="construire" style="margin-top:6px">Construire</button>' : ''}
     </div></div>`;
 }
+
+function educationCard() {
+  sim.ensurePeopleState();
+  const plan = sim.educationActionPlan();
+  const rows = sim.territoryPlaces(false).map(place => {
+    const edu = sim.educationOf(place.id);
+    return `<div class="service"><span>🎓 ${esc(place.name)}</span>
+      <b>${Math.round(edu.literacy * 100)} %</b>${bar(edu.literacy * 100, edu.literacy < 0.25, `Alphabétisation à ${place.name}`)}</div>`;
+  }).join('');
+  return `<h3>🎓 Éducation de masse</h3><div class="card">
+    <p class="muted">Niveau d’investissement <b>${sim.people.educationLevel}/5</b>. L’alphabétisation monte avec écoles,
+    universités, laboratoires, imprimerie et école obligatoire. Elle accélère le savoir, calme les rumeurs et
+    réduit propagation et mortalité des épidémies. Sans débouchés, elle nourrit la fuite des cerveaux des colonies.</p>
+    ${rows}
+    <div class="btn-row"><button data-education-invest ${plan.ok ? '' : 'disabled'}
+      title="${esc(plan.ok ? costText(plan.cost) : plan.reasons.join(' '))}">🎓 Investir (${costText(plan.cost)})</button></div>
+    ${plan.reasons.length ? `<p class="muted">🔒 ${plan.reasons.map(esc).join(' ')}</p>` : ''}
+  </div>`;
+}
 function viewInstitutions() {
   const sub = subTab.institutions;
   let body = '';
@@ -3511,6 +3602,7 @@ function viewInstitutions() {
     ${institutionCard('laboratoire', 'Chercheurs et prodiges : la recherche avance plus vite, les découvertes se signent ici.')}
     ${institutionCard('theatre', 'Scène vivante : moral, culture, artistes d’exception.')}
     ${institutionCard('television', 'Médias de masse : influence, opinion publique… et scandales.')}
+    ${educationCard()}
     <h3>🧠 Prodiges</h3>
     <div class="card">${prodiges || '<p class="muted">Aucun prodige pour le moment. Une université ou un laboratoire, des génies éduqués, et le temps fera le reste.</p>'}</div>
     <h3>🏆 Prix des Étoiles</h3>
@@ -3528,6 +3620,14 @@ function viewInstitutions() {
   ${body}`;
 }
 function bindInstitutions() {
+  document.querySelectorAll('[data-education-invest]').forEach(b => b.onclick = () => {
+    const plan = sim.educationActionPlan();
+    if (!plan.ok) { sfx.error(); toast(plan.reasons.join(' ')); return; }
+    if (!confirm(`Investir dans l’éducation de masse ?\n\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.actOnEducation();
+    if (res.ok) { sfx.objective(); toast(`🎓 Éducation niveau ${sim.people.educationLevel}/5`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
   document.querySelectorAll('[data-tech]').forEach(b => b.onclick = () => {
     const wasBusy = !!sim.research;
     if (sim.startResearch(b.dataset.tech)) {
@@ -3635,6 +3735,29 @@ function viewLaws() {
   ${sim._deficit && sim.pop >= 100 ? '<br>⚠️ <b>Trésor vide</b> : les services publics se dégradent, le moral en souffre. Monte les taxes ou coupe des dépenses.' : ''}
   ${!sim.has('monnaie') ? '<br><span class="muted">Sans la technologie Monnaie, la collecte des taxes est très inefficace.</span>' : ''}</div>`;
 }
+
+function religionsCard() {
+  sim.ensurePeopleState();
+  const P = sim.people;
+  const rows = P.religions.map(r => {
+    const plan = sim.pilgrimagePlan(r.id);
+    const places = Object.entries(r.adherents)
+      .filter(([, v]) => v > 0.02)
+      .map(([id, v]) => `${esc(sim.placeById(id)?.name || id)} ${Math.round(v * 100)} %`).join(' · ');
+    return `<div class="person"><span>✦ <b>${esc(r.name)}</b>
+      <span class="muted">· an ${Math.floor(r.foundedDay / 360) + 1}${r.founderName ? ` · prophète ${esc(r.founderName)}` : ''} · ${esc(r.origin)}</span><br>
+      <span class="muted">${places || 'fidèles épars'} · ${fmtC(r.pilgrims)} pèlerins${r.schisms ? ` · ${r.schisms} schisme${r.schisms > 1 ? 's' : ''}` : ''}</span></span>
+      <span class="meta"><button data-pilgrimage="${r.id}" ${plan.ok ? '' : 'disabled'}
+        title="${esc(plan.ok ? costText(plan.cost) : plan.reasons.join(' '))}">✦ Pèlerinage (${costText(plan.cost)})</button></span></div>`;
+  }).join('');
+  const btn = (id, label) => `<button data-people-policy="religion:${id}" class="${P.religionPolicy === id ? 'on' : ''}">${label}</button>`;
+  return `<h3>✦ Religions vivantes</h3><div class="card">${rows || '<p class="muted">Aucune religion organisée.</p>'}
+    <p class="muted">Les temples et les routes portent pèlerins et doctrines ; une colonie divergente et rigoureuse peut faire schisme.
+    Ta politique tranche : tolérance apaisée, religion d’État mobilisatrice, laïcité neutre.</p>
+    <div class="btn-row" role="group" aria-label="Politique religieuse">
+      ${btn('tolerance', '🕊️ Tolérance')}${btn('etat', '✦ Religion d’État')}${btn('laicite', '🏛️ Laïcité')}
+    </div></div>`;
+}
 function viewFaith() {
   if (!sim.faith) {
     return `<p>La foi donne du sens, de la cohésion et un moral durable. Fonde la tienne maintenant, ou attends qu’un prophète émerge de la foule…</p>
@@ -3658,7 +3781,8 @@ function viewFaith() {
     <div class="card stat"><div class="v">${fmtC(sim.res.foi)}</div><div class="l">points de foi</div></div>
   </div>
   <p>Construis des <b>temples</b> pour répandre la foi. Une foi partagée soude la communauté et réduit l’agitation ; une religion d’État forcée peut aliéner les sceptiques.</p>
-  <div class="card"><button id="festival" ${sim.res.foi < 30 ? 'disabled' : ''}>🎉 Grande fête (30 foi) : moral +8 pour tous</button></div>`;
+  <div class="card"><button id="festival" ${sim.res.foi < 30 ? 'disabled' : ''}>🎉 Grande fête (30 foi) : moral +8 pour tous</button></div>
+  ${religionsCard()}`;
 }
 function viewPolitique() {
   const sub = subTab.politique;
@@ -3671,6 +3795,19 @@ function viewPolitique() {
   ${body}`;
 }
 function bindPolitique() {
+  document.querySelectorAll('[data-people-policy]').forEach(b => b.onclick = () => {
+    const [kind, id] = b.dataset.peoplePolicy.split(':');
+    const ok = kind === 'culture' ? sim.setCulturePolicy(id) : sim.setReligionPolicy(id);
+    if (ok) { sfx.click(); toast(sim.log[0]?.msg || 'Politique appliquée'); renderPanel(true); save(); }
+  });
+  document.querySelectorAll('[data-pilgrimage]').forEach(b => b.onclick = () => {
+    const plan = sim.pilgrimagePlan(b.dataset.pilgrimage);
+    if (!plan.ok) { sfx.error(); toast(plan.reasons.join(' ')); return; }
+    if (!confirm(`Organiser un pèlerinage de ${plan.religion.name} ?\n\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.fundPilgrimage(b.dataset.pilgrimage);
+    if (res.ok) { sfx.faith(); toast(`✦ ${res.pilgrims} pèlerins en marche`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
   document.querySelectorAll('[data-civic]').forEach(b => b.onclick = () => {
     if (sim.civicAction(b.dataset.civic)) {
       sfx.objective(); burst(1, 0.95, '#bfea3c', 22);
@@ -4035,6 +4172,62 @@ function livingCard() {
     ${healthHtml}
   </div>`;
 }
+
+function culturesCard() {
+  sim.ensurePeopleState();
+  const P = sim.people;
+  const places = sim.territoryPlaces(false);
+  const rows = places.map(place => {
+    const culture = sim.cultureOf(place.id);
+    const edu = sim.educationOf(place.id);
+    const adherents = sim.adherentsAt(place.id);
+    const fx = sim.peopleEffects(place.id);
+    return `<div class="person living-row"><span>🎭 <b>${esc(place.name)}</b>
+      <span class="muted">· ${esc(culture.name)} · langue ${esc(culture.language)}</span><br>
+      <span class="muted">${culture.traits.map(t => `${CULTURE_TRAITS[t].icon} ${esc(CULTURE_TRAITS[t].name)}`).join(' · ')} · ${esc(culture.festival)}</span><br>
+      <span class="muted">divergence ${Math.round(culture.divergence * 100)} % · tension ${Math.round(culture.tension * 100)} % · alphabétisation ${Math.round(edu.literacy * 100)} %${edu.brainDrain > 0.2 ? ` · fuite des cerveaux ${Math.round(edu.brainDrain * 100)} %` : ''} · moral peuple ${fx.mood >= 0 ? '+' : ''}${fmtFr(fx.mood)} · savoir ×${fmtFr(fx.savoir, 2)}</span>
+      ${bar(edu.literacy * 100, edu.literacy < 0.25, `Alphabétisation à ${place.name}`)}
+      ${adherents.length ? `<span class="muted">✦ ${adherents.map(x => `${esc(x.religion.name)} ${Math.round(x.share * 100)} %`).join(' · ')}</span>` : '<span class="muted">✦ Aucune foi organisée ici pour le moment.</span>'}
+      </span><span class="meta">${fmtC(sim.placePopulation(place))} hab.</span></div>`;
+  }).join('');
+  const religions = P.religions.map(r => {
+    const total = Object.values(r.adherents).reduce((sum, v) => sum + v, 0);
+    const plan = sim.pilgrimagePlan(r.id);
+    return `<div class="person"><span>✦ <b>${esc(r.name)}</b>
+      <span class="muted">· née en l’an ${Math.floor(r.foundedDay / 360) + 1}${r.founderName ? ` · prophète ${esc(r.founderName)}` : ''} · ${esc(r.origin)}</span><br>
+      <span class="muted">compassion ${Math.round(r.doctrine.compassion * 100)} % · rigueur ${Math.round(r.doctrine.rigueur * 100)} % · prosélytisme ${Math.round(r.doctrine.proselytisme * 100)} % · ${fmtC(r.pilgrims)} pèlerins${r.schisms ? ` · ${r.schisms} schisme${r.schisms > 1 ? 's' : ''}` : ''}</span></span>
+      <span class="meta"><button data-pilgrimage="${r.id}" ${plan.ok ? '' : 'disabled'}
+        title="${esc(plan.ok ? costText(plan.cost) : plan.reasons.join(' '))}">✦ Pèlerinage (${costText(plan.cost)})</button></span></div>`;
+  }).join('');
+  const eduPlan = sim.educationActionPlan();
+  const policyBtn = (kind, id, label) => `<button data-people-policy="${kind}:${id}"
+    class="${(kind === 'culture' ? P.culturePolicy : P.religionPolicy) === id ? 'on' : ''}">${label}</button>`;
+  return `<h3>🎭 Cultures, foi et éducation</h3>
+  <div class="card">
+    <h4>Cultures et langues des lieux</h4>
+    ${rows}
+    <p class="muted">Les colonies héritent de la culture mère puis divergent avec la distance, le biome et le temps.
+    Routes, convois et festivals rapprochent ; assimilation forcée tend les relations.</p>
+    <div class="btn-row" role="group" aria-label="Politique culturelle">
+      ${policyBtn('culture', 'melange', '🤝 Mélange')}
+      ${policyBtn('culture', 'autonomie', '🦅 Autonomie')}
+      ${policyBtn('culture', 'assimilation', '🎭 Assimilation')}
+    </div>
+    <h4>✦ Religions vivantes</h4>
+    ${religions || '<p class="muted">Aucune religion organisée. Fonde une foi dans Politique → Foi, ou attends un prophète né d’une crise.</p>'}
+    <div class="btn-row" role="group" aria-label="Politique religieuse">
+      ${policyBtn('religion', 'tolerance', '🕊️ Tolérance')}
+      ${policyBtn('religion', 'etat', '✦ Religion d’État')}
+      ${policyBtn('religion', 'laicite', '🏛️ Laïcité')}
+    </div>
+    <h4>🎓 Éducation de masse</h4>
+    <p class="muted">Niveau <b>${P.educationLevel}/5</b> · alphabétisation capitale <b>${Math.round(sim.literacyOf('capital') * 100)} %</b>.
+    Lire protège des rumeurs, accélère le savoir et baisse mortalité et propagation des épidémies.</p>
+    <div class="btn-row"><button data-education-invest ${eduPlan.ok ? '' : 'disabled'}
+      title="${esc(eduPlan.ok ? costText(eduPlan.cost) : eduPlan.reasons.join(' '))}">🎓 Investir dans l’éducation (${costText(eduPlan.cost)})</button></div>
+    ${eduPlan.reasons.length ? `<p class="muted">🔒 ${eduPlan.reasons.map(esc).join(' ')}</p>` : ''}
+  </div>`;
+}
 function settlementsCard() {
   const existing = (sim.settlements || []).map(s => {
     const stats = sim.settlementStats(s);
@@ -4093,6 +4286,7 @@ function viewMonde() {
   </div>` : ''}
   ${territoryCard()}
   ${livingCard()}
+  ${culturesCard()}
   <div class="card"><div class="obj-kicker">🐢 Rythme des rivaux</div>
     <p class="muted">Les civilisations adverses avancent à <b>${Math.round(rivalPace(sim.year(), sim.difficulty) * 100)} %</b> de leur rythme plein en l’an ${sim.year()} (${DIFFICULTIES[sim.difficulty]?.name}) : lents au départ pour te laisser l’avantage, ils rattrapent ensuite. Graine de la planète : <b class="seed-code">${esc(currentSeedLabel())}</b></p></div>
   ${continentsCard()}
@@ -4101,6 +4295,27 @@ function viewMonde() {
 }
 function bindMonde() {
   const rerenderTerritory = () => renderPanel(true);
+  document.querySelectorAll('[data-people-policy]').forEach(b => b.onclick = () => {
+    const [kind, id] = b.dataset.peoplePolicy.split(':');
+    const ok = kind === 'culture' ? sim.setCulturePolicy(id) : sim.setReligionPolicy(id);
+    if (ok) { sfx.click(); toast(sim.log[0]?.msg || 'Politique appliquée'); renderPanel(true); save(); }
+  });
+  document.querySelectorAll('[data-pilgrimage]').forEach(b => b.onclick = () => {
+    const plan = sim.pilgrimagePlan(b.dataset.pilgrimage);
+    if (!plan.ok) { sfx.error(); toast(plan.reasons.join(' ')); return; }
+    if (!confirm(`Organiser un pèlerinage de ${plan.religion.name} ?\n\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.fundPilgrimage(b.dataset.pilgrimage);
+    if (res.ok) { sfx.faith(); toast(`✦ ${res.pilgrims} pèlerins en marche`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  document.querySelectorAll('[data-education-invest]').forEach(b => b.onclick = () => {
+    const plan = sim.educationActionPlan();
+    if (!plan.ok) { sfx.error(); toast(plan.reasons.join(' ')); return; }
+    if (!confirm(`Investir dans l’éducation de masse ?\n\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.actOnEducation();
+    if (res.ok) { sfx.objective(); toast(`🎓 Éducation niveau ${sim.people.educationLevel}/5`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
   document.querySelectorAll('[data-species-policy]').forEach(b => b.onclick = () => {
     const [id, policy] = b.dataset.speciesPolicy.split(':');
     const plan = sim.speciesActionPlan(id, policy);

@@ -228,3 +228,33 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
   croître sans soins et plier sous quarantaine/remède.
 - Tests : `npm run test:phase2`. Phase 3 branchera peuple/cultures/
   religions sur les crises et espèces de cette phase.
+
+## Peuple — Phase 3 feuille de route (2027-01-01)
+- **Module pur** : `src/people.js` définit traits culturels,
+  génération déterministe culture/langue/fête, devises de lignées,
+  noms de religions et schismes, types de quêtes. `sim.js` possède
+  l'état (`this.people`, sérialisé : lignées, archive des morts
+  notables plafonnée 700, cultures, religions, éducation par lieu,
+  quêtes + historique, politiques) ; `ensurePeopleState()` complète
+  les anciennes sauvegardes (lignées depuis les noms, religion
+  depuis `faith`) avec garde `_ready` — dans `deserialize`, remettre
+  `_ready = false` avant l'appel. Tirages peuple sur RNG
+  indépendant (`peopleRoll`) pour ne pas décaler la démographie.
+- **Généalogie** : `spawn(..., { parentIds, lineage })` relie
+  parents/enfants, talents hérités bornés ajoutés dans
+  `talentScores`, `registerDeath` archive + transmet fortune et
+  rôle à un enfant adulte (sinon vacance). `familyTree(id, 3)` et
+  `lineageSummaries()` alimentent Peuple → Lignées ; la sélection
+  de fiche ne doit pas être réinitialisée hors top 50.
+- **Cultures/religions/éducation** : effets agrégés par
+  `peopleEffects(placeId)`, toujours bornés (savoir ×~0,85-1,25,
+  moral ±quelques points) — ne pas regonfler sans relancer
+  `tests/progression.mjs` (spam doit rester Colonie). Alphabétisation
+  réduit propagation/mortalité épidémiques Phase 2. Politiques
+  culture (mélange/autonomie/assimilation) et religion
+  (tolérance/État/laïcité) synchronisées avec les lois.
+- **Quêtes** : candidates nées du monde joué uniquement, jamais de
+  banque fixe ; deux choix chiffrés, coût payé à l'acceptation,
+  trace chronique + historique à la résolution.
+- Tests : `npm run test:phase3`. Phase 4 branchera politique
+  mondiale sur cultures, religions et lignées.
