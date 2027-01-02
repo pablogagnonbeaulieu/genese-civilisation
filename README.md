@@ -78,6 +78,28 @@ l'économie se résorbe vers les plafonds en quelques mois, la population reflue
 graduellement vers ce que la ville peut porter (test de migration dans
 `tests/sim.test.mjs`).
 
+## Économie profonde
+
+Depuis la Phase 5 (2027-01-01), Monde → **Économie profonde** réunit
+quatre systèmes branchés les uns sur les autres :
+
+- **Marché mondial** : prix de la nourriture, du bois, de la pierre, du
+  minerai, du métal et des produits finis, avec courbes et causes
+  affichées. Récoltes, catastrophes, guerres, sanctions et traités font
+  bouger les prix ; acheter et vendre passe par de **vrais convois**,
+  payés à la livraison — la spéculation voyage et peut arriver amputée.
+- **Monnaie et banques** : monnaie nommée du pays, banque centrale,
+  inflation, confiance, taux directeur, réserves, dette souveraine avec
+  service mensuel, prêts entre nations et monnaie unique négociable.
+  Un krach est toujours précédé d'une tension annoncée.
+- **Chaînes de production** : mine ou carrière → minerai, fonderie →
+  métal, usine ou atelier → produits finis, avec goulots nommés par lieu
+  et spécialisation des colonies selon leur biome.
+- **Entreprises et magnats** : des notables fondent des compagnies qui
+  embauchent et investissent ; plus riches que le trésor, elles posent
+  un choix politique — partenariat, taxe, prêt, laisser-faire ou
+  nationalisation.
+
 ## Placement hybride
 
 Tu es un dieu qui place ses pions, pas un urbaniste condamné au clic par clic :

@@ -18,6 +18,8 @@ import { generateCulture, CULTURE_TRAITS, lineageMotto, religionName, schismName
 export { CULTURE_TRAITS, QUEST_KINDS };
 import { TREATY_CLAUSES, RESOLUTIONS, CYCLE_PHASES, treatyName, armyName, assemblyName } from './politics.js';
 export { TREATY_CLAUSES, RESOLUTIONS, CYCLE_PHASES };
+import { MARKET_GOODS, PRODUCTION_CHAINS, COMPANY_SECTORS, BANK_ACTIONS, currencyName, bankName, companyName } from './economy.js';
+export { MARKET_GOODS, PRODUCTION_CHAINS, COMPANY_SECTORS, BANK_ACTIONS };
 
 export const MAX_AGENTS = 1200;
 
@@ -115,11 +117,14 @@ export const BUILDINGS = {
   ferme: { name: 'Ferme', icon: '♧', cost: { bois: 16 }, footprint: { w: 0.104, h: 0.074 }, jobs: 4, job: 'agriculteur', days: 45, upkeep: 0.01, desc: '4 agriculteurs nourrissent la cité. Mieux en plaine, près de la rivière.' },
   bucheron: { name: 'Camp de bûcherons', icon: '♣', cost: { bois: 8 }, footprint: { w: 0.078, h: 0.062 }, jobs: 3, job: 'bucheron', days: 30, upkeep: 0.006, desc: '3 bûcherons récoltent du bois. La forêt s’épuise si on abuse.' },
   carriere: { name: 'Carrière', icon: '◆', cost: { bois: 20 }, footprint: { w: 0.096, h: 0.072 }, jobs: 4, job: 'tailleur', days: 60, upkeep: 0.014, desc: '4 tailleurs extraient de la pierre, loin des habitations si possible.' },
+  mine: { name: 'Mine', icon: '⛏️', cost: { bois: 34, pierre: 18 }, footprint: { w: 0.092, h: 0.07 }, jobs: 5, job: 'mineur', days: 95, upkeep: 0.045, tech: 'maconnerie', desc: '5 mineurs extraient du minerai : entrée de la chaîne du métal (Monde → Économie).' },
   temple: { name: 'Temple', icon: '✦', cost: { pierre: 35, bois: 16 }, footprint: { w: 0.082, h: 0.072 }, jobs: 3, job: 'pretre', days: 110, upkeep: 0.05, service: 'foi', serviceCap: 470, desc: 'Prêtres, cohésion et diffusion de la foi (470 fidèles).' },
   ecole: { name: 'École', icon: '✎', cost: { bois: 40, pierre: 22 }, footprint: { w: 0.076, h: 0.064 }, jobs: 3, job: 'enseignant', days: 90, upkeep: 0.07, tech: 'education', service: 'education', serviceCap: 175, desc: 'Éduque 175 enfants, produit du savoir.' },
   clinique: { name: 'Clinique', icon: '✚', cost: { bois: 34, pierre: 28 }, footprint: { w: 0.072, h: 0.062 }, jobs: 3, job: 'soignant', days: 90, upkeep: 0.085, tech: 'medecine', service: 'sante', serviceCap: 225, desc: 'Soigne 225 habitants, réduit la mortalité.' },
   marche: { name: 'Marché', icon: '⚖', cost: { bois: 34 }, footprint: { w: 0.092, h: 0.072 }, jobs: 3, job: 'marchand', days: 70, upkeep: 0.035, tech: 'monnaie', service: 'commerce', serviceCap: 560, desc: 'Commerce pour 560 habitants : pièces et bonheur.' },
   atelier: { name: 'Atelier', icon: '⚒', cost: { bois: 26, pierre: 14 }, footprint: { w: 0.072, h: 0.062 }, jobs: 3, job: 'artisan', days: 60, upkeep: 0.025, desc: 'Artisans : pièces et biens de confort.' },
+  fonderie: { name: 'Fonderie', icon: '🔥', cost: { pierre: 58, bois: 30 }, footprint: { w: 0.09, h: 0.072 }, jobs: 5, job: 'fondeur', days: 120, upkeep: 0.09, tech: 'maconnerie', desc: '5 fondeurs : minerai + bois → métal, au cœur de la chaîne de production.' },
+  banque: { name: 'Banque', icon: '🏦', cost: { pierre: 52, bois: 36 }, footprint: { w: 0.084, h: 0.068 }, jobs: 4, job: 'banquier', days: 110, upkeep: 0.08, tech: 'monnaie', service: 'commerce', serviceCap: 420, desc: 'Crédit, dépôts et prêts : confiance monétaire et compagnies financées.' },
   garde: { name: 'Poste de garde', icon: '♜', cost: { pierre: 28, bois: 14 }, footprint: { w: 0.062, h: 0.056 }, jobs: 3, job: 'garde', days: 70, upkeep: 0.07, service: 'securite', serviceCap: 330, desc: 'Sécurité pour 330 habitants, moins de crime.' },
   grenier: { name: 'Grenier', icon: '▤', cost: { bois: 24 }, footprint: { w: 0.066, h: 0.058 }, jobs: 1, job: 'magasinier', days: 45, upkeep: 0.014, desc: '+680 stockage de nourriture (×1,5 avec la poterie), +170 bois/pierre.' },
   entrepot: { name: 'Entrepôt', icon: '▥', cost: { bois: 38, pierre: 20 }, footprint: { w: 0.084, h: 0.068 }, jobs: 2, job: 'magasinier', days: 80, upkeep: 0.03, tech: 'monnaie', desc: '+620 stockage bois/pierre, trésor mieux gardé.' },
@@ -274,6 +279,8 @@ const BUILDABLE = {
   ferme: ['plaine', 'plage'],
   bucheron: ['foret', 'plaine', 'colline'],
   carriere: ['colline', 'roche', 'montagne', 'plaine'],
+  mine: ['colline', 'roche', 'montagne', 'plaine'],
+  fonderie: ['plaine', 'colline', 'plage'],
   aqueduc: ['plaine', 'colline', 'plage', 'foret'],
   spatioport: ['plaine', 'plage'],
 };
@@ -293,6 +300,7 @@ export const JOB_NAMES = {
   artisan: 'Artisan', garde: 'Garde', magasinier: 'Magasinier',
   ingenieur: 'Ingénieur', savant: 'Savant', ouvrier: 'Ouvrier', jardinier: 'Jardinier',
   chercheur: 'Chercheur', artiste: 'Artiste', journaliste: 'Journaliste', enfant: 'Enfant', retraite: 'Retraité',
+  mineur: 'Mineur', fondeur: 'Fondeur', banquier: 'Banquier',
 };
 
 const FIRST_F = ['Aïcha', 'Léa', 'Maya', 'Noor', 'Inès', 'Sofia', 'Ambre', 'Zélie', 'Mila', 'Eva', 'Lina', 'Romy', 'Alba', 'Nina', 'Iris', 'Célia', 'Maëlle', 'Anaïs', 'Louna', 'Élise'];
@@ -324,7 +332,7 @@ export class Sim {
     this.worldVersion = WORLD_VERSION;
     this.rng = mulberry32(typeof seed === 'string' ? hashSeed(seed) : seed);
     this.day = 0;
-    this.res = { nourriture: 90, bois: 65, pierre: 10, savoir: 0, pieces: 20, foi: 0 };
+    this.res = { nourriture: 90, bois: 65, pierre: 10, savoir: 0, pieces: 20, foi: 0, minerai: 0, metal: 0, produits: 0 };
     this.agents = [];
     this.buildings = []; // {type,x,y}
     this.techs = new Set(['feu']);
@@ -341,6 +349,7 @@ export class Sim {
     this.living = null; // Phase 2 : faune, catastrophes, santé publique
     this.people = null; // Phase 3 : lignées, cultures, religions, éducation, quêtes
     this.politics = null; // Phase 4 : traités, campagnes, assemblée, cycles
+    this.economy = null; // Phase 5 : marché, monnaie/banque, chaînes, compagnies
     this._nextPlaceSeq = 1;
     this.parties = []; this.prodigies = []; this.awards = []; this.wars = [];
     this._lastAwardYear = 0; this._lastElectionYear = 0;
@@ -391,6 +400,7 @@ export class Sim {
     this.ensureLivingState();
     this.ensurePeopleState();
     this.ensurePoliticsState();
+    this.ensureEconomyState();
     this.wonders = {}; // id -> {progress 0..1, built, day}
     this.regime = null; // constitution choisie à l'échelle Ville
     this.traditions = []; this.pendingTradition = null;
@@ -1661,12 +1671,13 @@ export class Sim {
     this.social();
     this.faithSpread();
     this.researchTick();
-    this.economy(workers);
+    this.economyDaily(workers);
     this.migration();
     this.divineTick(); // faveur, édits mensuels, relèvement anti-soft-lock
     this.neighborTick();
     this.warTick();
     this.politicsTick();
+    this.economyTick();
     this.wonderTick();
     tickEvents(this);
     this.calendarTick();
@@ -1719,11 +1730,12 @@ export class Sim {
     this.res.pieces = decay(this.res.pieces, this.treasuryCap(), 0.032);
     this.res.savoir = decay(this.res.savoir, this.savoirCap(), 0.075);
     this.res.foi = decay(this.res.foi, 350 + this.countB('temple') * 320, 0.02);
+    for (const r of ['minerai', 'metal', 'produits']) this.res[r] = decay(this.res[r] || 0, this.stockCap() * 0.5, 0.035);
     // forêt : surexploitation vs repousse (la loi environnement aide)
     const bucherons = this._jobCounts?.bucheron || 0;
     this.forest = Math.max(0.12, Math.min(1,
       this.forest - bucherons * 0.000045 + 0.00035 + this.laws.environnement * 0.000006));
-    for (const r of ['bois', 'pierre', 'pieces', 'foi', 'nourriture']) this.res[r] = Math.max(0, this.res[r]);
+    for (const r of ['bois', 'pierre', 'pieces', 'foi', 'nourriture', 'minerai', 'metal', 'produits']) this.res[r] = Math.max(0, this.res[r] || 0);
     this.res.savoir = Math.max(0, this.res.savoir);
   }
 
@@ -1736,8 +1748,8 @@ export class Sim {
     // priorité alimentaire si famine
     const hungry = this.res.nourriture < this.pop * 2;
     const order = hungry
-      ? ['agriculteur', 'bucheron', 'tailleur', 'soignant', 'garde', 'pretre', 'enseignant', 'savant', 'marchand', 'artisan', 'ouvrier', 'ingenieur', 'magasinier', 'jardinier', 'chercheur', 'artiste', 'journaliste']
-      : ['agriculteur', 'bucheron', 'tailleur', 'artisan', 'marchand', 'enseignant', 'savant', 'soignant', 'pretre', 'garde', 'ouvrier', 'ingenieur', 'magasinier', 'jardinier', 'chercheur', 'artiste', 'journaliste'];
+      ? ['agriculteur', 'bucheron', 'tailleur', 'soignant', 'garde', 'pretre', 'enseignant', 'savant', 'marchand', 'artisan', 'mineur', 'fondeur', 'banquier', 'ouvrier', 'ingenieur', 'magasinier', 'jardinier', 'chercheur', 'artiste', 'journaliste']
+      : ['agriculteur', 'bucheron', 'tailleur', 'artisan', 'mineur', 'fondeur', 'marchand', 'banquier', 'enseignant', 'savant', 'soignant', 'pretre', 'garde', 'ouvrier', 'ingenieur', 'magasinier', 'jardinier', 'chercheur', 'artiste', 'journaliste'];
     const pool = [...workers].sort((a, b) => (b.education + b.health) - (a.education + a.health));
     for (const a of this.agents) {
       if (a.age < 14) a.job = 'enfant';
@@ -1869,6 +1881,8 @@ export class Sim {
         case 'chercheur': savoir += 1.15 * base; break;
         case 'artiste': pieces += 0.3 * base * marketFactor; foi += 0.05 * base; break;
         case 'journaliste': pieces += 0.45 * base * marketFactor; savoir += 0.12 * base; break;
+        case 'banquier': pieces += 0.34 * base * marketFactor; savoir += 0.05 * base; break;
+        case 'mineur': case 'fondeur': break; // stocks intermédiaires : chaînes mensuelles Phase 5
       }
       a.wealth += 0.02 * base * (L.proprietePrivee ? 1 : 0.3) * Math.max(0.05, 1 - a.wealth / 220);
     }
@@ -1884,7 +1898,7 @@ export class Sim {
     const peopleFx = this.peopleEffects('capital');
     const politicsFx = this.politicsEffects();
     savoir *= peopleFx.savoir * politicsFx.savoir;
-    pieces *= (0.97 + peopleFx.trade * 0.03) * politicsFx.trade;
+    pieces *= (0.97 + peopleFx.trade * 0.03) * politicsFx.trade * this.economyEffects().trade;
     const cohort = this.cohortFlows();
     food += cohort.food; wood += cohort.wood; stone += cohort.stone;
     savoir += cohort.savoir; pieces += cohort.pieces; foi += cohort.foi;
@@ -2002,7 +2016,7 @@ export class Sim {
         - this.inequality * (this.laws.aideSociale < 25 ? 9 : 4)
         - (this.foodRatio < 0.85 ? (0.85 - this.foodRatio) * 26 : 0)
         - (this._deficit && this.pop >= 150 ? 2.5 : 0) // services publics en faillite
-        + eventModifier(this, 'mood') + livingMood + peopleFx.mood + this.politicsEffects().mood;
+        + eventModifier(this, 'mood') + livingMood + peopleFx.mood + this.politicsEffects().mood + this.economyEffects().mood;
       a.mood += (Math.max(2, Math.min(98, target)) - a.mood) * 0.06;
       moodSum += a.mood;
     }
@@ -2023,7 +2037,7 @@ export class Sim {
     this.unrest = Math.max(0, Math.min(100,
       (55 - this.avgMood) * 1.7 + Math.max(0, L.taxes - 22) * 1.15
       + (L.heuresTravail - 9) * 4 - security * 16 - (this.faith ? 4 : 0)
-      + (this.famine ? 16 : 0) + this.inequality * 14 + this.roleEffects().unrest + (this._lawShock || 0) * 0.7 + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + (this._accueilTension || 0) + eventModifier(this, 'unrest') + peopleFx.unrest));
+      + (this.famine ? 16 : 0) + this.inequality * 14 + this.roleEffects().unrest + (this._lawShock || 0) * 0.7 + Math.max(0, 32 - angriest) * 0.3 - (this.hasWonder('palais') ? 7 : 0) - (this.hasTradition('garde-civique') ? 6 : 0) + (this._accueilTension || 0) + eventModifier(this, 'unrest') + peopleFx.unrest + this.economyEffects().unrest));
     // crime
     if (this.rng() < this.unrest / 9000 && this.pop > 40) {
       this.stats.crimes++;
@@ -2184,22 +2198,24 @@ export class Sim {
     return Math.ceil(Math.max(0, tech.cost - (this.researchProgress || 0)) / rate);
   }
 
-  economy(workers) {
+  economyDaily(workers) {
     // Prix par ressource : rareté relative aux stocks et aux besoins.
     const foodDays = this.pop ? this.res.nourriture / (this.pop * 0.62) : 60;
     const scarcity = Math.max(0, Math.min(1.2, (24 - foodDays) / 24));
     this.priceIndex = Math.max(0.65, Math.min(2.6, 1 + scarcity * 1.05 + (this.drought > 0 ? 0.3 : 0) + (1 - this.livingEffects('capital').food) * 0.35 + this.prevalenceAt('capital') * 0.5));
     const stockRatio = (v, cap) => Math.max(0, Math.min(1, v / Math.max(1, cap)));
+    const marketPrices = this.ensureEconomyState().market.prices;
     this.resourcePrices = {
-      nourriture: 0.55 * this.priceIndex,
-      bois: 0.42 * (1.55 - stockRatio(this.res.bois, this.stockCap())) * (2 - this.forest),
-      pierre: 0.68 * (1.5 - stockRatio(this.res.pierre, this.stockCap())),
+      nourriture: marketPrices.nourriture || 0.55 * this.priceIndex,
+      bois: marketPrices.bois || 0.42 * (1.55 - stockRatio(this.res.bois, this.stockCap())) * (2 - this.forest),
+      pierre: marketPrices.pierre || 0.68 * (1.5 - stockRatio(this.res.pierre, this.stockCap())),
+      minerai: marketPrices.minerai, metal: marketPrices.metal, produits: marketPrices.produits,
     };
     const L = this.laws;
     const taxBase = (this._privateIncome || 0) + (workers.length + (this.aggregatePop || 0) * 0.52) * 0.07;
     const efficiency = (this.has('monnaie') ? 1 : 0.38) / (1 + Math.max(0, L.taxes - 25) * 0.04);
     const collected = taxBase * (L.taxes / 100) * efficiency * 1.55
-      * (this.regime === 'monarchie' ? 1.25 : this.regime === 'commune' ? 0.78 : 1);
+      * (this.regime === 'monarchie' ? 1.25 : this.regime === 'commune' ? 0.78 : 1) * this.economyEffects().credit;
     this.res.pieces += collected;
     // Édit d'entretien : le trésor paie chaque jour pour que les services
     // ne se dégradent pas en déficit (voir services()). Tout ou rien :
@@ -2218,7 +2234,7 @@ export class Sim {
     for (const [type, n] of Object.entries(this.buildingCounts()))
       upkeep += (BUILDINGS[type].upkeep || 0.01) * n;
     const WAGES = { enseignant: 0.035, soignant: 0.04, garde: 0.038, pretre: 0.02,
-      savant: 0.055, ingenieur: 0.05, magasinier: 0.018, jardinier: 0.02 };
+      savant: 0.055, ingenieur: 0.05, magasinier: 0.018, jardinier: 0.02, banquier: 0.045 };
     let wages = 0;
     for (const [job, wage] of Object.entries(WAGES)) wages += ((this._jobCounts?.[job] || 0) + (this._cohortJobCounts?.[job] || 0)) * wage;
     for (const st of this.settlements || []) upkeep += this.settlementStats(st).upkeep;
@@ -2468,7 +2484,7 @@ export class Sim {
             construction: 0, totalDays: 0, bornDay: st.foundedDay || 0, inherited: true });
         }
       }
-      st.stock = { nourriture: 160, bois: 60, pierre: 30, pieces: 40, savoir: 0, foi: 0, ...(st.stock || {}) };
+      st.stock = { nourriture: 160, bois: 60, pierre: 30, pieces: 40, savoir: 0, foi: 0, minerai: 0, metal: 0, produits: 0, ...(st.stock || {}) };
       if (st.autoExport === undefined) st.autoExport = true;
       if (st.mood === undefined) st.mood = 62;
     }
@@ -2537,7 +2553,7 @@ export class Sim {
       'volcan', 'atoll', 'oasis', 'filon', 'jungle', 'lagune', 'brume', 'canyon', 'foret-geante', 'steppe'];
     if (type === 'ferme') return ['plaine', 'plage', 'steppe', 'oasis', 'lagune', 'atoll'].includes(terrain);
     if (type === 'bucheron') return ['foret', 'jungle', 'foret-geante', 'plaine', 'colline'].includes(terrain);
-    if (type === 'carriere') return ['colline', 'roche', 'montagne', 'canyon', 'filon', 'volcan', 'plaine'].includes(terrain);
+    if (type === 'carriere' || type === 'mine') return ['colline', 'roche', 'montagne', 'canyon', 'filon', 'volcan', 'plaine'].includes(terrain);
     if (type === 'spatioport') return ['plaine', 'plage', 'steppe', 'desert'].includes(terrain);
     return land.includes(terrain);
   }
@@ -2746,16 +2762,16 @@ export class Sim {
     if (placeId === 'capital') return this.res;
     return this.settlementById(placeId)?.stock || null;
   }
-  transportPlan(fromId, toId, resource, amount) {
+  transportPlan(fromId, toId, resource, amount, opts = {}) {
     this.ensureTerritoryState();
     const from = this.placeById(fromId), to = this.placeById(toId);
     const reasons = [], warnings = [];
     if (!from || !to) reasons.push('Choisis un départ et une destination.');
     if (fromId === toId) reasons.push('Départ et destination doivent différer.');
-    if (!['nourriture', 'bois', 'pierre', 'pieces', 'savoir'].includes(resource))
+    if (!['nourriture', 'bois', 'pierre', 'pieces', 'savoir', 'minerai', 'metal', 'produits'].includes(resource))
       reasons.push('Ressource non transportable.');
     if (!(amount > 0)) reasons.push('Quantité positive requise.');
-    if (from?.kind === 'voisin') reasons.push('On ne prélève pas dans les stocks d’un voisin : envoie-lui plutôt une cargaison.');
+    if (from?.kind === 'voisin' && !opts.marketImport) reasons.push('On ne prélève pas dans les stocks d’un voisin : envoie-lui plutôt une cargaison.');
     if (this.isQuarantined(fromId)) reasons.push(`Quarantaine à ${from.name} : aucun convoi ne part.`);
     if (this.isQuarantined(toId)) reasons.push(`Quarantaine à ${to.name} : aucun convoi n’entre.`);
     if (to?.kind === 'voisin' && !(to.tradeDeal || to.allied || this.hasTreatyClause(to.id, 'passage') || this.hasTreatyClause(to.id, 'commerce')))
@@ -2780,7 +2796,7 @@ export class Sim {
     const capacity = def.capacity;
     if (amount > capacity) reasons.push(`Capacité ${def.name.toLowerCase()} : ${capacity} maximum par convoi.`);
     const stock = this.stockOf(fromId);
-    if (stock && (stock[resource] || 0) < amount)
+    if (!opts.marketImport && stock && (stock[resource] || 0) < amount)
       reasons.push(`Stock insuffisant à ${from.name} : ${Math.floor(stock[resource] || 0)} ${resource} disponibles.`);
     const hostile = (this.neighbors || []).filter(n => !n.annexed && n.relation < -45
       && !this.hasTreatyClause(n.id, 'nonAgression') && !this.hasTreatyClause(n.id, 'protection')
@@ -2802,10 +2818,10 @@ export class Sim {
       infra, mode, modeName: def.name, icon: def.icon, capacity, days, risk, fee };
   }
   launchTransport(fromId, toId, resource, amount, opts = {}) {
-    const plan = this.transportPlan(fromId, toId, resource, amount);
+    const plan = this.transportPlan(fromId, toId, resource, amount, opts);
     if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
     const stock = this.stockOf(fromId);
-    stock[resource] -= amount;
+    if (!opts.marketImport && stock) stock[resource] -= amount;
     if (resource !== 'pieces' && !opts.freeFee) this.res.pieces -= plan.fee;
     const transport = { id: 'transport-' + (this._nextPlaceSeq++),
       fromId, toId, fromName: plan.from.name, toName: plan.to.name,
@@ -2814,7 +2830,7 @@ export class Sim {
       path: plan.path.filter((_, i) => i % 2 === 0 || i === plan.path.length - 1),
       status: 'en-route', auto: !!opts.auto, warned: plan.warnings.length > 0,
       exposed: this.prevalenceAt(fromId) > 0.002 && this.livingRoll() < Math.min(0.85, this.prevalenceAt(fromId) * 9 + 0.08),
-      diseaseId: this.activeOutbreak()?.id || null };
+      diseaseId: this.activeOutbreak()?.id || null, market: opts.market || null };
     this.transports.push(transport);
     if (!opts.quiet || amount >= 180 || plan.km > 2500)
       this.pushLog(`${plan.icon} ${plan.modeName} : ${Math.round(amount)} ${resource} de ${plan.from.name} vers ${plan.to.name}, arrivée dans ${plan.days} jours.`, 'info');
@@ -2843,6 +2859,18 @@ export class Sim {
       if (tr.exposed && outbreak && outbreak.id === tr.diseaseId)
         this.seedOutbreakPlace(outbreak, tr.toId, `convoi ${tr.fromName} → ${tr.toName}`);
       const dest = this.placeById(tr.toId);
+      if (tr.market?.side === 'vendre' && dest?.kind === 'voisin') {
+        const payment = Math.round(delivered * (tr.market.unitPrice || 0));
+        this.res.pieces += payment;
+        tr.marketPayment = payment;
+        const order = this.ensureEconomyState().market.trades.find(o => o.transportId === tr.id);
+        if (order) { order.status = 'livré'; order.delivered = delivered; order.payment = payment; }
+        this.pushLog(`⚖️ Vente livrée à ${tr.toName} : ${Math.round(delivered)} ${tr.resource}, +${payment.toLocaleString('fr-CA')} pièces au trésor.`, 'joie');
+      }
+      if (tr.market?.side === 'acheter') {
+        const order = this.ensureEconomyState().market.trades.find(o => o.transportId === tr.id);
+        if (order) { order.status = 'livré'; order.delivered = delivered; }
+      }
       if (dest?.kind === 'voisin') {
         const n = (this.neighbors || []).find(x => x.id === tr.toId);
         if (n) n.relation = Math.min(100, n.relation + Math.min(8, delivered / 90));
@@ -4463,7 +4491,7 @@ export class Sim {
       name: name || names[this.settlements.length % names.length],
       x: spot.x, y: spot.y, lat: ll.lat, lon: ll.lon, continentId: 0, overseas: false,
       pop: 24, foundedDay: this.day, level: 1, buildings: [], autoExport: true, mood: 64,
-      stock: { nourriture: 220, bois: 90, pierre: 40, pieces: 50, savoir: 0, foi: 0 } };
+      stock: { nourriture: 220, bois: 90, pierre: 40, pieces: 50, savoir: 0, foi: 0, minerai: 0, metal: 0, produits: 0 } };
     this.settlements.push(settlement);
     this.ensurePeopleState(); this.ensureCultureEducation({ ...settlement, kind: 'implantation' });
     for (const btype of ['hutte', 'hutte', 'ferme']) {
@@ -4558,7 +4586,7 @@ export class Sim {
       st.stock.pieces = Math.max(0, (st.stock.pieces || 0) - autoUpkeep);
       // Plafonds locaux : entrepôts/greniers repoussent la perte graduelle.
       const localCap = 1200 + (c.grenier || 0) * 1000 + (c.entrepot || 0) * 900 + st.pop * 6;
-      for (const r of ['nourriture', 'bois', 'pierre', 'pieces', 'savoir']) {
+      for (const r of ['nourriture', 'bois', 'pierre', 'pieces', 'savoir', 'minerai', 'metal', 'produits']) {
         if (st.stock[r] > localCap) st.stock[r] = localCap + (st.stock[r] - localCap) * 0.82;
       }
       // Développement organique : les habitants bâtissent eux-mêmes
@@ -4599,7 +4627,7 @@ export class Sim {
       // Export automatique du surplus : un vrai convoi visible, pas un
       // téléport comptable. Réserve locale conservée, capacité bornée.
       if (st.autoExport && this.day - (st.lastExportDay || -9999) >= 30) {
-        const reserves = { nourriture: st.pop * 18, bois: 90, pierre: 70, pieces: 80, savoir: 30 };
+        const reserves = { nourriture: st.pop * 18, bois: 90, pierre: 70, pieces: 80, savoir: 30, minerai: 60, metal: 45, produits: 35 };
         const candidates = Object.entries(reserves)
           .map(([r, reserve]) => [r, Math.floor((st.stock[r] || 0) - reserve)])
           .filter(([, amount]) => amount >= 90)
@@ -4689,7 +4717,7 @@ export class Sim {
         x: local.x, y: local.y, lat: e.lat, lon: e.lon,
         continentId: e.continentId, continentName: e.continentName, rareBiome: e.rareBiome || null,
         overseas: true, foundedDay: this.day, buildings: [], autoExport: true, mood: 66,
-        stock: { nourriture: 320, bois: 130, pierre: 60, pieces: 90, savoir: 0, foi: 0 },
+        stock: { nourriture: 320, bois: 130, pierre: 60, pieces: 90, savoir: 0, foi: 0, minerai: 0, metal: 0, produits: 0 },
       };
       this.settlements.push(settlement);
       this.ensurePeopleState(); this.ensureCultureEducation({ ...settlement, kind: 'implantation' });
@@ -5883,6 +5911,975 @@ export class Sim {
     void changed;
   }
 
+
+  // ---------- Phase 5 : économie profonde ----------
+  ensureEconomyState() {
+    this.ensureTerritoryState();
+    if (!this.economy || typeof this.economy !== 'object') this.economy = {};
+    const E = this.economy;
+    if (E._ready && E.market && E.currency && Array.isArray(E.companies)) return E;
+    for (const r of ['minerai', 'metal', 'produits']) {
+      if (typeof this.res[r] !== 'number') this.res[r] = 0;
+      for (const st of this.settlements || []) if (typeof st.stock[r] !== 'number') st.stock[r] = 0;
+    }
+    E.seq = E.seq || 1;
+    E.rollSeq = E.rollSeq || 0;
+    E.market = E.market && typeof E.market === 'object' ? E.market : {};
+    E.market.prices = E.market.prices && typeof E.market.prices === 'object' ? E.market.prices : {};
+    E.market.history = Array.isArray(E.market.history) ? E.market.history : [];
+    E.market.shocks = Array.isArray(E.market.shocks) ? E.market.shocks : [];
+    E.market.trades = Array.isArray(E.market.trades) ? E.market.trades : [];
+    E.market.causes = Array.isArray(E.market.causes) ? E.market.causes : [];
+    E.market.lastUpdateDay = E.market.lastUpdateDay ?? -9999;
+    E.market.lastAlertDay = E.market.lastAlertDay ?? -9999;
+    E.market.lastSanctionLevel = E.market.lastSanctionLevel ?? 0;
+    E.market.lastWarCount = E.market.lastWarCount ?? 0;
+    E.currency = E.currency && typeof E.currency === 'object' ? E.currency : {};
+    if (!E.currency.name) {
+      const culture = this.people ? this.cultureOf('capital') : null;
+      Object.assign(E.currency, currencyName(this.worldSeed ?? this.seed ?? 0, culture?.name || ''));
+    }
+    E.currency.bankName = E.currency.bankName
+      || bankName(this.worldSeed ?? this.seed ?? 0, 'la Capitale');
+    E.currency.supplyIndex = typeof E.currency.supplyIndex === 'number' ? E.currency.supplyIndex : 100;
+    E.currency.priceLevel = typeof E.currency.priceLevel === 'number' ? Math.max(0.35, E.currency.priceLevel) : 1;
+    E.currency.inflation = typeof E.currency.inflation === 'number' ? E.currency.inflation : 0.02;
+    E.currency.confidence = typeof E.currency.confidence === 'number' ? E.currency.confidence : 64;
+    E.currency.policyRate = typeof E.currency.policyRate === 'number' ? E.currency.policyRate : 0.04;
+    E.currency.reserveRatio = typeof E.currency.reserveRatio === 'number' ? E.currency.reserveRatio : 0.18;
+    E.currency.emissionPressure = typeof E.currency.emissionPressure === 'number' ? E.currency.emissionPressure : 0;
+    E.currency.lastPolicyDay = E.currency.lastPolicyDay ?? -9999;
+    E.currency.actionDays = E.currency.actionDays && typeof E.currency.actionDays === 'object'
+      ? E.currency.actionDays : {};
+    E.currency.union = E.currency.union && typeof E.currency.union === 'object'
+      ? E.currency.union : { active: false, name: null, partners: [], sinceDay: null };
+    if (!Array.isArray(E.currency.union.partners)) E.currency.union.partners = [];
+    E.loans = Array.isArray(E.loans) ? E.loans : [];
+    E.chains = E.chains && typeof E.chains === 'object' ? E.chains : {};
+    E.companies = Array.isArray(E.companies) ? E.companies : [];
+    E.pendingCompanyChoice = E.pendingCompanyChoice || null;
+    E.lastCompanyDay = E.lastCompanyDay ?? -9999;
+    E.lastCompanyChoiceDay = E.lastCompanyChoiceDay ?? -9999;
+    E.crisis = E.crisis && typeof E.crisis === 'object' ? E.crisis
+      : { phase: 'calme', risk: 0.18, sinceDay: this.day, lastCrashDay: -9999 };
+    E.history = Array.isArray(E.history) ? E.history : [];
+    for (const [good, def] of Object.entries(MARKET_GOODS))
+      if (typeof E.market.prices[good] !== 'number')
+        E.market.prices[good] = def.base * E.currency.priceLevel;
+    E._ready = true;
+    if (!E.market.history.length) this.updateMarket(true);
+    return E;
+  }
+  economyRoll() {
+    const E = this.ensureEconomyState();
+    E.rollSeq = (E.rollSeq || 0) + 1;
+    return makeRng(hashSeed(`${this.worldSeed ?? this.seed ?? 0}:economie:${this.day}:${E.rollSeq}`))();
+  }
+  bankCount() {
+    return this.countB('banque')
+      + (this.settlements || []).reduce((n, st) => n + (this.settlementBuildingCounts(st).banque || 0), 0);
+  }
+  sovereignDebt() {
+    return this.ensureEconomyState().loans
+      .filter(l => l.kind === 'souverain' && l.balance > 0)
+      .reduce((sum, l) => sum + l.balance, 0);
+  }
+  debtServiceMonthly() {
+    return this.ensureEconomyState().loans
+      .filter(l => ['souverain', 'compagnie'].includes(l.kind) && l.balance > 0)
+      .reduce((sum, l) => sum + (l.monthly || 0), 0);
+  }
+  economyEffects() {
+    const E = this.ensureEconomyState();
+    const out = { trade: 1, credit: 1, production: 1, mood: 0, unrest: 0, recruit: 0,
+      inflation: E.currency.inflation, confidence: E.currency.confidence };
+    if (!this.has('monnaie') && !E.companies.length) return out;
+    const banks = this.bankCount();
+    out.credit = Math.max(0.82, Math.min(1.14,
+      1 + (E.currency.confidence - 60) * 0.0016
+      - Math.max(0, E.currency.policyRate - 0.045) * 0.9
+      + Math.max(0, 0.035 - E.currency.policyRate) * 0.55
+      - Math.max(0, E.currency.reserveRatio - 0.24) * 0.28
+      + Math.min(0.05, banks * 0.012)));
+    out.trade = Math.max(0.88, Math.min(1.12,
+      1 + (E.currency.union.active ? 0.04 : 0)
+      + Math.min(0.04, this.activeTreaties().filter(t => t.clauses.includes('commerce')).length * 0.012)
+      - Math.max(0, E.currency.inflation - 0.08) * 0.22));
+    const activeCompanies = E.companies.filter(c => c.state !== 'faillite');
+    out.production = Math.max(0.92, Math.min(1.1,
+      1 + Math.min(0.06, activeCompanies.length * 0.012) * out.credit
+      - (E.crisis.phase === 'krach' ? 0.07 : 0)));
+    out.mood = -Math.max(0, E.currency.inflation - 0.06) * 18
+      + (E.currency.confidence - 60) * 0.018
+      - (E.crisis.phase === 'krach' ? 4 : E.crisis.phase === 'tension' ? 1.2 : 0);
+    out.unrest = Math.max(0, E.currency.inflation - 0.1) * 22
+      + (E.crisis.phase === 'krach' ? 5 : 0)
+      + Math.max(0, ...activeCompanies.map(c => (c.influence || 0) - 0.42), 0) * 7;
+    out.recruit = (out.credit - 1) * 0.7;
+    return out;
+  }
+  marketCauses() {
+    const causes = [];
+    const sanctions = this.ensurePoliticsState().assembly.sanctions;
+    if (sanctions.level > 0 && sanctions.untilDay > this.day)
+      causes.push(`sanctions niveau ${sanctions.level}`);
+    if ((this.wars || []).length) causes.push(`guerre contre ${this.wars[0].neighbor}`);
+    const disasters = this.ensureLivingState().disasters || [];
+    if (disasters.length) causes.push(`${disasters.length} catastrophe${disasters.length > 1 ? 's' : ''} en chaîne`);
+    if (this.drought > 0) causes.push('sécheresse');
+    if (this.activeOutbreak()) causes.push(`épidémie ${this.activeOutbreak().name}`);
+    const commerce = this.activeTreaties().filter(t => t.clauses.includes('commerce')).length;
+    if (commerce) causes.push(`${commerce} traité${commerce > 1 ? 's' : ''} de commerce`);
+    if (this.hasResolution('commerce')) causes.push('ports ouverts de l’assemblée');
+    causes.push(`saison : ${this.season().toLowerCase()}`);
+    return causes;
+  }
+  updateMarket(force = false) {
+    const E = this.ensureEconomyState();
+    if (!force && this.day % 30 !== 0) return E.market.prices;
+    const pace = rivalPace(this.year(), this.difficulty);
+    const accessible = (this.neighbors || []).filter(n => !n.annexed && !this.overseasBlock(n));
+    const neighborWeight = n => Math.pow(Math.max(1, n.pop || 1), 0.72) * pace
+      * (this.hasTreatyClause(n.id, 'commerce') || this.hasTreatyClause(n.id, 'passage') ? 1.28
+        : n.relation < -45 ? 0.32 : 0.72 + Math.max(0, n.relation) / 260)
+      * (1 + (n.techEra || 0) * 0.08);
+    const specialtyGood = { grain: 'nourriture', poisson: 'nourriture', bois: 'bois',
+      pierre: 'pierre', outils: 'produits', 'étoffes': 'produits',
+      'herbes médicinales': 'produits', livres: 'produits' };
+    const sanctions = this.ensurePoliticsState().assembly.sanctions;
+    const sanctionLevel = sanctions.level > 0 && sanctions.untilDay > this.day ? sanctions.level : 0;
+    const wars = (this.wars || []).length;
+    const disasters = (this.ensureLivingState().disasters || []).length;
+    const outbreak = this.activeOutbreak() ? 1 : 0;
+    const commerceTreaties = this.activeTreaties().filter(t => t.clauses.includes('commerce')).length;
+    const country = Math.max(3, this.countryPop());
+    const references = {
+      nourriture: Math.max(240, country * 18), bois: Math.max(260, country * 1.6),
+      pierre: Math.max(220, country * 1.25), minerai: Math.max(180, country * 0.55),
+      metal: Math.max(120, country * 0.38), produits: Math.max(90, country * 0.3),
+    };
+    const previous = { ...E.market.prices };
+    // Saut immédiat quand un choc lointain apparaît : les marchands ne
+    // lissent pas une sanction ou une guerre sur un trimestre.
+    const sanctionJump = Math.max(0, sanctionLevel - (E.market.lastSanctionLevel || 0));
+    const warJump = Math.max(0, wars - (E.market.lastWarCount || 0));
+    if (sanctionJump || warJump) {
+      for (const good of Object.keys(MARKET_GOODS)) {
+        const sensitivity = ['nourriture', 'metal', 'produits'].includes(good) ? 1.25 : 0.8;
+        E.market.prices[good] *= 1 + sanctionJump * 0.11 * sensitivity + warJump * 0.06 * sensitivity;
+        previous[good] = E.market.prices[good];
+      }
+    }
+    E.market.lastSanctionLevel = sanctionLevel;
+    E.market.lastWarCount = wars;
+    E.market.shocks = E.market.shocks.filter(s => s.untilDay > this.day);
+    for (const [good, def] of Object.entries(MARKET_GOODS)) {
+      const localStock = (this.res[good] || 0)
+        + (this.settlements || []).reduce((sum, st) => sum + (st.stock?.[good] || 0), 0);
+      const chainOutput = Object.values(E.chains || {})
+        .reduce((sum, c) => sum + (c.output?.[good] || 0), 0);
+      const neighborSupply = accessible
+        .filter(n => specialtyGood[n.specialty] === good)
+        .reduce((sum, n) => sum + neighborWeight(n) * 2.4, 0);
+      const supplyRatio = (localStock + chainOutput * 2.2 + neighborSupply)
+        / references[good];
+      const scarcity = Math.max(-0.38, Math.min(0.86, 0.82 - supplyRatio));
+      let factor = def.volatility * scarcity;
+      if (good === 'nourriture') factor += (this.drought > 0 ? 0.34 : 0)
+        + disasters * 0.17 + outbreak * 0.1 + wars * 0.13
+        + (this.season() === 'Hiver' ? 0.13 : this.season() === 'Été' ? -0.07 : 0);
+      if (good === 'bois') factor += disasters * 0.1 + wars * 0.06
+        + (this.season() === 'Hiver' ? 0.08 : 0) - Math.max(0, this.forest - 0.72) * 0.18;
+      if (good === 'pierre') factor += disasters * 0.08 + wars * 0.09;
+      if (good === 'minerai') factor += wars * 0.12 + disasters * 0.05;
+      if (good === 'metal') factor += wars * 0.22 + sanctionLevel * 0.08;
+      if (good === 'produits') factor += wars * 0.14 + sanctionLevel * 0.1 + outbreak * 0.06;
+      factor += sanctionLevel * 0.11;
+      factor -= Math.min(0.16, commerceTreaties * 0.04);
+      if (this.hasResolution('commerce')) factor -= 0.06;
+      const phase = this.ensurePoliticsState().cycle.phase;
+      factor += phase === 'ageOr' ? 0.06 : phase === 'decadence' ? -0.04
+        : phase === 'effondrement' ? -0.09 : 0;
+      for (const shock of E.market.shocks.filter(s => s.good === good))
+        factor += Math.log(Math.max(0.25, Math.min(3, shock.factor || 1)));
+      const target = def.base * E.currency.priceLevel
+        * Math.exp(Math.max(-0.55, Math.min(1.18, factor)));
+      const speed = (sanctionJump || warJump) ? 0.3 : force ? 0.68 : 0.4;
+      const noise = 1 + (this.economyRoll() - 0.5) * 0.025;
+      E.market.prices[good] = Math.max(def.base * 0.18,
+        ((previous[good] || target) + (target - (previous[good] || target)) * speed) * noise);
+    }
+    E.market.causes = this.marketCauses();
+    E.market.lastUpdateDay = this.day;
+    const snapshot = { day: this.day, prices: { ...E.market.prices },
+      inflation: E.currency.inflation, causes: [...E.market.causes] };
+    const last = E.market.history[E.market.history.length - 1];
+    if (last?.day === this.day) E.market.history[E.market.history.length - 1] = snapshot;
+    else E.market.history.push(snapshot);
+    if (E.market.history.length > 96) E.market.history.splice(0, E.market.history.length - 96);
+    this.resourcePrices = {
+      nourriture: E.market.prices.nourriture, bois: E.market.prices.bois,
+      pierre: E.market.prices.pierre, minerai: E.market.prices.minerai,
+      metal: E.market.prices.metal, produits: E.market.prices.produits,
+    };
+    this.priceIndex = Math.max(0.65, Math.min(2.6,
+      E.market.prices.nourriture / Math.max(0.01, MARKET_GOODS.nourriture.base * E.currency.priceLevel)));
+    if (this.day > 0 && this.day - E.market.lastAlertDay > 60) {
+      const moves = Object.keys(MARKET_GOODS).map(good => ({
+        good, change: previous[good] ? E.market.prices[good] / previous[good] - 1 : 0,
+      })).sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
+      if (Math.abs(moves[0].change) >= 0.14) {
+        E.market.lastAlertDay = this.day;
+        const def = MARKET_GOODS[moves[0].good];
+        this.pushLog(`📈 Choc de prix : ${def.name.toLowerCase()} ${moves[0].change > 0 ? 'bondit' : 'chute'} de ${Math.abs(Math.round(moves[0].change * 100))} % (${E.market.causes.join(', ')}).`, 'alerte');
+      }
+    }
+    return E.market.prices;
+  }
+  marketShock(good, factor, days = 180, cause = 'choc lointain') {
+    const E = this.ensureEconomyState();
+    if (!MARKET_GOODS[good]) return { ok: false, reasons: ['Bien inconnu.'] };
+    E.market.shocks = E.market.shocks.filter(s => !(s.good === good && s.cause === cause));
+    const shock = { id: 'choc-' + (E.seq++), good, factor, cause,
+      startDay: this.day, untilDay: this.day + Math.max(30, days) };
+    E.market.shocks.push(shock);
+    const before = E.market.prices[good];
+    this.updateMarket(true);
+    this.pushLog(`📈 ${MARKET_GOODS[good].name} : ${cause} fait passer le prix de ${before.toFixed(2)} à ${E.market.prices[good].toFixed(2)} pièces.`, 'alerte');
+    return { ok: true, shock, before, after: E.market.prices[good] };
+  }
+  marketTradePlan(side, good, amount, neighborId = null, placeId = 'capital') {
+    const E = this.ensureEconomyState();
+    const qty = Math.max(0, Math.floor(amount || 0));
+    const reasons = [], warnings = [];
+    if (!['acheter', 'vendre'].includes(side)) reasons.push('Choisis acheter ou vendre.');
+    if (!MARKET_GOODS[good]) reasons.push('Bien inconnu au marché mondial.');
+    if (!this.has('monnaie')) reasons.push('Technologie Monnaie requise pour le marché mondial.');
+    if (!(qty > 0)) reasons.push('Quantité positive requise.');
+    const candidates = (this.neighbors || []).filter(n => !n.annexed && !this.overseasBlock(n)
+      && (n.tradeDeal || this.hasTreatyClause(n.id, 'commerce') || this.hasTreatyClause(n.id, 'passage')));
+    const neighbor = neighborId ? this.neighborRef(neighborId)
+      : candidates.sort((a, b) => b.relation - a.relation)[0] || null;
+    if (!neighbor) reasons.push('Aucun partenaire commercial : signe un traité de commerce ou de passage d’abord.');
+    else if (neighbor.annexed || this.overseasBlock(neighbor)) reasons.push(this.overseasBlock(neighbor) || 'Ce peuple fait partie de ton pays.');
+    else if (!candidates.some(n => n.id === neighbor.id))
+      reasons.push(`Aucun accord commercial avec ${neighbor.name} : traité de commerce ou de passage requis.`);
+    const price = E.market.prices[good] || MARKET_GOODS[good]?.base || 1;
+    const sanctions = this.ensurePoliticsState().assembly.sanctions;
+    const sanctionSpread = sanctions.level > 0 && sanctions.untilDay > this.day
+      ? sanctions.level * 0.035 : 0;
+    const specialty = neighbor && ((neighbor.specialty === 'grain' && good === 'nourriture')
+      || (neighbor.specialty === 'bois' && good === 'bois')
+      || (neighbor.specialty === 'pierre' && good === 'pierre')
+      || (['outils', 'étoffes', 'livres', 'herbes médicinales'].includes(neighbor.specialty) && good === 'produits'));
+    const unitPrice = price * (side === 'acheter'
+      ? 1.06 + sanctionSpread - (specialty ? 0.07 : 0)
+      : 0.94 - sanctionSpread + (specialty ? 0.03 : 0));
+    const total = Math.ceil(unitPrice * qty);
+    const stock = this.stockOf(placeId);
+    if (side === 'vendre' && stock && (stock[good] || 0) < qty)
+      reasons.push(`Stock insuffisant : ${Math.floor(stock[good] || 0)} ${good} disponibles.`);
+    if (side === 'acheter' && this.res.pieces < total)
+      reasons.push(`Il manque ${total - Math.floor(this.res.pieces)} pièces pour cet achat.`);
+    let transport = null;
+    if (neighbor && MARKET_GOODS[good] && qty > 0) {
+      transport = side === 'acheter'
+        ? this.transportPlan(neighbor.id, placeId, good, qty, { marketImport: true })
+        : this.transportPlan(placeId, neighbor.id, good, qty);
+      for (const reason of transport.reasons)
+        if (!reason.includes('frais de convoi')) reasons.push(reason);
+      warnings.push(...transport.warnings);
+      if (side === 'acheter' && transport.fee && this.res.pieces < total + transport.fee)
+        reasons.push(`Il manque ${total + transport.fee - Math.floor(this.res.pieces)} pièces, frais de convoi inclus.`);
+    }
+    const history = E.market.history.map(h => h.prices[good]).filter(Number.isFinite);
+    const average = history.length ? history.reduce((a, b) => a + b, 0) / history.length : price;
+    if (side === 'acheter' && price > average * 1.18)
+      warnings.push(`⚠️ Prix ${Math.round((price / average - 1) * 100)} % au-dessus de sa moyenne récente : spéculation risquée.`);
+    if (side === 'vendre' && price < average * 0.82)
+      warnings.push(`⚠️ Prix ${Math.round((1 - price / average) * 100)} % sous sa moyenne récente : vendre maintenant peut coûter cher.`);
+    return { ok: reasons.length === 0, reasons: [...new Set(reasons)], warnings,
+      side, good, amount: qty, neighbor, placeId, price, unitPrice, total,
+      fee: transport?.fee || 0, transport, average,
+      causes: [...E.market.causes] };
+  }
+  executeMarketTrade(side, good, amount, neighborId = null, placeId = 'capital') {
+    const E = this.ensureEconomyState();
+    const plan = this.marketTradePlan(side, good, amount, neighborId, placeId);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
+    const market = { side, good, unitPrice: plan.unitPrice, total: plan.total,
+      neighborId: plan.neighbor.id, neighborName: plan.neighbor.name };
+    let sent;
+    if (side === 'acheter') {
+      this.res.pieces -= plan.total + plan.fee;
+      sent = this.launchTransport(plan.neighbor.id, placeId, good, plan.amount,
+        { marketImport: true, market, freeFee: true });
+      if (!sent.ok) this.res.pieces += plan.total + plan.fee;
+    } else {
+      sent = this.launchTransport(placeId, plan.neighbor.id, good, plan.amount,
+        { market });
+    }
+    if (!sent.ok) return { ok: false, reasons: sent.reasons, plan };
+    const order = { id: 'ordre-' + (E.seq++), day: this.day, side, good,
+      amount: plan.amount, unitPrice: plan.unitPrice, total: plan.total,
+      neighborId: plan.neighbor.id, neighborName: plan.neighbor.name,
+      transportId: sent.transport.id, status: 'en-route' };
+    E.market.trades.push(order);
+    if (E.market.trades.length > 60) E.market.trades.splice(0, E.market.trades.length - 60);
+    this.pushLog(`⚖️ Ordre de marché : ${side === 'acheter' ? 'achat' : 'vente'} de ${plan.amount} ${good} ${side === 'acheter' ? 'à' : 'vers'} ${plan.neighbor.name}, ${plan.total.toLocaleString('fr-CA')} pièces, convoi de ${sent.plan.days} jours.`, 'info');
+    return { ok: true, order, transport: sent.transport, plan };
+  }
+  setMonetaryPolicy(patch = {}, opts = {}) {
+    const E = this.ensureEconomyState();
+    if (!this.has('monnaie')) return { ok: false, reasons: ['Technologie Monnaie requise.'] };
+    if (!opts.force && this.day - E.currency.lastPolicyDay < 90)
+      return { ok: false, reasons: ['La banque centrale ne change pas de cap chaque semaine : 90 jours entre deux décisions.'] };
+    if (patch.policyRate !== undefined)
+      E.currency.policyRate = Math.max(0.005, Math.min(0.18, patch.policyRate));
+    if (patch.reserveRatio !== undefined)
+      E.currency.reserveRatio = Math.max(0.05, Math.min(0.45, patch.reserveRatio));
+    E.currency.lastPolicyDay = this.day;
+    this.pushLog(`🏦 ${E.currency.bankName} : taux directeur ${Math.round(E.currency.policyRate * 1000) / 10} %, réserves ${Math.round(E.currency.reserveRatio * 100)} %.`, 'info');
+    return { ok: true, currency: E.currency };
+  }
+  bankActionPlan(action) {
+    const E = this.ensureEconomyState();
+    const def = BANK_ACTIONS[action];
+    const reasons = [];
+    if (!def) reasons.push('Décision bancaire inconnue.');
+    if (!this.has('monnaie')) reasons.push('Technologie Monnaie requise.');
+    if (['garantir', 'recapitaliser'].includes(action) && !this.bankCount())
+      reasons.push('Bâtis une banque avant de garantir ou recapitaliser le système.');
+    const cooldown = action === 'emettre' ? 180 : 90;
+    const last = E.currency.actionDays[action] ?? -9999;
+    if (this.day - last < cooldown)
+      reasons.push(`Décision récente : encore ${cooldown - (this.day - last)} jours avant de la répéter.`);
+    const scale = Math.max(90, this.countryPop() * 0.42, this.treasuryCap() * 0.1);
+    const gain = action === 'emettre' ? Math.round(Math.min(this.treasuryCap() * 0.24, scale)) : 0;
+    const cost = action === 'garantir' ? Math.round(scale * 0.55)
+      : action === 'recapitaliser' ? Math.round(scale * 0.85) : 0;
+    return { ok: reasons.length === 0, reasons, action, def, gain, cost,
+      inflation: E.currency.inflation, confidence: E.currency.confidence,
+      policyRate: E.currency.policyRate, reserveRatio: E.currency.reserveRatio };
+  }
+  actOnBank(action) {
+    const E = this.ensureEconomyState();
+    const plan = this.bankActionPlan(action);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
+    const C = E.currency;
+    if (action === 'emettre') {
+      this.res.pieces += plan.gain;
+      C.supplyIndex += Math.max(6, Math.min(20, plan.gain / Math.max(60, this.countryPop()) * 18));
+      C.emissionPressure += 0.045;
+      C.confidence = Math.max(5, C.confidence - 5);
+      this.pushLog(`🪙 Émission monétaire : +${plan.gain.toLocaleString('fr-CA')} ${C.plural} au trésor. Les prix et la confiance suivront.`, 'alerte');
+    } else if (action === 'resserrer') {
+      C.policyRate = Math.min(0.18, C.policyRate + 0.015);
+      C.confidence = Math.min(98, C.confidence + (C.inflation > 0.07 ? 3 : -1));
+      this.pushLog(`🧊 Crédit resserré : taux directeur à ${Math.round(C.policyRate * 1000) / 10} %.`, 'info');
+    } else if (action === 'assouplir') {
+      C.policyRate = Math.max(0.005, C.policyRate - 0.012);
+      C.emissionPressure += 0.012;
+      this.pushLog(`🌤️ Crédit assoupli : taux directeur à ${Math.round(C.policyRate * 1000) / 10} %.`, 'info');
+    } else if (action === 'reserves') {
+      C.reserveRatio = Math.min(0.45, C.reserveRatio + 0.05);
+      C.confidence = Math.min(98, C.confidence + 3);
+      this.pushLog(`🛡️ Réserves bancaires renforcées à ${Math.round(C.reserveRatio * 100)} %.`, 'info');
+    } else if (action === 'garantir') {
+      const paid = Math.min(this.res.pieces, plan.cost);
+      this.res.pieces -= paid;
+      if (plan.cost > paid) this._addLoan('souverain', 'Garantie des dépôts', plan.cost - paid, C.policyRate + 0.02, 5);
+      C.confidence = Math.min(98, C.confidence + 13);
+      E.crisis.risk = Math.max(0.08, E.crisis.risk - 0.16);
+      this.pushLog('🤝 Dépôts garantis par l’État : les files devant les banques se dispersent.', 'joie');
+    } else if (action === 'recapitaliser') {
+      const paid = Math.min(this.res.pieces, plan.cost);
+      this.res.pieces -= paid;
+      if (plan.cost > paid) this._addLoan('souverain', 'Recapitalisation bancaire', plan.cost - paid, C.policyRate + 0.025, 7);
+      C.confidence = Math.min(98, C.confidence + 17);
+      E.crisis.risk = Math.max(0.06, E.crisis.risk - 0.24);
+      if (E.crisis.phase === 'krach') E.crisis.phase = 'reprise';
+      for (const company of E.companies) if (company.state !== 'faillite') company.wealth *= 1.05;
+      this.pushLog('🏦 Banques recapitalisées : le crédit repart, la dette publique aussi.', 'joie');
+    }
+    C.actionDays[action] = this.day;
+    C.lastPolicyDay = this.day;
+    E.history.push({ day: this.day, kind: 'banque', action, gain: plan.gain, cost: plan.cost });
+    return { ok: true, plan, currency: C };
+  }
+  _addLoan(kind, lenderName, amount, rate, years, extra = {}) {
+    const E = this.ensureEconomyState();
+    const months = Math.max(12, Math.round(years * 12));
+    const monthlyRate = Math.max(0.0005, rate / 12);
+    const monthly = amount * monthlyRate / (1 - Math.pow(1 + monthlyRate, -months));
+    const loan = { id: 'pret-' + (E.seq++), kind, lenderName, principal: amount,
+      balance: amount, rate, monthly, startDay: this.day,
+      untilDay: this.day + months * 30, ...extra };
+    E.loans.push(loan);
+    return loan;
+  }
+  borrowSovereign(amount, neighborId = null) {
+    const E = this.ensureEconomyState();
+    const qty = Math.round(amount || 0);
+    const cap = Math.round(240 + this.countryPop() * 1.15 + this.tierIdx * 420
+      + E.currency.confidence * 5);
+    const reasons = [];
+    if (!this.has('monnaie')) reasons.push('Technologie Monnaie requise.');
+    if (!(qty > 0)) reasons.push('Montant positif requis.');
+    if (qty > cap) reasons.push(`Plafond d’emprunt prudent : ${cap.toLocaleString('fr-CA')} pièces.`);
+    if (this.sovereignDebt() + qty > cap * 1.8) reasons.push('Dette souveraine déjà trop lourde pour les prêteurs.');
+    const lender = neighborId ? this.neighborRef(neighborId) : null;
+    if (neighborId && (!lender || lender.annexed || this.overseasBlock(lender)))
+      reasons.push('Prêteur inaccessible.');
+    if (reasons.length) return { ok: false, reasons, cap };
+    const burden = this.sovereignDebt() / Math.max(1, cap);
+    const rate = E.currency.policyRate + 0.028 + burden * 0.045
+      + Math.max(0, 58 - E.currency.confidence) * 0.0008;
+    const loan = this._addLoan('souverain', lender?.name || E.currency.bankName, qty, rate, 6,
+      { neighborId: lender?.id || null });
+    this.res.pieces += qty;
+    if (lender) lender.relation = Math.min(100, lender.relation + 2);
+    this.pushLog(`🏦 Emprunt souverain : +${qty.toLocaleString('fr-CA')} pièces à ${Math.round(rate * 1000) / 10} %, service ${Math.round(loan.monthly)} pièces/mois.`, 'info');
+    return { ok: true, loan, cap };
+  }
+  repayDebt(amount) {
+    const E = this.ensureEconomyState();
+    let remaining = Math.min(Math.round(amount || 0), Math.floor(this.res.pieces),
+      Math.ceil(this.sovereignDebt()));
+    if (!(remaining > 0)) return { ok: false, reasons: ['Aucune dette remboursable ou trésor insuffisant.'] };
+    const paid = remaining;
+    this.res.pieces -= remaining;
+    for (const loan of E.loans.filter(l => l.kind === 'souverain' && l.balance > 0)) {
+      const part = Math.min(loan.balance, remaining);
+      loan.balance -= part; remaining -= part;
+      if (loan.balance <= 0.01) { loan.balance = 0; loan.monthly = 0; }
+      if (!remaining) break;
+    }
+    E.currency.confidence = Math.min(98, E.currency.confidence + 2);
+    this.pushLog(`🏦 Dette remboursée : ${paid.toLocaleString('fr-CA')} pièces. Les prêteurs respirent.`, 'joie');
+    return { ok: true, paid, debt: this.sovereignDebt() };
+  }
+  lendToNation(amount, neighborId) {
+    const E = this.ensureEconomyState();
+    const qty = Math.round(amount || 0);
+    const n = this.neighborRef(neighborId);
+    const reasons = [];
+    if (!this.has('monnaie')) reasons.push('Technologie Monnaie requise.');
+    if (!n || n.annexed || this.overseasBlock(n)) reasons.push('Nation emprunteuse inaccessible.');
+    if (!(qty > 0) || this.res.pieces < qty) reasons.push('Trésor insuffisant pour ce prêt.');
+    if (reasons.length) return { ok: false, reasons };
+    const rate = E.currency.policyRate + 0.035 + Math.max(0, 35 - n.relation) * 0.0007;
+    const loan = this._addLoan('creance', n.name, qty, rate, 5, { neighborId: n.id });
+    this.res.pieces -= qty;
+    n.relation = Math.min(100, n.relation + 5);
+    this.pushLog(`🏦 Prêt à ${n.name} : ${qty.toLocaleString('fr-CA')} pièces à ${Math.round(rate * 1000) / 10} %, remboursements mensuels attendus.`, 'info');
+    return { ok: true, loan };
+  }
+  currencyUnionPlan(neighborId) {
+    const E = this.ensureEconomyState();
+    const n = this.neighborRef(neighborId);
+    const reasons = [];
+    if (!n || n.annexed) reasons.push('Nation partenaire inconnue.');
+    if (n && this.overseasBlock(n)) reasons.push(this.overseasBlock(n));
+    if (!(this.assemblyUnlocked() || this.has('electricite') || this.tierIdx >= 4))
+      reasons.push('Monnaie unique à l’ère moderne : Cité, Électricité ou assemblée planétaire requise.');
+    if (n && !this.hasTreatyClause(n.id, 'commerce'))
+      reasons.push(`Traité de commerce actif requis avec ${n.name}.`);
+    if (n && E.currency.union.partners.includes(n.id)) reasons.push('Déjà membre de l’union monétaire.');
+    const score = n ? Math.round(38 + n.relation * 0.42
+      + (this.ensurePoliticsState().reputation - 50) * 0.28
+      + (E.currency.confidence - 60) * 0.22
+      + (n.temperament === 'marchand' ? 12 : n.temperament === 'fier' ? -8 : 0)
+      - Math.max(0, E.currency.inflation - 0.08) * 90) : 0;
+    return { ok: reasons.length === 0, reasons, neighbor: n, score,
+      verdict: score >= 55 ? 'signature probable' : score >= 42 ? 'contre-proposition probable' : 'refus probable' };
+  }
+  proposeCurrencyUnion(neighborId) {
+    const E = this.ensureEconomyState();
+    const plan = this.currencyUnionPlan(neighborId);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
+    if (plan.score < 55) {
+      plan.neighbor.relation = Math.max(-100, plan.neighbor.relation - 2);
+      this.pushLog(`🪙 ${plan.neighbor.name} refuse pour l’instant la monnaie unique (${plan.score}/100) : confiance ou commerce à renforcer.`, 'alerte');
+      return { ok: false, refused: true, plan };
+    }
+    if (!E.currency.union.active) {
+      E.currency.union = { active: true,
+        name: `Union du ${E.currency.name} commun`, partners: [], sinceDay: this.day };
+    }
+    E.currency.union.partners.push(plan.neighbor.id);
+    E.currency.confidence = Math.min(98, E.currency.confidence + 5);
+    E.currency.inflation = Math.max(0.005, E.currency.inflation * 0.88);
+    plan.neighbor.relation = Math.min(100, plan.neighbor.relation + 8);
+    this.pushLog(`🪙 ${plan.neighbor.name} adopte le ${E.currency.name} commun : commerce simplifié, souveraineté monétaire partagée.`, 'tier');
+    recordEvent(this, {
+      family: 'union-monetaire-' + plan.neighbor.id, category: 'gouvernance', kind: 'tier', major: true,
+      title: `Naissance de l’${E.currency.union.name}`,
+      text: `${plan.neighbor.name} accepte de partager le ${E.currency.name}. Les marchands cessent de changer de pièces à la frontière ; les ministres des finances, eux, commencent à se disputer poliment.`,
+      actors: [], place: plan.neighbor.name,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    return { ok: true, plan, union: E.currency.union };
+  }
+  placeCounts(placeId) {
+    if (placeId === 'capital') return this.buildingCounts();
+    const st = this.settlementById(placeId);
+    return st ? this.settlementBuildingCounts(st) : {};
+  }
+  placeSpecialization(placeId) {
+    const place = this.placeById(placeId) || this.capitalPlace();
+    const fx = biomeEffects(place, this.planet());
+    const counts = this.placeCounts(placeId);
+    const scores = {
+      extraction: fx.stone * (1 + ((counts.mine || 0) + (counts.carriere || 0)) * 0.22),
+      agriculture: fx.food * (1 + (counts.ferme || 0) * 0.12),
+      foret: fx.wood * (1 + (counts.bucheron || 0) * 0.16),
+      commerce: fx.trade * (1 + ((counts.marche || 0) + (counts.entrepot || 0)) * 0.18),
+      savoir: fx.savoir * (1 + ((counts.universite || 0) + (counts.laboratoire || 0)) * 0.2),
+      industrie: (0.72 + fx.pieces * 0.28) * (1 + ((counts.fonderie || 0) + (counts.usine || 0)) * 0.24),
+    };
+    const [id, score] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0];
+    const labels = { extraction: 'Extraction', agriculture: 'Agriculture', foret: 'Forêt',
+      commerce: 'Commerce', savoir: 'Savoir', industrie: 'Industrie' };
+    return { id, label: labels[id], score, effects: fx, rareBiome: place.rareBiome || null };
+  }
+  chainStatus(placeId = 'capital') {
+    const E = this.ensureEconomyState();
+    const place = this.placeById(placeId) || this.capitalPlace();
+    const counts = this.placeCounts(placeId);
+    const stock = this.stockOf(placeId) || {};
+    const last = E.chains[placeId] || { output: {}, bottleneck: 'chaîne non mesurée', utilization: 0 };
+    const stages = Object.entries(PRODUCTION_CHAINS).map(([id, def]) => ({
+      id, ...def, facilities: def.buildings.reduce((n, t) => n + (counts[t] || 0), 0),
+      output: last.output?.[def.output] || 0,
+    }));
+    return { place, counts, stock, stages, specialization: this.placeSpecialization(placeId),
+      bottleneck: last.bottleneck || 'équilibrée', utilization: last.utilization || 0,
+      output: last.output || {}, day: last.day || null };
+  }
+  productionChainsTick() {
+    const E = this.ensureEconomyState();
+    const places = this.territoryPlaces(false);
+    for (const place of places) {
+      const stock = this.stockOf(place.id);
+      if (!stock) continue;
+      for (const r of ['minerai', 'metal', 'produits']) if (typeof stock[r] !== 'number') stock[r] = 0;
+      const counts = this.placeCounts(place.id);
+      const spec = this.placeSpecialization(place.id);
+      const fx = spec.effects;
+      let staffing = 1;
+      if (place.id === 'capital') {
+        const jobs = Math.max(1, this.jobsTotal());
+        const workforce = this.agents.filter(a => a.age >= 14 && a.age < 70).length
+          + (this.aggregatePop || 0) * 0.52;
+        staffing = Math.max(0.25, Math.min(1, workforce / jobs));
+      } else {
+        const st = this.settlementById(place.id);
+        const stats = this.settlementStats(st);
+        staffing = stats.jobs ? Math.max(0.25, Math.min(1, (st.pop * 0.52) / stats.jobs)) : 0.6;
+      }
+      const companyBoost = 1 + Math.min(0.14, E.companies
+        .filter(c => c.placeId === place.id && c.state !== 'faillite').length * 0.045);
+      const output = { minerai: 0, metal: 0, produits: 0 };
+      const extractionFacilities = (counts.mine || 0) * 1.7 + (counts.carriere || 0) * 0.42;
+      output.minerai = extractionFacilities * 58 * staffing * fx.stone * companyBoost
+        / (1 + extractionFacilities / 38);
+      stock.minerai += output.minerai;
+      let bottleneck = extractionFacilities ? 'équilibrée' : 'aucune extraction (mine ou carrière)';
+      let utilization = extractionFacilities ? 0.72 : 0;
+      const foundryCapacity = (counts.fonderie || 0) * 82 * staffing * companyBoost
+        * (this.has('electricite') ? 1.16 : 1);
+      if (foundryCapacity > 0) {
+        output.metal = Math.min(foundryCapacity, stock.minerai / 1.35, stock.bois / 0.45);
+        stock.minerai -= output.metal * 1.35;
+        stock.bois -= output.metal * 0.45;
+        stock.metal += output.metal;
+        utilization = Math.max(utilization, output.metal / foundryCapacity);
+        if (output.metal < foundryCapacity * 0.55)
+          bottleneck = stock.minerai < stock.bois ? 'minerai insuffisant pour les fonderies'
+            : 'bois de chauffe insuffisant';
+        else if (output.metal >= foundryCapacity * 0.96) bottleneck = 'capacité des fonderies saturée';
+        this.pollution = Math.min(4, (this.pollution || 0) + (counts.fonderie || 0) * 0.0016);
+      } else if ((counts.usine || 0) > 0) bottleneck = 'aucune fonderie pour alimenter les usines';
+      const factoryCapacity = (counts.usine || 0) * 138 * staffing * companyBoost
+        * (this.has('electricite') ? 1.2 : 1);
+      let factoryOutput = 0;
+      if (factoryCapacity > 0) {
+        factoryOutput = Math.min(factoryCapacity, stock.metal / 0.75, stock.bois / 0.35);
+        stock.metal -= factoryOutput * 0.75;
+        stock.bois -= factoryOutput * 0.35;
+        utilization = Math.max(utilization, factoryOutput / factoryCapacity);
+        if (factoryOutput < factoryCapacity * 0.55 && ['équilibrée', 'capacité des fonderies saturée'].includes(bottleneck)) bottleneck = 'métal insuffisant pour les usines';
+        else if (factoryOutput >= factoryCapacity * 0.96) bottleneck = 'capacité des usines saturée';
+        this.pollution = Math.min(4, (this.pollution || 0) + (counts.usine || 0) * 0.002);
+      }
+      const workshopCapacity = (counts.atelier || 0) * 44 * staffing * companyBoost;
+      let workshopOutput = 0;
+      if (workshopCapacity > 0) {
+        workshopOutput = Math.min(workshopCapacity, stock.bois / 0.8, stock.pierre / 0.35);
+        stock.bois -= workshopOutput * 0.8;
+        stock.pierre -= workshopOutput * 0.35;
+        utilization = Math.max(utilization, workshopOutput / Math.max(1, workshopCapacity));
+        if (!factoryCapacity && workshopOutput < workshopCapacity * 0.5)
+          if (bottleneck === 'équilibrée') bottleneck = 'bois ou pierre insuffisants pour les ateliers';
+      }
+      output.produits = factoryOutput + workshopOutput;
+      stock.produits += output.produits;
+      const cap = place.id === 'capital' ? this.stockCap()
+        : 1200 + (counts.grenier || 0) * 1000 + (counts.entrepot || 0) * 900 + place.pop * 6;
+      for (const r of ['minerai', 'metal', 'produits'])
+        if (stock[r] > cap) stock[r] = cap + (stock[r] - cap) * 0.82;
+      E.chains[place.id] = { day: this.day, output, bottleneck,
+        utilization: Math.max(0, Math.min(1, utilization)),
+        specialization: spec.id, specializationLabel: spec.label };
+    }
+    return E.chains;
+  }
+  companyCandidate() {
+    const E = this.ensureEconomyState();
+    const founders = new Set(E.companies.filter(c => c.state !== 'faillite').map(c => c.founderId));
+    return this.agents
+      .filter(a => a.age >= 20 && a.age < 72 && !founders.has(a.id))
+      .map(a => ({ agent: a, score: this.talentScores(a).commerce
+        + Math.min(35, (a.wealth || 0) * 0.35)
+        + (a.trait === 'ambitieux' ? 14 : 0)
+        + (['marchand', 'artisan', 'banquier'].includes(a.job) ? 10 : 0) }))
+      .sort((a, b) => b.score - a.score)[0] || null;
+  }
+  foundCompany(opts = {}) {
+    const E = this.ensureEconomyState();
+    const candidate = opts.agentId
+      ? { agent: this.agents.find(a => a.id === opts.agentId), score: 60 }
+      : this.companyCandidate();
+    const reasons = [];
+    if (!this.has('monnaie')) reasons.push('Technologie Monnaie requise.');
+    if (!opts.force && this.countryPop() < 120) reasons.push('Population du pays de 120 habitants requise.');
+    if (!candidate?.agent) reasons.push('Aucun notable marchand disponible pour fonder une compagnie.');
+    const cap = 1 + this.tierIdx + Math.floor(this.countryPop() / 1800);
+    if (!opts.force && E.companies.filter(c => c.state !== 'faillite').length >= cap)
+      reasons.push(`Le pays porte déjà ${cap} compagnies actives pour son échelle.`);
+    const encouragement = opts.player ? Math.round(70 + this.countryPop() * 0.08) : 0;
+    if (encouragement && this.res.pieces < encouragement)
+      reasons.push(`Il manque ${encouragement - Math.floor(this.res.pieces)} pièces d’encouragement public.`);
+    if (reasons.length) return { ok: false, reasons, cap, encouragement };
+    const founder = candidate.agent;
+    const placeId = opts.placeId && this.stockOf(opts.placeId) ? opts.placeId : 'capital';
+    const place = this.placeById(placeId) || this.capitalPlace();
+    const counts = this.placeCounts(placeId);
+    const sectorScores = Object.entries(COMPANY_SECTORS).map(([id, def]) => ({
+      id, score: def.buildings.reduce((n, t) => n + (counts[t] || 0) * 3, 0)
+        + (this.placeSpecialization(placeId).id === 'extraction' && id === 'mines' ? 5 : 0)
+        + (this.placeSpecialization(placeId).id === 'industrie' && id === 'fabriques' ? 5 : 0)
+        + (this.placeSpecialization(placeId).id === 'commerce' && id === 'commerce' ? 5 : 0)
+        + this.economyRoll() * 2,
+    })).sort((a, b) => b.score - a.score);
+    const sector = COMPANY_SECTORS[opts.sector] ? opts.sector : sectorScores[0].id;
+    if (encouragement) this.res.pieces -= encouragement;
+    const commerce = this.talentScores(founder).commerce;
+    const capital = Math.round(170 + (founder.wealth || 0) * 16 + commerce * 4.2
+      + this.countryPop() * 0.24 + encouragement * 1.4);
+    const company = {
+      id: 'compagnie-' + (E.seq++),
+      name: companyName(this.worldSeed ?? this.seed ?? 0, founder.name, sector, place.name, E.seq),
+      founderId: founder.id, founderName: founder.name, lineage: founder.lineage || null,
+      sector, placeId, placeName: place.name, foundedDay: this.day,
+      capital, wealth: capital, debt: 0,
+      employees: Math.max(4, Math.min(Math.round(this.countryPop() * 0.09), Math.round(10 + capital / 42))),
+      revenueMonthly: 0, profitMonthly: 0, influence: 0.05, state: 'privee',
+      laissezFaire: false, lossStreak: 0, lastActionDay: -9999, history: [],
+    };
+    E.companies.push(company);
+    E.lastCompanyDay = this.day;
+    founder.wealth = Math.max(0, (founder.wealth || 0) * 0.72);
+    this.pushLog(`🏢 ${founder.name} fonde ${company.name} (${COMPANY_SECTORS[sector].name.toLowerCase()}) avec ${capital.toLocaleString('fr-CA')} pièces et ${company.employees} employés.`, 'tier');
+    recordEvent(this, {
+      family: 'compagnie-' + company.id, category: 'gouvernance', kind: 'tier', major: true,
+      title: `Naissance de ${company.name}`,
+      text: `${founder.name} réunit associés, hangars et promesses pour fonder ${company.name}. Le pays découvre qu’une signature peut parfois peser autant qu’un décret.`,
+      actors: [founder.name], place: place.name,
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+    return { ok: true, company, encouragement, cap };
+  }
+  companyById(id) {
+    return this.ensureEconomyState().companies.find(c => c.id === id) || null;
+  }
+  companyActionPlan(id, action) {
+    const E = this.ensureEconomyState();
+    const company = this.companyById(id);
+    const reasons = [];
+    const defs = {
+      partenariat: { name: 'Partenariat public-privé', icon: '🤝',
+        desc: 'L’État investit et siège au conseil : dividendes, influence bornée, croissance modérée.' },
+      nationaliser: { name: 'Nationaliser', icon: '🏛️',
+        desc: 'Compensation au fondateur, profits au trésor, influence privée éteinte.' },
+      laisser: { name: 'Laisser faire', icon: '🌬️',
+        desc: 'Aucune tutelle : croissance et inégalités montent, le magnat devient un pouvoir.' },
+      taxer: { name: 'Taxe exceptionnelle', icon: '🧾',
+        desc: 'Prélèvement immédiat sur la fortune de la compagnie, confiance entamée.' },
+      pret: { name: 'Prêt bancaire public', icon: '🏦',
+        desc: 'Crédit du trésor ou des banques : la compagnie grandit, sa dette aussi.' },
+    };
+    const def = defs[action];
+    if (!company) reasons.push('Compagnie inconnue.');
+    if (!def) reasons.push('Décision inconnue.');
+    if (company?.state === 'faillite') reasons.push('Compagnie en faillite : plus rien à décider.');
+    if (company && this.day - (company.lastActionDay ?? -9999) < 180 && action !== 'laisser')
+      reasons.push('Décision récente sur cette compagnie : 180 jours entre deux interventions.');
+    let cost = 0, gain = 0;
+    if (company && action === 'partenariat') cost = Math.round(company.wealth * 0.12);
+    if (company && action === 'nationaliser') cost = Math.round(company.wealth * 0.42);
+    if (company && action === 'pret') cost = Math.round(company.wealth * 0.35);
+    if (company && action === 'taxer') gain = Math.round(company.wealth * 0.16);
+    if (cost && this.res.pieces < cost)
+      reasons.push(`Il manque ${cost - Math.floor(this.res.pieces)} pièces au trésor.`);
+    if (action === 'pret' && !this.bankCount() && !this.has('monnaie'))
+      reasons.push('Monnaie et banque requises pour prêter.');
+    return { ok: reasons.length === 0, reasons, company, action, def, cost, gain,
+      pending: E.pendingCompanyChoice?.companyId === id };
+  }
+  actOnCompany(id, action) {
+    const E = this.ensureEconomyState();
+    const plan = this.companyActionPlan(id, action);
+    if (!plan.ok) return { ok: false, reasons: plan.reasons, plan };
+    const company = plan.company;
+    const founder = this.agents.find(a => a.id === company.founderId);
+    if (plan.cost) this.res.pieces -= plan.cost;
+    if (action === 'partenariat') {
+      company.state = 'partenaire'; company.wealth += plan.cost * 0.8;
+      company.influence = Math.min(0.34, company.influence);
+      this.pushLog(`🤝 Partenariat avec ${company.name} : l’État investit ${plan.cost.toLocaleString('fr-CA')} pièces et borne son influence.`, 'joie');
+    } else if (action === 'nationaliser') {
+      company.state = 'nationalisee'; company.influence = 0.04;
+      if (founder) { founder.wealth += plan.cost * 0.08; founder.mood = Math.max(5, founder.mood - 12); }
+      this.inequality = Math.max(0, this.inequality - 0.04);
+      this.unrest = Math.min(100, (this.unrest || 0) + (this.laws.proprietePrivee ? 4 : 1));
+      this.pushLog(`🏛️ ${company.name} est nationalisée pour ${plan.cost.toLocaleString('fr-CA')} pièces de compensation.`, 'tier');
+    } else if (action === 'laisser') {
+      company.laissezFaire = true;
+      this.inequality = Math.min(1, this.inequality + 0.025);
+      this.pushLog(`🌬️ Laisser-faire pour ${company.name} : le magnat grandira sans tutelle.`, 'alerte');
+    } else if (action === 'taxer') {
+      company.wealth -= plan.gain;
+      this.res.pieces += plan.gain;
+      E.currency.confidence = Math.max(5, E.currency.confidence - 3);
+      this.pushLog(`🧾 Taxe exceptionnelle sur ${company.name} : +${plan.gain.toLocaleString('fr-CA')} pièces au trésor.`, 'info');
+    } else if (action === 'pret') {
+      const loan = this._addLoan('compagnie', company.name, plan.cost,
+        E.currency.policyRate + 0.03, 5, { companyId: company.id });
+      company.debt = (company.debt || 0) + plan.cost;
+      company.wealth += plan.cost;
+      company.loanId = loan.id;
+      this.pushLog(`🏦 Prêt public à ${company.name} : ${plan.cost.toLocaleString('fr-CA')} pièces, service ${Math.round(loan.monthly)} pièces/mois.`, 'info');
+    }
+    company.lastActionDay = this.day;
+    company.history.push({ day: this.day, action, cost: plan.cost, gain: plan.gain });
+    if (E.pendingCompanyChoice?.companyId === id) E.pendingCompanyChoice = null;
+    E.lastCompanyChoiceDay = this.day;
+    return { ok: true, company, plan };
+  }
+  companiesTick() {
+    const E = this.ensureEconomyState();
+    const cap = 1 + this.tierIdx + Math.floor(this.countryPop() / 1800);
+    if (this.has('monnaie') && this.countryPop() >= 160
+      && (this.countB('marche') || this.countB('atelier') || this.countB('banque'))
+      && E.companies.filter(c => c.state !== 'faillite').length < cap
+      && this.day - E.lastCompanyDay > 540 && this.economyRoll() < 0.34)
+      this.foundCompany();
+    const sanctions = this.ensurePoliticsState().assembly.sanctions;
+    const sanctionLevel = sanctions.level > 0 && sanctions.untilDay > this.day ? sanctions.level : 0;
+    const war = (this.wars || []).length > 0;
+    const dynasticLineages = new Set(this.activeTreaties()
+      .filter(t => t.clauses.includes('mariage'))
+      .map(t => t.marriage?.lineage || t.marriage?.localLineage).filter(Boolean));
+    for (const company of E.companies) {
+      if (company.state === 'faillite') continue;
+      const def = COMPANY_SECTORS[company.sector] || COMPANY_SECTORS.commerce;
+      const priceRatio = (E.market.prices[def.good] || def.margin)
+        / Math.max(0.01, MARKET_GOODS[def.good].base * E.currency.priceLevel);
+      const chain = E.chains[company.placeId];
+      const chainBoost = 1 + Math.min(0.22, (chain?.output?.[def.good] || 0) / 520);
+      const demand = Math.max(0.55, Math.min(1.45,
+        0.78 + Math.log10(Math.max(10, this.countryPop())) * 0.12
+        + this.politicsEffects().trade * 0.12));
+      let factor = demand * chainBoost * (0.82 + priceRatio * 0.2)
+        * this.economyEffects().credit;
+      if (sanctionLevel) factor *= Math.max(0.58, 1 - sanctionLevel * 0.13);
+      if (war) factor *= ['mines', 'fabriques'].includes(company.sector) ? 1.08 : 0.82;
+      if (company.lineage && dynasticLineages.has(company.lineage)) factor *= 1.07;
+      if (company.laissezFaire) factor *= 1.1;
+      if (company.state === 'nationalisee') factor *= 0.92;
+      if (E.crisis.phase === 'krach') factor *= 0.72;
+      const revenue = company.employees * (2.1 + (E.market.prices[def.good] || 1) * 1.25) * factor;
+      const debtService = E.loans
+        .filter(l => l.companyId === company.id && l.balance > 0)
+        .reduce((sum, l) => sum + l.monthly, 0);
+      const costs = revenue * (1 - def.margin) + company.employees * 0.52 + debtService;
+      const profit = revenue - costs;
+      company.revenueMonthly = revenue;
+      company.profitMonthly = profit;
+      company.wealth += profit;
+      company.lossStreak = profit < 0 ? (company.lossStreak || 0) + 1 : 0;
+      const founder = this.agents.find(a => a.id === company.founderId);
+      if (profit > 0) {
+        const tax = Math.min(180, profit * (this.laws.taxes / 100) * 0.34);
+        this.res.pieces += tax;
+        if (company.state === 'nationalisee') this.res.pieces += Math.min(220, profit * 0.42);
+        if (company.state === 'partenaire') this.res.pieces += Math.min(140, profit * 0.16);
+        if (founder) founder.wealth += Math.min(9, profit * 0.012);
+        company.employees = Math.min(Math.round(this.countryPop() * 0.22),
+          company.employees + Math.max(0, Math.round(profit / 95)));
+      } else {
+        company.employees = Math.max(2, company.employees - Math.max(1, Math.round(-profit / 110)));
+      }
+      company.influence = Math.max(0.02, Math.min(0.86, Math.max((company.influence || 0) * 0.985,
+        company.wealth / Math.max(1, company.wealth + this.res.pieces + this.treasuryCap() * 0.35)
+        + company.employees / Math.max(80, this.countryPop()) * 0.35)));
+      if (company.state === 'partenaire') company.influence = Math.min(0.34, company.influence);
+      if (company.state === 'nationalisee') company.influence = 0.04;
+      if (company.wealth < -50 || (company.lossStreak >= 6 && company.wealth < 80)) {
+        company.state = 'faillite';
+        company.employees = 0;
+        company.influence = 0;
+        if (founder) founder.wealth *= 0.45;
+        E.currency.confidence = Math.max(5, E.currency.confidence - 6);
+        this.unrest = Math.min(100, (this.unrest || 0) + 3);
+        this.pushLog(`🏚️ Faillite de ${company.name} : employés dispersés, créanciers furieux, fondateur ruiné.`, 'alerte');
+        recordEvent(this, {
+          family: 'faillite-' + company.id, category: 'gouvernance', kind: 'alerte', major: true,
+          title: `La chute de ${company.name}`,
+          text: `${company.founderName} voit ${company.name} s’effondrer après des mois de pertes. Les hangars se vident, mais le pays apprend ce que le crédit coûte quand la confiance s’en va.`,
+          actors: [company.founderName], place: company.placeName,
+          context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+        continue;
+      }
+      const threshold = Math.max(650, this.res.pieces * 0.78, this.treasuryCap() * 0.42);
+      if (!E.pendingCompanyChoice && company.state === 'privee'
+        && company.wealth > threshold && company.influence > 0.3
+        && this.day - E.lastCompanyChoiceDay > 720) {
+        E.pendingCompanyChoice = { companyId: company.id, sinceDay: this.day,
+          wealth: Math.round(company.wealth), threshold: Math.round(threshold) };
+        this.pushLog(`🏢 ${company.name} pèse ${Math.round(company.wealth).toLocaleString('fr-CA')} pièces, plus que le seuil du trésor : partenariat, nationalisation, taxe ou laisser-faire dans Monde → Économie.`, 'alerte');
+        recordEvent(this, {
+          family: 'magnat-' + company.id, category: 'gouvernance', kind: 'decision', major: true,
+          title: `${company.founderName}, magnat de ${company.placeName}`,
+          text: `${company.name} emploie ${company.employees} personnes et dépasse le seuil de richesse du trésor. Le conseil murmure qu’un décret ne suffit plus quand un carnet de commandes tient la ville.`,
+          actors: [company.founderName], place: company.placeName,
+          context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+      }
+    }
+  }
+  financeTick() {
+    const E = this.ensureEconomyState();
+    const C = E.currency;
+    // Service de la dette et créances, mensuel et borné.
+    for (const loan of E.loans) {
+      if (loan.balance <= 0) continue;
+      const interest = loan.balance * loan.rate / 12;
+      if (loan.kind === 'creance') {
+        const payment = Math.min(loan.balance + interest, loan.monthly);
+        this.res.pieces += payment;
+        loan.balance = Math.max(0, loan.balance + interest - payment);
+        if (loan.balance <= 0.01) { loan.balance = 0; loan.monthly = 0; }
+      } else if (loan.kind === 'souverain') {
+        const due = Math.min(loan.balance + interest, loan.monthly);
+        const paid = Math.min(this.res.pieces, due);
+        this.res.pieces -= paid;
+        loan.balance = Math.max(0, loan.balance + interest - paid);
+        if (paid < due - 0.01) {
+          C.confidence = Math.max(5, C.confidence - 2.5);
+          if (this.day % 180 < 30)
+            this.pushLog('🏦 Service de la dette difficile : les intérêts se capitalisent, la confiance baisse.', 'alerte');
+        }
+        if (loan.balance <= 0.01) { loan.balance = 0; loan.monthly = 0; }
+      } else if (loan.kind === 'compagnie') {
+        loan.balance = Math.max(0, loan.balance + interest - loan.monthly);
+        const company = this.companyById(loan.companyId);
+        if (company) company.debt = loan.balance;
+        if (loan.balance <= 0.01) { loan.balance = 0; loan.monthly = 0; }
+      }
+    }
+    E.loans = E.loans.filter(l => l.balance > 0.01 || this.day - l.startDay < 720);
+    const sanctions = this.ensurePoliticsState().assembly.sanctions;
+    const sanctionLevel = sanctions.level > 0 && sanctions.untilDay > this.day ? sanctions.level : 0;
+    const cycle = this.ensurePoliticsState().cycle;
+    const debtBurden = this.sovereignDebt()
+      / Math.max(1, this.treasuryCap() + this.countryPop() * 2);
+    const inflationTarget = Math.max(-0.01, Math.min(0.38,
+      0.018 + C.emissionPressure
+      + (C.policyRate < 0.025 ? 0.02 : 0)
+      - Math.max(0, C.policyRate - 0.05) * 0.55
+      + sanctionLevel * 0.008 + ((this.wars || []).length ? 0.007 : 0)
+      + Math.max(0, debtBurden - 0.45) * 0.035
+      - Math.max(0, C.confidence - 72) * 0.00035));
+    C.inflation += (inflationTarget - C.inflation) * 0.3;
+    C.priceLevel = Math.max(0.35, Math.min(12, C.priceLevel * (1 + C.inflation / 12)));
+    C.supplyIndex *= 1 + Math.max(-0.01, C.emissionPressure * 0.22 + C.inflation / 24);
+    C.emissionPressure *= 0.8;
+    const confidenceTarget = Math.max(8, Math.min(96,
+      58 + (this.ensurePoliticsState().reputation - 50) * 0.24
+      + Math.min(9, this.bankCount() * 2.2)
+      + (C.reserveRatio - 0.18) * 24
+      - Math.max(0, C.inflation - 0.06) * 95
+      - debtBurden * 17 - sanctionLevel * 5
+      - ((this.wars || []).length ? 5 : 0)
+      - cycle.corruption * 13
+      + (C.union.active ? 4 : 0)));
+    C.confidence += (confidenceTarget - C.confidence) * 0.16;
+    const companyLeverage = E.companies.filter(c => c.state !== 'faillite').length
+      ? E.companies.reduce((sum, c) => sum + (c.debt || 0) / Math.max(80, c.wealth), 0)
+        / Math.max(1, E.companies.filter(c => c.state !== 'faillite').length) : 0;
+    const risk = Math.max(0.04, Math.min(0.97,
+      0.16 + Math.max(0, C.inflation - 0.07) * 1.5
+      + Math.max(0, 55 - C.confidence) * 0.008
+      + debtBurden * 0.24 + companyLeverage * 0.16
+      + sanctionLevel * 0.055 + ((this.wars || []).length ? 0.05 : 0)
+      + (cycle.phase === 'decadence' ? 0.08 : cycle.phase === 'effondrement' ? 0.14 : 0)
+      - Math.max(0, C.reserveRatio - 0.18) * 0.35));
+    E.crisis.risk += (risk - E.crisis.risk) * 0.35;
+    if (E.crisis.phase === 'calme' && E.crisis.risk > 0.5 && this.has('monnaie')) {
+      E.crisis.phase = 'tension'; E.crisis.sinceDay = this.day;
+      this.pushLog(`🏦 Tension financière : risque de krach ${Math.round(E.crisis.risk * 100)} %. Réserves, garantie des dépôts ou resserrement peuvent encore éviter la panique.`, 'alerte');
+    } else if (E.crisis.phase === 'tension') {
+      if (E.crisis.risk < 0.42) {
+        E.crisis.phase = 'calme'; E.crisis.sinceDay = this.day;
+        this.pushLog('🏦 La tension financière retombe : les banques rouvrent leurs guichets sans file.', 'joie');
+      } else if (this.day - E.crisis.sinceDay >= 90
+        && (E.crisis.risk > 0.9 || (E.crisis.risk > 0.76 && this.economyRoll() < 0.24))) {
+        E.crisis.phase = 'krach'; E.crisis.sinceDay = this.day; E.crisis.lastCrashDay = this.day;
+        C.confidence = Math.max(5, C.confidence - 18);
+        const treasuryLoss = Math.min(this.res.pieces, this.res.pieces * 0.08 + this.countryPop() * 0.05);
+        this.res.pieces -= treasuryLoss;
+        for (const company of E.companies) if (company.state !== 'faillite') {
+          company.wealth *= 0.72;
+          company.employees = Math.max(2, Math.round(company.employees * 0.82));
+        }
+        this.unrest = Math.min(100, (this.unrest || 0) + 6);
+        this.marketShock('produits', 0.78, 180, 'krach financier');
+        this.marketShock('nourriture', 1.14, 180, 'ruée sur les vivres pendant le krach');
+        this.pushLog('📉 KRACH : compagnies dévaluées, confiance brisée, trésor entamé. Garantie, recapitalisation et réserves peuvent relever le pays — aucun game over.', 'alerte');
+        recordEvent(this, {
+          family: 'krach-' + this.day, category: 'gouvernance', kind: 'alerte', major: true,
+          title: 'Le jour où les guichets ont fermé',
+          text: `La confiance dans le ${C.name} s’effondre après des mois de tension annoncée. Les compagnies perdent un quart de leur valeur, mais les greniers, les lignées et les routes demeurent : le relèvement commence par des décisions, pas par un miracle comptable.`,
+          actors: [], place: 'Capitale',
+          context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+      }
+    } else if (E.crisis.phase === 'krach' && this.day - E.crisis.sinceDay >= 180) {
+      E.crisis.phase = 'reprise'; E.crisis.sinceDay = this.day;
+      this.pushLog('🌅 Reprise financière : le crédit revient prudemment, les compagnies réembauchent.', 'joie');
+    } else if (E.crisis.phase === 'reprise' && this.day - E.crisis.sinceDay >= 180) {
+      E.crisis.phase = 'calme'; E.crisis.sinceDay = this.day;
+    }
+  }
+  economyTick() {
+    if (this.day % 30 !== 0) return;
+    this.ensureEconomyState();
+    this.productionChainsTick();
+    this.financeTick();
+    this.updateMarket();
+    this.companiesTick();
+  }
+
+
   // ---------- diplomatie, guerre, alertes (décisions Pablo 2026-12-30) ----------
   // Conquêtes et alliances possibles ; on peut perdre des territoires,
   // jamais la partie. Alertes graduées avant toute perte majeure.
@@ -5970,6 +6967,28 @@ export class Sim {
     if (['decadence', 'effondrement'].includes(politics.cycle.phase))
       out.push({ level: politics.cycle.phase === 'effondrement' ? 3 : 2,
         text: `${CYCLE_PHASES[politics.cycle.phase].icon} ${CYCLE_PHASES[politics.cycle.phase].name} : corruption ${Math.round(politics.cycle.corruption * 100)} %, inégalités ${Math.round(this.inequality * 100)} %. Réforme, redistribution ou mécénat dans Monde → Politique mondiale.` });
+    const economy = this.ensureEconomyState();
+    if (this.has('monnaie') && economy.currency.inflation > 0.24)
+      out.push({ level: 3, text: `🪙 Inflation galopante (${Math.round(economy.currency.inflation * 100)} %/an) : resserrer le crédit, renforcer les réserves ou cesser d’émettre dans Monde → Économie.` });
+    else if (this.has('monnaie') && economy.currency.inflation > 0.11)
+      out.push({ level: 2, text: `🪙 Inflation élevée (${Math.round(economy.currency.inflation * 100)} %/an) : les prix du marché mondial montent plus vite que les salaires.` });
+    if (economy.crisis.phase === 'tension')
+      out.push({ level: 2, text: `🏦 Tension financière (risque de krach ${Math.round(economy.crisis.risk * 100)} %) : réserves, garantie des dépôts ou resserrement avant la panique.` });
+    else if (economy.crisis.phase === 'krach')
+      out.push({ level: 3, text: '📉 Krach financier en cours : recapitaliser ou garantir les dépôts dans Monde → Économie pour relever le crédit.' });
+    const debtService = this.debtServiceMonthly();
+    if (debtService > Math.max(45, this.countryPop() * 0.09))
+      out.push({ level: 2, text: `🏦 Service de la dette lourd (${Math.round(debtService)} pièces/mois, dette ${Math.round(this.sovereignDebt()).toLocaleString('fr-CA')}) : rembourser ou croître avant que les intérêts ne mangent le trésor.` });
+    if (economy.pendingCompanyChoice) {
+      const company = this.companyById(economy.pendingCompanyChoice.companyId);
+      if (company) out.push({ level: 2, text: `🏢 ${company.name} dépasse le seuil de richesse du trésor (${Math.round(company.wealth).toLocaleString('fr-CA')} pièces, influence ${Math.round(company.influence * 100)} %) : partenariat, nationalisation, taxe ou laisser-faire dans Monde → Économie.` });
+    }
+    for (const place of this.territoryPlaces(false)) {
+      const chain = economy.chains[place.id];
+      if (chain && chain.bottleneck && chain.bottleneck !== 'équilibrée'
+        && (this.placeCounts(place.id).usine || this.placeCounts(place.id).fonderie))
+        out.push({ level: 1, text: `🏭 Chaîne de production à ${place.name} : ${chain.bottleneck}. Convois d’intrants ou nouvel atelier dans Monde → Économie.` });
+    }
     if (this.wars?.length) {
       const w = this.ensureWarShape(this.wars[0]);
       out.push({ level: w.supply < 0.35 || w.progress < -1.5 ? 3 : 2,
@@ -6005,6 +7024,7 @@ export class Sim {
       living: this.ensureLivingState(), disasterShock: this._disasterShock || 0,
       people: this.ensurePeopleState(),
       politics: this.ensurePoliticsState(),
+      economy: this.ensureEconomyState(),
     });
   }
   static deserialize(json) {
@@ -6128,6 +7148,11 @@ export class Sim {
     s.politics = (d.politics && typeof d.politics === 'object') ? d.politics : null;
     if (s.politics) s.politics._ready = false;
     s.ensurePoliticsState();
+    // Phase 5 : anciennes sauvegardes complétées (marché, monnaie,
+    // chaînes depuis les bâtiments, aucune compagnie inventée).
+    s.economy = (d.economy && typeof d.economy === 'object') ? d.economy : null;
+    if (s.economy) s.economy._ready = false;
+    s.ensureEconomyState();
     s._disasterShock = d.disasterShock || 0;
     delete s.disasterShock;
     delete s.rngState; delete s.lawShock; delete s.stagnation; delete s.aggregateMood;

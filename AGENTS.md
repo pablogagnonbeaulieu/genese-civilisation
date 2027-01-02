@@ -284,3 +284,35 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
   effondrement partiel sans game over.
 - Tests : `npm run test:phase4`. Phase 5 branchera économie
   profonde sur traités, sanctions, tributs et cycles.
+
+## Économie profonde — Phase 5 feuille de route (2027-01-01)
+- **Module pur** : `src/economy.js` définit biens du marché,
+  chaînes, secteurs de compagnies, décisions bancaires et noms
+  procéduraux monnaie/banque/compagnie. `sim.js` possède l'état
+  (`this.economy`, sérialisé : marché prix/historique/chocs/ordres,
+  monnaie, prêts, chaînes par lieu, compagnies, choix magnat en
+  attente, crise) ; `ensureEconomyState()` complète les anciennes
+  sauvegardes avec garde `_ready` — dans `deserialize`, remettre
+  `_ready = false` avant l'appel. Tirages économie sur RNG
+  indépendant (`economyRoll`). Attention : la méthode quotidienne
+  s'appelle `economyDaily(workers)`, jamais `economy` (collision
+  avec l'état).
+- **Marché** : `updateMarket` mensuel, saut immédiat quand
+  sanctions/guerres augmentent (`lastSanctionLevel/lastWarCount`),
+  effets bornés via `economyEffects()` — ne pas regonfler sans
+  relancer `tests/progression.mjs` (spam doit rester Colonie).
+  Ordres par convois réels : `marketTradePlan/executeMarketTrade`,
+  import voisin seulement avec `opts.marketImport`, vente payée à
+  la livraison dans `transportTick` via `transport.market`.
+- **Monnaie/banque** : inflation cible selon émission, taux,
+  confiance, sanctions, guerre, dette ; risque de krach lissé par
+  paliers (tension annoncée avant krach, jamais de surprise).
+  Dette souveraine et créances dans `economy.loans` avec service
+  mensuel ; monnaie unique par `proposeCurrencyUnion`.
+- **Chaînes/compagnies** : stocks intermédiaires minerai/métal/
+  produits par lieu (plafond ½ stockCap à la capitale), goulot
+  prioritaire amont (extraction avant métal) ; influence des
+  compagnies cumulative à décroissance lente, seuil magnat =
+  richesse > trésor et influence > 34 %.
+- Tests : `npm run test:phase5`. Phase 6 branchera futur sur
+  compagnies, chaînes, banques et marché.
