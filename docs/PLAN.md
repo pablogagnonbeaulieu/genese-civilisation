@@ -1291,3 +1291,81 @@ religions et lignées augmentées ; mystères planétaires sur
 planètes sœurs et terres rares ; arc 100 M sur urbanisme extrême,
 colonies hors-planète et cohortes ; assistant conseiller sur
 alertes, IA déployée et objectifs de saison.
+
+### Phase 7 — Âme du jeu (2027-01-01, points 33, 35, 46, 50) — feuille de route complétée
+
+Dernière phase : les 28 fonctionnalités choisies par Pablo sont livrées
+en 7 phases. Module pur `src/soul.js`, état `this.soul` sérialisé,
+tirages sur RNG indépendant (`soulRoll`), UI Monde → Âme du jeu.
+
+- **33. Prophéties** : 8 familles conditionnelles (famine, épidémie,
+  révolte, guerre, espèce, IA, âge d'or, héritier) annoncées par un
+  oracle ou un prophète notable de talent foi, échéance datée 1-3 ans,
+  trois interprétations (littérale, politique, foi), moyen de déjouer
+  explicite. Réponses : se préparer (effets concrets : grain, quarantaine,
+  apaisement, garde-fous IA, protection d'espèce), défier, embrasser.
+  Issues : accomplie, amortie, déjouée, dissipée — jamais de punition
+  arbitraire, effets bornés faveur/foi/agitation/savoir, chronique
+  personnalisée (population, moral, taxes, trésor, langue).
+- **35. Mystères planétaires** : 5 vérités déterministes par graine
+  (Jardin orbital, Première Cité engloutie, Signal de l'étoile sœur,
+  Mer sous la mer, Bibliothèque de glace — Kali-42), enquête en
+  4 étapes (signal, ruine, artefact, révélation) avec prérequis,
+  coûts et deux choix par étape, sites liés terres rares / fond marin /
+  planète sœur Phase 6, révélation publiée ou gardée secrète avec
+  bonus durable borné (recherche, nourriture ou commerce).
+- **46. Arc 100 millions prouvé** : mégalopoles-cohortes dès Nation +
+  Architecture extrême (capacité initiale 400 000, max 24, densification
+  ×2,6, investissements services/nourriture, dégradation lente sans
+  entretien, taxes/savoir/industrie proportionnels), comptées dans
+  `countryPop()`, croissance logistique bornée −2 % à +6,8 %/an selon
+  services, nourriture, alphabétisation, IA, urbanisme extrême, unrest,
+  inflation et difficulté. Paliers datés Nation 10 k → Planète 35 k →
+  100 k → 1 M → 10 M → 50 M → 100 M, mode planétaire à 100 M.
+- **50. Ministre conseiller** : analyse le pays réel (grain, logement,
+  services, épidémie, espèce, inflation, dette, éducation, prophétie,
+  mystère, mégalopoles, audit IA), propositions chiffrées et argumentées,
+  acceptation = vraie action existante, refus répétés appris (type écarté
+  720 jours), branché sur l'IA Phase 6 si déployée, jamais d'action
+  sans accord du joueur.
+
+Critère d'acceptation mesuré (`npm run test:phase7`, 58 vérifications) :
+prophétie de famine déjouée par préparation + greniers pleins, prophétie
+de révolte accomplie mais amortie ; mystère Kali-42 « La Bibliothèque de
+glace » enquêté en 4 étapes jusqu'à révélation publiée, bonus recherche
+×1,120, même graine = même mystère ; bot équilibré mature de 35 003
+habitants à plus de 100 M en ~198 ans de simulation (8 mégalopoles,
+plus de 100 investissements, auto-financé par taxes et industrie des
+cohortes) — Cent mille âmes an 39, Premier million an 95, Dix millions
+an 147, Cinquante millions an 183, Mode planétaire an 199 — en ~0,12 s,
+120 mois supplémentaires à 100 M bornés, agents toujours ≤ 1 200 ;
+négligence services/nourriture punie en croissance ; conseiller :
+réserves critiques → achat de grain accepté produit l'effet annoncé,
+deux refus appris ; migration ancienne sauvegarde sans `soul` sans
+perte, mystère régénéré depuis la graine ; 720 jours en ~0,17 s.
+Playtests Chromium mobile 390×844 et bureau 1280×860, parcours par
+boutons UI (analyse du conseiller acceptée, oracle consulté + réponse
+préparer, mystère étape 1, mégalopole Port-Aurores fondée et densifiée
+à 1,04 M de capacité), 2 boucles de captures regardées — débordement
+des boutons mégalopole et libellé de réponse corrigés entre boucles —
+zéro erreur console.
+
+Vérifications : suites vertes npm test, phase1 (44), phase2 (51),
+phase3 (58), phase4 (60), phase5 (64), phase6 (63), phase7 (58),
+gameplay (spam logement 20 ans : pop 91, toujours Colonie), 30 points,
+PWA, planète jouable, graines-biomes-rivaux (645), planète. Événements :
+échec préexistant « histoires trop semblables », 5 textes partagés A/D,
+identique à la base Phase 6 mesurée en worktree — pas une régression.
+
+Limites honnêtes : l'arc 100 M est prouvé depuis un état mature Planète
+par politique de bot mensuelle, pas encore par une partie humaine
+complète de la colonie à 100 M ; les mégalopoles sont des cohortes
+gouvernées (capacité/services/nourriture), pas des cartes bâtissables
+bâtiment par bâtiment ; une prophétie naturelle reste rare (consultation
+manuelle toujours possible) ; le conseiller propose et exécute des
+actions existantes, il ne joue pas à la place du joueur ; vrai
+pincement iOS et verdict iPhone de Pablo restent la preuve tactile finale.
+
+**Feuille de route 28 points / 7 phases : complétée.** Prochaine étape :
+le verdict de joueur de Pablo sur l'app installée, avant tout nouveau
+chantier.

@@ -119,6 +119,25 @@ Depuis la Phase 6 (2027-01-01), Monde → **Futur** ouvre la fin d'arc :
   après un choix de société — santé publique encadrée, marché libre
   inégalitaire ou interdiction.
 
+## Âme du jeu
+
+Depuis la Phase 7 (2027-01-01), Monde → **Âme du jeu** clôt la feuille
+de route des 28 fonctionnalités :
+
+- **Prophéties** : un oracle annonce un événement daté et conditionnel,
+  avec trois interprétations. Prépare-toi, défie le présage ou
+  embrasse-le : la chronique dira s'il s'est accompli, amorti ou déjoué.
+- **Mystère de la graine** : chaque planète cache une vérité (ruine
+  engloutie, bibliothèque de glace, signal d'une étoile sœur…).
+  Quatre étapes d'enquête, puis publier la révélation ou la garder.
+- **Arc 100 millions** : fonde des mégalopoles-cohortes, densifie-les,
+  tiens leurs services et leur nourriture, et vise le mode planétaire
+  à 100 000 000 d'habitants — prouvé par bot en ~198 ans depuis
+  l'échelle Planète.
+- **Ministre conseiller** : il lit ton pays réel et propose des
+  décisions chiffrées. Rien ne se fait sans ton accord, et il apprend
+  de tes refus.
+
 ## Placement hybride
 
 Tu es un dieu qui place ses pions, pas un urbaniste condamné au clic par clic :

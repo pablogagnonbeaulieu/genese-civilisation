@@ -350,3 +350,28 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
   augmentation, interdiction respectée.
 - Tests : `npm run test:phase6`. Phase 7 branchera âme du jeu
   sur prophéties, mystères, arc 100 M et conseiller.
+
+## Âme du jeu — Phase 7 feuille de route (2027-01-01, dernière)
+- **Module pur** : `src/soul.js` définit familles de prophéties,
+  paliers d'arc, vérités et étapes du mystère, noms procéduraux.
+  `sim.js` possède l'état (`this.soul`, sérialisé : prophéties +
+  historique, mystère, arc/mégalopoles/paliers, conseiller) ;
+  `ensureSoulState()` complète les anciennes sauvegardes avec garde
+  `_ready` — dans `deserialize`, remettre `_ready = false` avant
+  l'appel. Tirages âme sur RNG indépendant (`soulRoll`).
+- **Prophéties** : conditionnelles et datées, trois interprétations,
+  moyen de déjouer explicite, issues accomplie/amortie/déjouée/
+  dissipée, effets bornés — jamais de punition arbitraire déguisée
+  en destin. Textes de chronique personnalisés avec l'état du monde.
+- **Mystère** : déterministe par graine, 4 étapes avec prérequis,
+  révélation publiée ou secrète, bonus borné via `soulEffects()`.
+- **Arc 100 M** : mégalopoles-cohortes comptées dans `countryPop()`,
+  croissance logistique bornée, dégradation services/nourriture sans
+  entretien, taxes/industrie proportionnelles. Ne jamais simuler la
+  population en agents ; coût mensuel borné par le nombre de
+  mégalopoles (max 24).
+- **Conseiller** : propositions depuis le pays réel, acceptation =
+  vraie action existante, refus appris, jamais d'action sans accord.
+- Tests : `npm run test:phase7` (58 vérifications, arc 100 M par bot).
+  Feuille de route 28 points / 7 phases complétée — aucun nouveau
+  chantier sans demande explicite de Pablo.
