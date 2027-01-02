@@ -22,6 +22,8 @@ import { MARKET_GOODS, PRODUCTION_CHAINS, COMPANY_SECTORS, BANK_ACTIONS, currenc
 export { MARKET_GOODS, PRODUCTION_CHAINS, COMPANY_SECTORS, BANK_ACTIONS };
 import { URBAN_FORMS, MISSION_TYPES, AI_LEVELS, AI_POLICIES, TRANSHUMAN_POLICIES, AUGMENTATIONS, solarSystem, aiName, futureRoll } from './future.js';
 export { URBAN_FORMS, MISSION_TYPES, AI_LEVELS, AI_POLICIES, TRANSHUMAN_POLICIES, AUGMENTATIONS };
+import { PROPHECY_KINDS, ARC_MILESTONES, MYSTERY_STAGES, generateMystery, oracleName, megalopolisName, advisorName, soulRoll } from './soul.js';
+export { PROPHECY_KINDS, ARC_MILESTONES, MYSTERY_STAGES };
 
 export const MAX_AGENTS = 1200;
 
@@ -367,6 +369,7 @@ export class Sim {
     this.politics = null; // Phase 4 : traités, campagnes, assemblée, cycles
     this.economy = null; // Phase 5 : marché, monnaie/banque, chaînes, compagnies
     this.future = null; // Phase 6 : urbanisme extrême, espace, IA, transhumanisme
+    this.soul = null; // Phase 7 : prophéties, mystère, arc 100 M, conseiller
     this._nextPlaceSeq = 1;
     this.parties = []; this.prodigies = []; this.awards = []; this.wars = [];
     this._lastAwardYear = 0; this._lastElectionYear = 0;
@@ -419,6 +422,7 @@ export class Sim {
     this.ensurePoliticsState();
     this.ensureEconomyState();
     this.ensureFutureState();
+    this.ensureSoulState();
     this.wonders = {}; // id -> {progress 0..1, built, day}
     this.regime = null; // constitution choisie à l'échelle Ville
     this.traditions = []; this.pendingTradition = null;
@@ -1697,6 +1701,7 @@ export class Sim {
     this.politicsTick();
     this.economyTick();
     this.futureTick();
+    this.soulTick();
     this.wonderTick();
     tickEvents(this);
     this.calendarTick();
@@ -1923,6 +1928,9 @@ export class Sim {
     savoir *= futureFx.research;
     pieces *= futureFx.trade;
     food *= 1 + (futureFx.production - 1) * 0.35;
+    // Phase 7 : révélation du mystère, bonus borné et permanent.
+    const soulFx = this.soulEffects();
+    savoir *= soulFx.research; pieces *= soulFx.trade; food *= soulFx.food;
     wood *= 1 + (futureFx.production - 1) * 0.3;
     stone *= 1 + (futureFx.production - 1) * 0.3;
     const cohort = this.cohortFlows();
@@ -4775,7 +4783,10 @@ export class Sim {
       });
     }
   }
-  countryPop() { return this.pop + Math.round((this.settlements || []).reduce((sum, st) => sum + st.pop, 0)); }
+  countryPop() {
+    const mega = (this.soul?.arc?.megalopolises || []).reduce((sum, m) => sum + (m.pop || 0), 0);
+    return this.pop + Math.round((this.settlements || []).reduce((sum, st) => sum + st.pop, 0) + mega);
+  }
 
   // ---------- personnages d'exception : talents, rôles, institutions ----------
   talentScores(a) {
@@ -7039,6 +7050,15 @@ export class Sim {
       out.push({ level: 1, text: `🤖 Dérive IA à surveiller : ${future.ai.name}, ${Math.round(future.ai.drift * 100)} %. Audit ou garde-fous dans Monde → Futur.` });
     if (this.has('biotechnologie') && !future.transhuman.decided)
       out.push({ level: 1, text: '🧬 Biotechnologie prête : le choix de société transhumaniste attend dans Monde → Futur.' });
+    const soul = this.ensureSoulState();
+    for (const pr of soul.prophecies)
+      out.push({ level: pr.deadlineDay - this.day < 180 ? 2 : 1,
+        text: `${PROPHECY_KINDS[pr.kind].icon} Prophétie de ${pr.oracle} : « ${pr.title} » — échéance an ${Math.floor(pr.deadlineDay / 360) + 1}, ${pr.response ? 'réponse : ' + pr.response : 'sans réponse du pouvoir'}. Monde → Âme du jeu.` });
+    if (soul.mystery.stage > 0 && !soul.mystery.revealed)
+      out.push({ level: 1, text: `${soul.mystery.icon} Mystère « ${soul.mystery.title} » : étape ${soul.mystery.stage + 1}/4, ${MYSTERY_STAGES[soul.mystery.stage].name.toLowerCase()} attend ton enquête.` });
+    for (const prop of soul.advisor.proposals)
+      out.push({ level: prop.urgency >= 3 ? 2 : 1,
+        text: `🧭 ${soul.advisor.name} propose : ${prop.title} — ${prop.effectText} À accepter ou refuser dans Monde → Âme du jeu.` });
     if (this.wars?.length) {
       const w = this.ensureWarShape(this.wars[0]);
       out.push({ level: w.supply < 0.35 || w.progress < -1.5 ? 3 : 2,
@@ -7504,6 +7524,685 @@ export class Sim {
     }
   }
 
+
+  // ---------- Phase 7 : âme du jeu ----------
+  ensureSoulState() {
+    if (!this.soul || typeof this.soul !== 'object') this.soul = {};
+    const S = this.soul;
+    if (S._ready && S.mystery && S.arc && S.advisor) return S;
+    S.seq = S.seq || 1;
+    S.rollSeq = S.rollSeq || 0;
+    S.prophecies = Array.isArray(S.prophecies) ? S.prophecies : [];
+    S.prophecyHistory = Array.isArray(S.prophecyHistory) ? S.prophecyHistory : [];
+    S.lastProphecyDay = S.lastProphecyDay ?? -9999;
+    S.oracleSalt = S.oracleSalt || 0;
+    if (!S.mystery || !S.mystery.truthId) S.mystery = generateMystery(this.worldSeed ?? this.seed ?? 0);
+    S.mystery.stage = Math.max(0, Math.min(4, S.mystery.stage || 0));
+    S.mystery.choices = Array.isArray(S.mystery.choices) ? S.mystery.choices : [];
+    S.arc = S.arc && typeof S.arc === 'object' ? S.arc : {};
+    S.arc.megalopolises = Array.isArray(S.arc.megalopolises) ? S.arc.megalopolises : [];
+    S.arc.milestones = S.arc.milestones && typeof S.arc.milestones === 'object' ? S.arc.milestones : {};
+    S.arc.planetaryMode = !!S.arc.planetaryMode;
+    S.arc.planetaryDay = S.arc.planetaryDay ?? null;
+    S.arc.lastInvestDay = S.arc.lastInvestDay ?? -9999;
+    S.advisor = S.advisor && typeof S.advisor === 'object' ? S.advisor : {};
+    S.advisor.name = S.advisor.name || null;
+    S.advisor.proposals = Array.isArray(S.advisor.proposals) ? S.advisor.proposals : [];
+    S.advisor.history = Array.isArray(S.advisor.history) ? S.advisor.history : [];
+    S.advisor.refusedKinds = S.advisor.refusedKinds && typeof S.advisor.refusedKinds === 'object'
+      ? S.advisor.refusedKinds : {};
+    S.advisor.accepted = S.advisor.accepted || 0;
+    S.advisor.refused = S.advisor.refused || 0;
+    S.advisor.lastDay = S.advisor.lastDay ?? -9999;
+    S._ready = true;
+    return S;
+  }
+  soulRoll() {
+    const S = this.ensureSoulState();
+    S.rollSeq = (S.rollSeq || 0) + 1;
+    return soulRoll(`${this.worldSeed ?? this.seed ?? 0}:${this.day}`, S.rollSeq);
+  }
+  soulChronicle(family, title, text, kind = 'tier') {
+    this.pushLog(title, kind === 'alerte' ? 'alerte' : 'joie');
+    recordEvent(this, { family, category: 'gouvernance', kind, major: true,
+      title, text, actors: [], place: 'Capitale',
+      context: { pop: this.countryPop(), season: this.season(), tier: this.tier.id } });
+  }
+  soulEffects() {
+    const S = this.ensureSoulState();
+    const bonus = S.mystery.revealed ? (S.mystery.bonus || {}) : {};
+    const published = S.mystery.publishChoice === 'publier' ? 1 : 0.82;
+    return {
+      research: 1 + ((bonus.research || 1) - 1) * published,
+      trade: 1 + ((bonus.trade || 1) - 1) * published,
+      food: 1 + ((bonus.food || 1) - 1) * published,
+      mood: (bonus.mood || 0) * published,
+    };
+  }
+
+  // --- 33. Prophéties conditionnelles ---
+  prophecyMetric(kind) {
+    const outbreak = this.activeOutbreak();
+    const species = this.ensureLivingState().species
+      .filter(sp => sp.discovered && !sp.extinct && this.playerOnContinent(sp.continentId));
+    const lineages = this.lineageSummaries ? this.lineageSummaries(10) : [];
+    switch (PROPHECY_KINDS[kind]?.metric) {
+      case 'foodDays': return this.pop > 0 ? this.res.nourriture / (this.pop * 0.62) : 999;
+      case 'cases': return outbreak
+        ? Object.values(outbreak.places).reduce((sum, x) => sum + x.cases, 0) : 0;
+      case 'unrest': return this.unrest || 0;
+      case 'hostility': return Math.max(0, ...(this.neighbors || [])
+        .filter(n => !n.annexed).map(n => -n.relation), 0);
+      case 'speciesHealth': return species.length
+        ? Math.min(...species.map(sp => this.speciesHealth(sp))) : 1;
+      case 'aiDrift': return this.ensureFutureState().ai.drift || 0;
+      case 'mood': return this.avgMood ?? 60;
+      case 'lineagePrestige': return lineages.length
+        ? Math.max(...lineages.map(l => l.prestige || 0)) : 0;
+      default: return 0;
+    }
+  }
+  prophecyCandidates() {
+    const out = [];
+    const foodDays = this.prophecyMetric('famine');
+    if (foodDays < 70) out.push(['famine', 3 - foodDays / 40]);
+    if (this.activeOutbreak()) out.push(['epidemie', 2.6]);
+    if ((this.unrest || 0) > 22) out.push(['revolte', 1 + this.unrest / 30]);
+    if (this.prophecyMetric('guerre') > 25) out.push(['guerre', 1.6]);
+    if (this.prophecyMetric('espece') < 0.45) out.push(['espece', 1.8]);
+    if ((this.ensureFutureState().ai.level || 0) && this.prophecyMetric('ia') > 0.2)
+      out.push(['ia', 1.7]);
+    if ((this.avgMood ?? 60) > 62 && this.countryPop() > 120) out.push(['ageor', 1.1]);
+    if (this.prophecyMetric('heritier') > 30) out.push(['heritier', 1.0]);
+    if (!out.length) out.push([this.countryPop() > 160 ? 'ageor' : 'heritier', 0.6]);
+    return out.sort((a, b) => b[1] - a[1]);
+  }
+  consultOracle(opts = {}) {
+    const S = this.ensureSoulState();
+    const reasons = [];
+    if (S.prophecies.length >= 2) reasons.push('Deux prophéties attendent déjà leur échéance.');
+    if (!opts.free && this.day - S.lastProphecyDay < 300)
+      reasons.push('L’oracle se tait encore : une prophétie par an environ.');
+    const cost = opts.free ? {} : { foi: 18, pieces: 30 + this.tierIdx * 25 };
+    for (const [r, c] of Object.entries(cost))
+      if ((this.res[r] || 0) < c) reasons.push(`Il manque ${Math.ceil(c - (this.res[r] || 0))} ${r} pour l’offrande.`);
+    if (reasons.length) return { ok: false, reasons };
+    for (const [r, c] of Object.entries(cost)) this.res[r] -= c;
+    const candidates = this.prophecyCandidates()
+      .filter(([kind]) => !S.prophecies.some(p => p.kind === kind));
+    const kind = opts.kind && PROPHECY_KINDS[opts.kind] ? opts.kind
+      : (candidates[0]?.[0] || 'ageor');
+    const def = PROPHECY_KINDS[kind];
+    const prophet = this.topTalents ? this.topTalents(16).find(e => e.talent === 'foi')?.agent : null;
+    S.oracleSalt++;
+    const oracle = prophet?.name || oracleName(this.worldSeed ?? this.seed ?? 0, S.oracleSalt);
+    const years = 1 + Math.floor(this.soulRoll() * 3); // échéance 1 à 3 ans, annoncée
+    const prophecy = {
+      id: 'prophetie-' + (S.seq++), kind, title: def.name, oracle,
+      prophetId: prophet?.id || null, announcedDay: this.day,
+      deadlineDay: this.day + years * 360, years,
+      omen: def.omen, avert: def.avert,
+      interpretations: [
+        `Lecture littérale : ${def.name.toLowerCase()} avant l’an ${Math.floor((this.day + years * 360) / 360) + 1}.`,
+        `Lecture politique : les factions s’en serviront, quoi qu’il arrive.`,
+        `Lecture de foi : le destin propose, le peuple dispose.`,
+      ],
+      metricAtAnnounce: this.prophecyMetric(kind),
+      threshold: def.threshold, response: null, preparedness: 0,
+      status: 'active',
+    };
+    S.prophecies.push(prophecy);
+    S.lastProphecyDay = this.day;
+    this.soulChronicle('prophetie-' + prophecy.id,
+      `${def.icon} Prophétie de ${oracle} : « ${def.name} »`,
+      `${oracle} annonce, devant ${this.countryPop().toLocaleString('fr-CA')} âmes et un moral de ${Math.round(this.avgMood ?? 60)} % : quand ${def.omen}, alors « ${def.name.toLowerCase()} » — échéance an ${Math.floor(prophecy.deadlineDay / 360) + 1}, taxes à ${this.laws.taxes} %, trésor de ${Math.round(this.res.pieces).toLocaleString('fr-CA')} pièces. Trois lectures circulent déjà dans la langue ${this.cultureOf?.('capital')?.language || 'du pays'}. Le destin propose ; ${def.avert.toLowerCase()}`);
+    return { ok: true, prophecy };
+  }
+  respondProphecy(id, response) {
+    const S = this.ensureSoulState();
+    const pr = S.prophecies.find(p => p.id === id) || S.prophecies[0];
+    if (!pr) return { ok: false, reasons: ['Aucune prophétie active.'] };
+    if (!['preparer', 'defier', 'embrasser'].includes(response))
+      return { ok: false, reasons: ['Réponse inconnue : preparer, defier ou embrasser.'] };
+    if (pr.response) return { ok: false, reasons: ['Le pouvoir a déjà répondu à cette prophétie.'] };
+    const scale = 1 + this.tierIdx * 0.6;
+    if (response === 'preparer') {
+      const cost = { pieces: Math.round(90 * scale), bois: Math.round(40 * scale) };
+      const missing = Object.entries(cost).filter(([r, c]) => (this.res[r] || 0) < c);
+      if (missing.length) return { ok: false, reasons: ['Il manque : ' + missing.map(([r, c]) => `${Math.ceil(c - this.res[r])} ${r}`).join(', ') + '.'] };
+      for (const [r, c] of Object.entries(cost)) this.res[r] -= c;
+      pr.preparedness = 1;
+      // Préparation concrète selon le risque annoncé, jamais magique.
+      if (pr.kind === 'famine') this.res.nourriture += Math.max(240, this.pop * 9);
+      if (pr.kind === 'epidemie' && this.activeOutbreak()) this.setQuarantine('capital', true);
+      if (pr.kind === 'revolte') this.unrest = Math.max(0, (this.unrest || 0) - 14);
+      if (pr.kind === 'ia' && this.ensureFutureState().ai.level) this.setAIPolicy('garde_fous');
+      if (pr.kind === 'espece') {
+        const sp = this.ensureLivingState().species
+          .filter(x => x.discovered && !x.extinct)
+          .sort((a, b) => this.speciesHealth(a) - this.speciesHealth(b))[0];
+        if (sp && sp.policy === 'libre') sp.policy = 'protegee';
+      }
+      this.pushLog(`🔮 Le pouvoir se prépare à la prophétie « ${pr.title} » : réserves, garde et plans d’urgence.`, 'info');
+    } else if (response === 'defier') {
+      this.unrest = Math.max(0, (this.unrest || 0) - 3);
+      this.favor = Math.max(0, (this.favor || 0) - 4);
+      this.pushLog(`🔮 Le pouvoir défie publiquement la prophétie « ${pr.title} » : la rue approuve, les temples grondent.`, 'alerte');
+    } else {
+      this.res.foi += 45 * scale;
+      this.favor = Math.min(this.favorMax(), (this.favor || 0) + 6);
+      if (pr.kind === 'ageor' || pr.kind === 'heritier') pr.preparedness = 0.7;
+      this.pushLog(`🔮 Le pouvoir embrasse la prophétie « ${pr.title} » : fêtes, offrandes et récit officiel.`, 'foi');
+    }
+    pr.response = response;
+    pr.responseDay = this.day;
+    return { ok: true, prophecy: pr };
+  }
+  resolveProphecy(pr) {
+    const S = this.ensureSoulState();
+    const def = PROPHECY_KINDS[pr.kind];
+    const metric = this.prophecyMetric(pr.kind);
+    const condition = def.below ? metric <= def.threshold : metric >= def.threshold;
+    const positive = ['ageor', 'heritier'].includes(pr.kind);
+    let outcome;
+    if (condition && pr.preparedness >= 1 && !positive) outcome = 'amortie';
+    else if (condition) outcome = 'accomplie';
+    else if (pr.response === 'preparer' || pr.response === 'embrasser') outcome = 'dejouee';
+    else outcome = 'dissipee';
+    pr.status = outcome;
+    pr.resolvedDay = this.day;
+    pr.metricAtDeadline = metric;
+    S.prophecies = S.prophecies.filter(p => p !== pr);
+    S.prophecyHistory.unshift(pr);
+    S.prophecyHistory = S.prophecyHistory.slice(0, 24);
+    const scale = 1 + this.tierIdx * 0.5;
+    if (outcome === 'accomplie' && positive) {
+      this.favor = Math.min(this.favorMax(), (this.favor || 0) + 12);
+      this.res.foi += 60 * scale; this.unrest = Math.max(0, (this.unrest || 0) - 6);
+    } else if (outcome === 'accomplie') {
+      // Accomplie mais bornée : le warning avait été donné, jamais la partie.
+      this.unrest = Math.min(100, (this.unrest || 0) + 7);
+      this.res.foi += 30 * scale;
+    } else if (outcome === 'amortie') {
+      this.favor = Math.min(this.favorMax(), (this.favor || 0) + 8);
+      this.unrest = Math.max(0, (this.unrest || 0) - 4);
+    } else if (outcome === 'dejouee') {
+      this.favor = Math.min(this.favorMax(), (this.favor || 0) + 10);
+      this.res.savoir += 90 * scale;
+    } else {
+      this.res.foi = Math.max(0, this.res.foi - 20 * scale);
+    }
+    const labels = { accomplie: 'accomplie', amortie: 'accomplie mais amortie par la préparation',
+      dejouee: 'déjouée par l’action du peuple', dissipee: 'dissipée sans réponse' };
+    this.soulChronicle('prophetie-issue-' + pr.id,
+      `${def.icon} Prophétie ${labels[outcome]} : « ${pr.title} »`,
+      `À l’échéance annoncée par ${pr.oracle}, devant ${this.countryPop().toLocaleString('fr-CA')} habitants, moral ${Math.round(this.avgMood ?? 60)} %, agitation ${Math.round(this.unrest || 0)} %, la chronique tranche : prophétie ${labels[outcome]}. Réponse du pouvoir : ${pr.response || 'aucune'}. Les interprétations survivront plus longtemps que les faits, comme toujours.`,
+      outcome === 'accomplie' && !positive ? 'alerte' : 'tier');
+    return pr;
+  }
+
+  // --- 35. Mystère planétaire de la graine ---
+  mysteryPlan() {
+    const S = this.ensureSoulState();
+    const M = S.mystery;
+    if (M.revealed) return { ok: false, reasons: ['Le mystère est déjà révélé.'], mystery: M };
+    const stage = MYSTERY_STAGES[M.stage];
+    const reasons = [];
+    const reqs = [
+      [],
+      [{ ok: this.countryPop() >= 160 || this.countB('temple') > 0, label: 'Bourg ou temple : des témoins et des archives' }],
+      [{ ok: this.has('navigation') || this.discoveredContinents.length > 0 || this.countB('universite') > 0,
+        label: 'Navigation, terre rare découverte ou université' }],
+      [{ ok: this.has('informatique') || this.ensureFutureState().surveyed.length > 0
+          || this.countryPop() >= 10000, label: 'Informatique, sonde ou Nation : de quoi comprendre la réponse' }],
+    ][M.stage] || [];
+    for (const r of reqs) if (!r.ok) reasons.push('Requis : ' + r.label + '.');
+    const missing = Object.entries(stage.cost).filter(([r, c]) => (this.res[r] || 0) < c)
+      .map(([r, c]) => `${Math.ceil(c - (this.res[r] || 0))} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: !reasons.length, reasons, stage, mystery: M, cost: stage.cost };
+  }
+  investigateMystery(choiceId) {
+    const S = this.ensureSoulState();
+    const M = S.mystery;
+    const plan = this.mysteryPlan();
+    if (!plan.ok) return plan;
+    const stage = plan.stage;
+    const choice = stage.choices.find(c => c.id === choiceId) || stage.choices[0];
+    for (const [r, c] of Object.entries(stage.cost)) this.res[r] -= c;
+    if (M.startedDay === null || M.startedDay === undefined) M.startedDay = this.day;
+    M.choices.push({ stage: stage.id, choice: choice.id, day: this.day });
+    const texts = [M.signal, M.ruin, M.artefact, M.revelation];
+    if (choice.id === 'ecouter' || choice.id === 'fouiller' || choice.id === 'analyser')
+      this.res.savoir += 70 + M.stage * 90;
+    if (choice.id === 'annoncer' || choice.id === 'peleriner') {
+      this.res.foi += 55 + M.stage * 30;
+      this.favor = Math.min(this.favorMax(), (this.favor || 0) + 5);
+    }
+    if (choice.id === 'confier') this.unrest = Math.max(0, (this.unrest || 0) - 5);
+    M.stage++;
+    if (M.stage >= 4) {
+      M.revealed = true;
+      M.revealedDay = this.day;
+      M.publishChoice = choice.id;
+      this.favor = Math.min(this.favorMax(), (this.favor || 0) + (M.bonus.favor || 10));
+      this.res.savoir += 600;
+      if (choice.id === 'publier') this.unrest = Math.max(0, (this.unrest || 0) - 8);
+      else this.res.pieces += 500;
+      this.soulChronicle('mystere-revelation',
+        `${M.icon} Révélation : ${M.title}`,
+        `${M.revelation} Choix final : ${choice.name.toLowerCase()}. Bonus durable de la révélation : recherche, nourriture ou commerce selon la vérité de cette graine — une autre planète aurait raconté une autre histoire.`);
+    } else {
+      this.soulChronicle('mystere-' + stage.id,
+        `${M.icon} Mystère « ${M.title} » — ${stage.name.toLowerCase()}`,
+        `${texts[M.stage - 1]} Enquête : ${choice.name.toLowerCase()} (${choice.desc}) Sites liés : ${M.sites.join(', ')}. Étape suivante : ${MYSTERY_STAGES[M.stage].name.toLowerCase()}.`);
+    }
+    return { ok: true, mystery: M, choice, stage };
+  }
+
+  // --- 46. Arc 100 millions : mégalopoles en cohortes ---
+  arcCapacity() {
+    return this.ensureSoulState().arc.megalopolises
+      .reduce((sum, m) => sum + (m.capacity || 0), 0);
+  }
+  arcPop() {
+    return this.ensureSoulState().arc.megalopolises
+      .reduce((sum, m) => sum + (m.pop || 0), 0);
+  }
+  arcUnlocked() {
+    return this.tierIdx >= 5 || this.countryPop() >= 10000;
+  }
+  megalopolisPlan() {
+    const S = this.ensureSoulState();
+    const reasons = [];
+    if (!this.arcUnlocked())
+      reasons.push('Échelle Nation (10 000 habitants du pays) requise pour les mégalopoles-cohortes.');
+    if (!this.has('architectureExtreme'))
+      reasons.push('Technologie requise : Architecture extrême.');
+    if (S.arc.megalopolises.length >= 24)
+      reasons.push('24 mégalopoles au maximum : densifie celles qui existent.');
+    const n = S.arc.megalopolises.length;
+    const cost = { pieces: Math.round(6000 * Math.pow(1.55, n) + this.countryPop() * 0.12),
+      metal: Math.round(260 * Math.pow(1.4, n)), produits: Math.round(180 * Math.pow(1.4, n)) };
+    const missing = Object.entries(cost).filter(([r, c]) => (this.res[r] || 0) < c)
+      .map(([r, c]) => `${Math.ceil(c - (this.res[r] || 0))} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: !reasons.length, reasons, cost, capacity: 400000 };
+  }
+  foundMegalopolis(name) {
+    const plan = this.megalopolisPlan();
+    if (!plan.ok) return plan;
+    const S = this.ensureSoulState();
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    const seedPop = Math.min(4000, Math.max(400, Math.round(this.countryPop() * 0.04)));
+    const fromAggregate = Math.min(this.aggregatePop || 0, seedPop);
+    this.aggregatePop = Math.max(0, (this.aggregatePop || 0) - fromAggregate);
+    const mega = {
+      id: 'mega-' + (S.seq++),
+      name: name || megalopolisName(this.worldSeed ?? this.seed ?? 0, S.arc.megalopolises.length + 1),
+      pop: seedPop, capacity: plan.capacity, level: 1,
+      services: 0.62, foodSecurity: 0.72, foundedDay: this.day,
+      lastGrowth: 0, lastContribution: null,
+    };
+    S.arc.megalopolises.push(mega);
+    S.arc.lastInvestDay = this.day;
+    this.soulChronicle('megalopole-' + mega.id,
+      `🌆 Mégalopole fondée : ${mega.name}`,
+      `${mega.name} naît comme cohorte planétaire : ${seedPop.toLocaleString('fr-CA')} pionniers, capacité ${plan.capacity.toLocaleString('fr-CA')} habitants. Tours, dômes et quartiers entiers y vivent en statistiques et en notables — jamais en millions d’agents. C’est la route vers les 100 millions.`);
+    this.checkArcMilestones();
+    return { ok: true, megalopolis: mega, plan };
+  }
+  arcInvestPlan(kind, megaId) {
+    const S = this.ensureSoulState();
+    const mega = S.arc.megalopolises.find(m => m.id === megaId)
+      || [...S.arc.megalopolises].sort((a, b) => (a.pop / a.capacity) - (b.pop / b.capacity))[0];
+    const reasons = [];
+    if (!mega) reasons.push('Aucune mégalopole fondée.');
+    if (!['capacite', 'services', 'nourriture'].includes(kind))
+      reasons.push('Investissement inconnu : capacite, services ou nourriture.');
+    const scale = mega ? Math.pow(Math.max(1, mega.capacity) / 400000, 0.62) : 1;
+    const cost = kind === 'capacite'
+      ? { pieces: Math.round(5200 * scale), metal: Math.round(300 * scale), produits: Math.round(200 * scale) }
+      : kind === 'services'
+        ? { pieces: Math.round(3400 * scale), produits: Math.round(160 * scale) }
+        : { pieces: Math.round(3000 * scale), nourriture: Math.round(900 * scale) };
+    const missing = Object.entries(cost).filter(([r, c]) => (this.res[r] || 0) < c)
+      .map(([r, c]) => `${Math.ceil(c - (this.res[r] || 0))} ${r}`);
+    if (missing.length) reasons.push('Il manque : ' + missing.join(', ') + '.');
+    return { ok: !reasons.length, reasons, cost, mega, kind };
+  }
+  investArc(kind, megaId) {
+    const plan = this.arcInvestPlan(kind, megaId);
+    if (!plan.ok) return plan;
+    const S = this.ensureSoulState();
+    const mega = plan.mega;
+    for (const [r, c] of Object.entries(plan.cost)) this.res[r] -= c;
+    if (kind === 'capacite') { mega.capacity = Math.round(mega.capacity * 2.6); mega.level++; }
+    if (kind === 'services') mega.services = Math.min(0.98, mega.services + 0.14);
+    if (kind === 'nourriture') mega.foodSecurity = Math.min(0.98, mega.foodSecurity + 0.16);
+    S.arc.lastInvestDay = this.day;
+    this.pushLog(`🌆 ${mega.name} : investissement ${kind} — capacité ${mega.capacity.toLocaleString('fr-CA')}, services ${Math.round(mega.services * 100)} %, nourriture ${Math.round(mega.foodSecurity * 100)} %.`, 'joie');
+    return { ok: true, megalopolis: mega, plan };
+  }
+  arcGrowthRate(mega) {
+    const futureFx = this.futureEffects();
+    const literacy = this.literacyOf ? this.literacyOf('capital') : 0.5;
+    let annual = 0.014
+      + mega.services * 0.026
+      + mega.foodSecurity * 0.016
+      + literacy * 0.008
+      + (futureFx.aiHelp || 0) * 0.05
+      + Math.min(0.008, this.urbanEffects().total * 0.0012)
+      + (this.has('medecineModerne') ? 0.006 : 0)
+      + (this.has('informatique') ? 0.004 : 0)
+      - Math.max(0, (this.unrest || 0) - 35) * 0.00035
+      - Math.max(0, (this.ensureEconomyState().currency.inflation || 0) - 0.12) * 0.03;
+    annual *= this.diff().growth;
+    return Math.max(-0.02, Math.min(0.068, annual));
+  }
+  arcTickMonth() {
+    const S = this.ensureSoulState();
+    let tax = 0, savoir = 0;
+    for (const mega of S.arc.megalopolises) {
+      // Les services et la nourriture se dégradent lentement sans
+      // investissement : la croissance planétaire se gouverne.
+      mega.services = Math.max(0.3, mega.services - 0.0016);
+      mega.foodSecurity = Math.max(0.28, mega.foodSecurity - 0.0019);
+      const annual = this.arcGrowthRate(mega);
+      const logistic = Math.max(0, 1 - mega.pop / Math.max(1, mega.capacity));
+      const monthly = annual / 12 * (0.25 + 0.75 * logistic);
+      const before = mega.pop;
+      mega.pop = Math.max(0, Math.min(mega.capacity * 1.02, mega.pop * (1 + monthly)));
+      mega.lastGrowth = mega.pop - before;
+      tax += mega.pop * 0.0016 * (this.laws.taxes / 10);
+      savoir += mega.pop * 0.00016;
+      mega.lastContribution = { day: this.day, pieces: mega.pop * 0.0016 * (this.laws.taxes / 10),
+        savoir: mega.pop * 0.00016, growth: mega.lastGrowth, annualRate: annual };
+    }
+    if (S.arc.megalopolises.length) {
+      this.res.pieces += tax;
+      this.res.savoir += savoir;
+      // Industrie des cohortes : les mégalopoles produisent aussi les
+      // intrants de leur propre densification (chaînes Phase 5 à grande
+      // échelle), en flux bornés par habitant.
+      const megaPop = this.arcPop();
+      this.res.metal += megaPop * 0.00006;
+      this.res.produits += megaPop * 0.00006;
+      this.res.nourriture += megaPop * 0.0009;
+    }
+    this.checkArcMilestones();
+  }
+  checkArcMilestones() {
+    const S = this.ensureSoulState();
+    const country = this.countryPop();
+    for (const m of ARC_MILESTONES) {
+      if (country >= m.pop && !S.arc.milestones[m.id]) {
+        S.arc.milestones[m.id] = { day: this.day, year: this.year(), pop: country };
+        if (m.id === 'cent-millions') {
+          S.arc.planetaryMode = true;
+          S.arc.planetaryDay = this.day;
+          this.victory = true;
+        }
+        this.soulChronicle('arc-' + m.id,
+          `${m.icon} Palier planétaire : ${m.name}`,
+          `Le pays compte ${country.toLocaleString('fr-CA')} habitants en l’an ${this.year()}. ${m.id === 'cent-millions'
+            ? 'Mode planétaire atteint : cent millions d’âmes en cohortes, notables et mégalopoles — la vision de la fondation, accomplie sans jamais simuler cent millions d’agents.'
+            : 'Les cohortes, les colonies et les mégalopoles portent une échelle que les fondateurs n’auraient pas osé rêver.'}`);
+      }
+    }
+    return S.arc.milestones;
+  }
+  arcSummary() {
+    const S = this.ensureSoulState();
+    const country = this.countryPop();
+    const next = ARC_MILESTONES.find(m => country < m.pop) || null;
+    return { country, capacity: this.arcCapacity(), megaPop: this.arcPop(),
+      megalopolises: S.arc.megalopolises, milestones: S.arc.milestones,
+      planetaryMode: S.arc.planetaryMode, next,
+      progress: next ? Math.min(1, Math.log10(Math.max(10, country)) / Math.log10(next.pop)) : 1 };
+  }
+
+  // --- 50. Ministre conseiller ---
+  advisorIdentity() {
+    const S = this.ensureSoulState();
+    if (!S.advisor.name) {
+      const F = this.ensureFutureState();
+      S.advisor.name = F.ai.level && F.ai.name
+        ? `${F.ai.name}, ministre-conseillère`
+        : advisorName(this.worldSeed ?? this.seed ?? 0, this.cultureOf?.('capital')?.name || '');
+    }
+    return S.advisor.name;
+  }
+  advisorCandidates() {
+    const S = this.ensureSoulState();
+    const out = [];
+    const refused = kind => (S.advisor.refusedKinds[kind]?.count || 0) >= 2
+      && this.day - (S.advisor.refusedKinds[kind]?.lastDay || -9999) < 720;
+    const add = (kind, urgency, title, argument, effectText, cost = {}) => {
+      if (!refused(kind)) out.push({ kind, urgency, title, argument, effectText, cost });
+    };
+    const foodDays = this.pop > 0 ? this.res.nourriture / (this.pop * 0.62) : 999;
+    if (foodDays < 55 && this.res.pieces > 60)
+      add('grain', foodDays < 25 ? 3 : 2, 'Acheter du grain maintenant',
+        `Réserves à ${Math.floor(foodDays)} jours : une mauvaise saison suffit à affamer la capitale.`,
+        `+${Math.max(300, Math.round(this.pop * 14)).toLocaleString('fr-CA')} nourriture contre pièces, effet immédiat.`,
+        { pieces: Math.round(70 + this.pop * 0.22) });
+    const room = this.effectiveHousing() - this.pop;
+    if (room < Math.max(6, this.pop * 0.08) && this.countryPop() > 80)
+      add('logement', 2, 'Dégager du logement effectif',
+        `Marge de logement : ${Math.round(room)} places pour ${this.pop} habitants. Les familles s’entassent.`,
+        'Un chantier de logement adapté à l’ère est lancé en automatique.',
+        {});
+    const svc = this.services();
+    if (this.pop > 90 && svc.index < 0.62)
+      add('services', 2, 'Renforcer les services débordés',
+        `Indice de services à ${Math.round(svc.index * 100)} % : eau, santé et verts tirent le moral vers le bas.`,
+        'Un parc, un aqueduc ou une clinique selon le manque le plus criant.',
+        {});
+    const outbreak = this.activeOutbreak();
+    if (outbreak && !this.isQuarantined('capital'))
+      add('quarantaine', 3, `Quarantaine contre ${outbreak.name}`,
+        'Les convois propagent plus vite que les remèdes. Contenir d’abord, commercer ensuite.',
+        'Capitale en quarantaine : propagation contenue, commerce ralenti.', {});
+    const declining = this.ensureLivingState().species
+      .filter(sp => sp.discovered && !sp.extinct && sp.policy === 'libre'
+        && this.speciesHealth(sp) < 0.42 && this.playerOnContinent(sp.continentId))[0];
+    if (declining)
+      add('espece', 2, `Protéger ${declining.name}`,
+        `Habitat à ${Math.round(this.speciesHealth(declining) * 100)} % : la prophétie n’aura même pas besoin d’oracle.`,
+        'Espèce placée sous protection, déclin ralenti.', {});
+    const E = this.ensureEconomyState();
+    if (this.has('monnaie') && E.currency.inflation > 0.13)
+      add('inflation', 3, 'Resserrer le crédit',
+        `Inflation à ${Math.round(E.currency.inflation * 100)} %/an : les salaires courent après les prix.`,
+        'Banque centrale : resserrement, inflation en baisse dans les mois qui viennent.', {});
+    if (this.sovereignDebt() > Math.max(300, this.countryPop() * 1.4) && this.res.pieces > 200)
+      add('dette', 2, 'Rembourser une part de la dette',
+        `Dette souveraine ${Math.round(this.sovereignDebt()).toLocaleString('fr-CA')} pièces, service ${Math.round(this.debtServiceMonthly())}/mois.`,
+        'Remboursement partiel immédiat, service mensuel allégé.',
+        { pieces: Math.min(Math.round(this.res.pieces * 0.4), Math.ceil(this.sovereignDebt() * 0.25)) });
+    if (this.educationActionPlan().ok)
+      add('education', 1, 'Investir dans l’éducation de masse',
+        `Alphabétisation capitale à ${Math.round(this.literacyOf('capital') * 100)} % : chaque point paie en recherche, santé et talents.`,
+        'Niveau d’éducation publique +1, effets durables.', this.educationActionPlan().cost);
+    if (S.prophecies.some(p => !p.response))
+      add('prophetie', 2, 'Répondre à la prophétie en attente',
+        'Une prophétie sans réponse devient un récit que les factions écrivent à ta place.',
+        'Préparation financée contre le risque annoncé.', {});
+    if (!S.mystery.revealed && this.mysteryPlan().ok)
+      add('mystere', 1, `Enquêter : ${S.mystery.title}`,
+        `Étape ${S.mystery.stage + 1}/4 prête : ${MYSTERY_STAGES[S.mystery.stage].name.toLowerCase()}. La vérité de cette graine attend.`,
+        'Enquête lancée avec le choix prudent, trace en chronique.', this.mysteryPlan().cost);
+    if (this.arcUnlocked() && this.has('architectureExtreme')) {
+      if (!S.arc.megalopolises.length && this.megalopolisPlan().ok)
+        add('megalopole', 2, 'Fonder la première mégalopole',
+          'Sans cohortes planétaires, les 100 millions resteront un slogan. La première mégalopole ouvre l’arc.',
+          'Mégalopole fondée, capacité 400 000 habitants.', this.megalopolisPlan().cost);
+      else if (S.arc.megalopolises.length) {
+        const tight = S.arc.megalopolises.find(m => m.pop / m.capacity > 0.72);
+        const weak = S.arc.megalopolises.find(m => m.services < 0.55 || m.foodSecurity < 0.55);
+        if (tight && this.arcInvestPlan('capacite', tight.id).ok)
+          add('arc-capacite', 2, `Densifier ${tight.name}`,
+            `${tight.name} remplit ${Math.round(tight.pop / tight.capacity * 100)} % de sa capacité : la croissance va buter sur les murs.`,
+            'Capacité ×2,6, niveau de mégalopole +1.', this.arcInvestPlan('capacite', tight.id).cost);
+        else if (weak) {
+          const kind = weak.foodSecurity < weak.services ? 'nourriture' : 'services';
+          if (this.arcInvestPlan(kind, weak.id).ok)
+            add('arc-' + kind, 2, `Soutenir ${weak.name}`,
+              `${weak.name} : services ${Math.round(weak.services * 100)} %, nourriture ${Math.round(weak.foodSecurity * 100)} %. La croissance planétaire se gouverne.`,
+              kind === 'nourriture' ? 'Sécurité alimentaire +16 points.' : 'Services +14 points.',
+              this.arcInvestPlan(kind, weak.id).cost);
+        }
+      }
+    }
+    const F = this.ensureFutureState();
+    if (F.ai.level && F.ai.drift > 0.4 && this.res.pieces > 350 + F.ai.level * 220)
+      add('audit-ia', 3, `Auditer ${F.ai.name}`,
+        `Dérive IA à ${Math.round(F.ai.drift * 100)} % : l’audit coûte moins cher que la rébellion logicielle.`,
+        'Alignement remonté, dérive réduite.', { pieces: 350 + F.ai.level * 220 });
+    if (!out.length)
+      add('tresor', 1, 'Constituer une réserve de crise',
+        'Rien ne brûle : c’est exactement le moment de préparer les années dures.',
+        'Faveur et moral en hausse, trésor sanctuarisé symboliquement.', { pieces: 40 });
+    return out.sort((a, b) => b.urgency - a.urgency);
+  }
+  generateAdvisorProposals(force = false) {
+    const S = this.ensureSoulState();
+    this.advisorIdentity();
+    if (!force && S.advisor.proposals.length) return S.advisor.proposals;
+    if (!force && this.day - S.advisor.lastDay < 90) return S.advisor.proposals;
+    const fresh = this.advisorCandidates()
+      .filter(c => !S.advisor.proposals.some(p => p.kind === c.kind))
+      .slice(0, 3)
+      .map(c => ({ id: 'conseil-' + (S.seq++), ...c, day: this.day,
+        expiresDay: this.day + 540, status: 'proposee' }));
+    S.advisor.proposals = [...S.advisor.proposals, ...fresh].slice(0, 3);
+    S.advisor.lastDay = this.day;
+    if (fresh.length)
+      this.pushLog(`🧭 ${S.advisor.name} dépose ${fresh.length} proposition${fresh.length > 1 ? 's' : ''} chiffrée${fresh.length > 1 ? 's' : ''} dans Monde → Âme du jeu. Rien ne se fera sans ton accord.`, 'info');
+    return S.advisor.proposals;
+  }
+  acceptAdvisorProposal(id) {
+    const S = this.ensureSoulState();
+    const prop = S.advisor.proposals.find(p => p.id === id) || S.advisor.proposals[0];
+    if (!prop) return { ok: false, reasons: ['Aucune proposition du conseiller en attente.'] };
+    let result = { ok: true };
+    const pay = cost => {
+      const missing = Object.entries(cost || {}).filter(([r, c]) => (this.res[r] || 0) < c);
+      if (missing.length) return { ok: false, reasons: ['Il manque : ' + missing.map(([r, c]) => `${Math.ceil(c - this.res[r])} ${r}`).join(', ') + '.'] };
+      for (const [r, c] of Object.entries(cost || {})) this.res[r] -= c;
+      return { ok: true };
+    };
+    switch (prop.kind) {
+      case 'grain': {
+        result = pay(prop.cost);
+        if (result.ok) this.res.nourriture += Math.max(300, Math.round(this.pop * 14));
+        break;
+      }
+      case 'logement': {
+        const type = this.has('architectureExtreme') ? 'tour_ciel'
+          : this.has('ingenierie') ? 'immeuble' : this.has('maconnerie') ? 'maison' : 'hutte';
+        result = this.buildAuto(type, 1)
+          ? { ok: true } : { ok: false, reasons: [this.buildBlockReason(type) || 'Chantier impossible.'] };
+        break;
+      }
+      case 'services': {
+        const svc = this.services();
+        const type = svc.eau < 0.6 && this.has('ingenierie') ? 'aqueduc'
+          : svc.sante < 0.6 && this.has('medecine') ? 'clinique' : 'parc';
+        result = this.buildAuto(type, 1)
+          ? { ok: true } : { ok: false, reasons: [this.buildBlockReason(type) || 'Chantier impossible.'] };
+        break;
+      }
+      case 'quarantaine': result = this.setQuarantine('capital', true); break;
+      case 'espece': {
+        const sp = this.ensureLivingState().species
+          .filter(x => x.discovered && !x.extinct && x.policy === 'libre')
+          .sort((a, b) => this.speciesHealth(a) - this.speciesHealth(b))[0];
+        result = sp ? this.setSpeciesPolicy(sp.id, 'protegee')
+          : { ok: false, reasons: ['Aucune espèce à protéger.'] };
+        break;
+      }
+      case 'inflation': result = this.actOnBank('resserrer'); break;
+      case 'dette': result = this.repayDebt(prop.cost.pieces || 100); break;
+      case 'education': result = this.actOnEducation(); break;
+      case 'prophetie': {
+        const pr = S.prophecies.find(p => !p.response);
+        result = pr ? this.respondProphecy(pr.id, 'preparer')
+          : { ok: false, reasons: ['Plus de prophétie sans réponse.'] };
+        break;
+      }
+      case 'mystere': result = this.investigateMystery(); break;
+      case 'megalopole': result = this.foundMegalopolis(); break;
+      case 'arc-capacite': result = this.investArc('capacite'); break;
+      case 'arc-services': result = this.investArc('services'); break;
+      case 'arc-nourriture': result = this.investArc('nourriture'); break;
+      case 'audit-ia': result = this.auditAI(); break;
+      case 'tresor': {
+        result = pay(prop.cost);
+        if (result.ok) {
+          this.favor = Math.min(this.favorMax(), (this.favor || 0) + 4);
+          this.unrest = Math.max(0, (this.unrest || 0) - 3);
+        }
+        break;
+      }
+      default: result = { ok: false, reasons: ['Proposition inconnue.'] };
+    }
+    if (!result.ok) return { ok: false, reasons: result.reasons || ['Action impossible.'], proposal: prop };
+    prop.status = 'acceptee';
+    prop.resolvedDay = this.day;
+    S.advisor.proposals = S.advisor.proposals.filter(p => p !== prop);
+    S.advisor.history.unshift(prop);
+    S.advisor.history = S.advisor.history.slice(0, 24);
+    S.advisor.accepted++;
+    this.soulChronicle('conseil-accepte-' + prop.id,
+      `🧭 Conseil suivi : ${prop.title}`,
+      `${S.advisor.name} avait argumenté : ${prop.argument} Le pouvoir accepte. Effet annoncé : ${prop.effectText} Le ministre note que ce type de décision passe — il en proposera d’autres, toujours sans agir seul.`);
+    return { ok: true, proposal: prop, result };
+  }
+  refuseAdvisorProposal(id) {
+    const S = this.ensureSoulState();
+    const prop = S.advisor.proposals.find(p => p.id === id) || S.advisor.proposals[0];
+    if (!prop) return { ok: false, reasons: ['Aucune proposition du conseiller en attente.'] };
+    prop.status = 'refusee';
+    prop.resolvedDay = this.day;
+    S.advisor.proposals = S.advisor.proposals.filter(p => p !== prop);
+    S.advisor.history.unshift(prop);
+    S.advisor.history = S.advisor.history.slice(0, 24);
+    S.advisor.refused++;
+    const rec = S.advisor.refusedKinds[prop.kind] || { count: 0, lastDay: -9999 };
+    rec.count++; rec.lastDay = this.day;
+    S.advisor.refusedKinds[prop.kind] = rec;
+    this.pushLog(`🧭 Conseil refusé : « ${prop.title} ». ${S.advisor.name} note le refus et apprendra à proposer autrement.`, 'info');
+    return { ok: true, proposal: prop, learned: rec.count >= 2 };
+  }
+
+  soulTick() {
+    const S = this.ensureSoulState();
+    // Échéances de prophéties : datées, jamais surprises.
+    for (const pr of [...S.prophecies])
+      if (this.day >= pr.deadlineDay) this.resolveProphecy(pr);
+    if (this.day % 30 !== 0) return;
+    this.arcTickMonth();
+    // Naissance naturelle d'une prophétie quand le monde la porte :
+    // temple ou foi, population suffisante, au plus deux actives.
+    if (this.countryPop() >= 600 && (this.countB('temple') > 0 || this.faith)
+        && S.prophecies.length < 2 && this.day - S.lastProphecyDay > 1440
+        && (this.prophecyCandidates()[0]?.[1] || 0) >= 1.8
+        && this.soulRoll() < 0.06 * this.storyteller)
+      this.consultOracle({ free: true });
+    // Le conseiller propose, le joueur dispose.
+    if (this.countryPop() >= 60 && !S.advisor.proposals.length
+        && this.day - S.advisor.lastDay > 180)
+      this.generateAdvisorProposals();
+    for (const prop of [...S.advisor.proposals])
+      if (this.day > prop.expiresDay) {
+        S.advisor.proposals = S.advisor.proposals.filter(p => p !== prop);
+        prop.status = 'expiree';
+        S.advisor.history.unshift(prop);
+      }
+  }
+
   serialize() {
     return JSON.stringify({
       day: this.day, res: this.res, agents: this.agents, buildings: this.buildings,
@@ -7534,6 +8233,7 @@ export class Sim {
       politics: this.ensurePoliticsState(),
       economy: this.ensureEconomyState(),
       future: this.ensureFutureState(),
+      soul: this.ensureSoulState(),
     });
   }
   static deserialize(json) {
@@ -7667,6 +8367,11 @@ export class Sim {
     s.future = (d.future && typeof d.future === 'object') ? d.future : null;
     if (s.future) s.future._ready = false;
     s.ensureFutureState();
+    // Phase 7 : anciennes sauvegardes complétées (mystère de la graine
+    // généré, aucune prophétie ni mégalopole inventée).
+    s.soul = (d.soul && typeof d.soul === 'object') ? d.soul : null;
+    if (s.soul) s.soul._ready = false;
+    s.ensureSoulState();
     s._disasterShock = d.disasterShock || 0;
     delete s.disasterShock;
     delete s.rngState; delete s.lawShock; delete s.stagnation; delete s.aggregateMood;

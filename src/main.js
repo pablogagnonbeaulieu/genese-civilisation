@@ -11,6 +11,7 @@ import {
   CULTURE_TRAITS, QUEST_KINDS, TREATY_CLAUSES, RESOLUTIONS, CYCLE_PHASES,
   MARKET_GOODS, COMPANY_SECTORS, BANK_ACTIONS,
   URBAN_FORMS, MISSION_TYPES, AI_LEVELS, AI_POLICIES, TRANSHUMAN_POLICIES, AUGMENTATIONS,
+  PROPHECY_KINDS, ARC_MILESTONES, MYSTERY_STAGES,
 } from './sim.js';
 import { worldToLatLon, projectLatLon, inverseProject, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
 import {
@@ -4965,6 +4966,148 @@ function bindFuture() {
   };
 }
 
+function soulCard() {
+  const S = sim.ensureSoulState();
+  const arc = sim.arcSummary();
+  const M = S.mystery;
+  const mysteryPlan = sim.mysteryPlan();
+  const megaPlan = sim.megalopolisPlan();
+  const advisor = sim.advisorIdentity();
+  const stage = MYSTERY_STAGES[Math.min(3, M.stage)];
+  return `<div class="card"><div class="obj-kicker">🔮 Âme du jeu — prophéties, mystère, 100 millions, conseiller</div>
+  <details open><summary><b>🧭 Ministre conseiller</b> — ${esc(advisor)}</summary>
+    <p class="muted">${S.advisor.accepted} conseil${S.advisor.accepted > 1 ? 's' : ''} suivi${S.advisor.accepted > 1 ? 's' : ''} ·
+    ${S.advisor.refused} refusé${S.advisor.refused > 1 ? 's' : ''} (il apprend de tes refus et cesse de reproposer ce que tu écartes deux fois).
+    Il analyse ton pays réel et propose des décisions chiffrées — <b>jamais d’action sans ton accord</b>.</p>
+    ${S.advisor.proposals.length ? S.advisor.proposals.map(prop => `<div class="card" style="border-color:var(--gold)">
+      <b>${'⚠️'.repeat(Math.min(3, prop.urgency))} ${esc(prop.title)}</b>
+      <p class="muted">${esc(prop.argument)}<br>Effet annoncé : <b>${esc(prop.effectText)}</b>
+      ${Object.keys(prop.cost || {}).length ? ` · coût ${costText(prop.cost)}` : ''}</p>
+      <div class="btn-row">
+        <button data-advisor-accept="${prop.id}" class="primary">✅ Accepter</button>
+        <button data-advisor-refuse="${prop.id}">🚫 Refuser</button>
+      </div></div>`).join('')
+      : '<p class="muted">Aucune proposition en attente. Demande une analyse du pays réel.</p>'}
+    <button id="advisorGenerateBtn">🧭 Demander une analyse au conseiller</button>
+  </details>
+  <details open><summary><b>🔮 Prophéties</b> — ${S.prophecies.length} active${S.prophecies.length > 1 ? 's' : ''}</summary>
+    ${S.prophecies.length ? S.prophecies.map(pr => {
+      const def = PROPHECY_KINDS[pr.kind];
+      return `<div class="card" style="border-color:var(--gold)"><b>${def.icon} « ${esc(pr.title)} »</b>
+      <p class="muted">Annoncée par <b>${esc(pr.oracle)}</b> · échéance <b>an ${Math.floor(pr.deadlineDay / 360) + 1}</b>
+      (dans ${Math.max(0, pr.deadlineDay - sim.day)} jours) · quand ${esc(pr.omen)}.<br>
+      ${pr.interpretations.map(esc).join('<br>')}<br>
+      Pour la déjouer : ${esc(pr.avert)}${pr.response ? `<br>Réponse du pouvoir : <b>${esc({ preparer: 'se préparer', defier: 'défier le présage', embrasser: 'embrasser le présage' }[pr.response] || pr.response)}</b>.` : ''}</p>
+      ${pr.response ? '' : `<div class="btn-row">
+        <button data-prophecy-respond="${pr.id}:preparer" class="primary">🛡️ Se préparer</button>
+        <button data-prophecy-respond="${pr.id}:defier">🔥 Défier</button>
+        <button data-prophecy-respond="${pr.id}:embrasser">✦ Embrasser</button>
+      </div>`}</div>`;
+    }).join('') : '<p class="muted">Aucune prophétie active. Consulte l’oracle : échéance datée, conditionnelle, déjouable par tes actes — jamais une punition déguisée en destin.</p>'}
+    <button id="consultOracleBtn">🔮 Consulter l’oracle (offrande foi + pièces)</button>
+    ${S.prophecyHistory.length ? `<p class="muted">Chronique des prophéties : ${S.prophecyHistory.slice(0, 5).map(pr =>
+      `${PROPHECY_KINDS[pr.kind].icon} « ${esc(pr.title)} » ${esc(pr.status)}`).join(' · ')}</p>` : ''}
+  </details>
+  <details open><summary><b>${M.icon} Mystère de la graine</b> — ${M.revealed ? esc(M.title) + ' · révélé' : 'étape ' + (M.stage + 1) + '/4'}</summary>
+    ${M.revealed
+      ? `<p class="muted"><b>${esc(M.title)}</b> — ${esc(M.revelation)}<br>
+        Choix final : ${esc(M.publishChoice || '')} · bonus durable actif (recherche ×${fmtFr(sim.soulEffects().research, 3)},
+        nourriture ×${fmtFr(sim.soulEffects().food, 3)}, commerce ×${fmtFr(sim.soulEffects().trade, 3)}).
+        Une autre graine racontera une autre vérité.</p>`
+      : `<p class="muted">${esc([M.signal, M.ruin, M.artefact][Math.min(2, M.stage)])}<br>
+        Sites liés : ${M.sites.map(esc).join(', ')} · étape : <b>${stage.icon} ${stage.name}</b> · coût ${costText(stage.cost)}.</p>
+        ${mysteryPlan.ok
+          ? `<div class="btn-row">${stage.choices.map(c =>
+              `<button data-mystery-choice="${c.id}" title="${esc(c.desc)}">${stage.icon} ${esc(c.name)}</button>`).join('')}</div>`
+          : `<p class="muted">🔒 ${mysteryPlan.reasons.map(esc).join(' ')}</p>`}`}
+  </details>
+  <details open><summary><b>🪐 Arc 100 millions</b> — ${fmtC(arc.country)} habitants du pays${arc.planetaryMode ? ' · MODE PLANÉTAIRE' : ''}</summary>
+    <p class="muted">Objectif : <b>100 000 000</b> d’habitants en mode planétaire, par cohortes, mégalopoles et notables —
+    jamais 100 M d’agents. Capacité des mégalopoles : <b>${fmtC(arc.capacity)}</b> ·
+    population en mégalopoles : <b>${fmtC(arc.megaPop)}</b>
+    ${arc.next ? `· prochain palier : ${arc.next.icon} ${esc(arc.next.name)} (${fmtC(arc.next.pop)})` : '· tous les paliers atteints'}.</p>
+    ${bar(arc.progress * 100, false, 'Progression vers le prochain palier planétaire')}
+    <p class="muted">Paliers : ${ARC_MILESTONES.map(m =>
+      `${arc.milestones[m.id] ? '✅' : '⬜'} ${m.icon} ${esc(m.name)}${arc.milestones[m.id] ? ' (an ' + arc.milestones[m.id].year + ')' : ''}`).join(' · ')}</p>
+    ${arc.megalopolises.length ? arc.megalopolises.map(mega => `<div class="card"><p>🌆 <b>${esc(mega.name)}</b>
+      <span class="muted">· ${fmtC(mega.pop)} / ${fmtC(mega.capacity)} hab. · niveau ${mega.level} ·
+      services ${Math.round(mega.services * 100)} % · nourriture ${Math.round(mega.foodSecurity * 100)} %
+      ${mega.lastContribution ? `· croissance ${fmtC(mega.lastContribution.growth)}/mois (${fmtFr(mega.lastContribution.annualRate * 100, 1)} %/an)` : ''}</span></p>
+      <p class="meta">
+        <button data-arc-invest="capacite:${mega.id}">🏙️ Densifier</button>
+        <button data-arc-invest="services:${mega.id}">🏥 Services</button>
+        <button data-arc-invest="nourriture:${mega.id}">🌾 Nourriture</button>
+      </p></div>`).join('')
+      : '<p class="muted">Aucune mégalopole : à l’échelle Nation, avec l’Architecture extrême, fonde des cohortes urbaines de 400 000 places, puis densifie-les.</p>'}
+    ${megaPlan.ok
+      ? `<button id="foundMegaBtn" class="primary">🌆 Fonder une mégalopole (${costText(megaPlan.cost)})</button>`
+      : `<p class="muted">🔒 ${megaPlan.reasons.map(esc).join(' ')}</p>`}
+  </details>
+  </div>`;
+}
+function bindSoul() {
+  const rerender = () => { renderHUD(); renderPanel(true); save(); };
+  const gen = $('#advisorGenerateBtn');
+  if (gen) gen.onclick = () => {
+    const props = sim.generateAdvisorProposals(true);
+    sfx.click(); toast(`🧭 ${props.length} proposition${props.length > 1 ? 's' : ''} du conseiller`); rerender();
+  };
+  document.querySelectorAll('[data-advisor-accept]').forEach(b => b.onclick = () => {
+    const prop = sim.soul.advisor.proposals.find(p => p.id === b.dataset.advisorAccept);
+    if (!confirm(`Suivre le conseil : ${prop?.title} ?\n\n${prop?.argument}\nEffet annoncé : ${prop?.effectText}`)) return;
+    const res = sim.acceptAdvisorProposal(b.dataset.advisorAccept);
+    if (res.ok) { sfx.tier(); toast(`✅ Conseil suivi : ${res.proposal.title}`); }
+    else { sfx.error(); toast('🔒 ' + res.reasons.join(' ')); }
+    rerender();
+  });
+  document.querySelectorAll('[data-advisor-refuse]').forEach(b => b.onclick = () => {
+    const res = sim.refuseAdvisorProposal(b.dataset.advisorRefuse);
+    if (res.ok) { sfx.click(); toast(res.learned ? '🚫 Refus noté : le conseiller apprend et ne reproposera plus ceci' : '🚫 Conseil refusé'); }
+    rerender();
+  });
+  const oracle = $('#consultOracleBtn');
+  if (oracle) oracle.onclick = () => {
+    const res = sim.consultOracle();
+    if (res.ok) { sfx.tier(); toast(`🔮 ${res.prophecy.oracle} : « ${res.prophecy.title} »`); }
+    else { sfx.error(); toast('🔒 ' + res.reasons.join(' ')); }
+    rerender();
+  };
+  document.querySelectorAll('[data-prophecy-respond]').forEach(b => b.onclick = () => {
+    const [id, response] = b.dataset.prophecyRespond.split(':');
+    const res = sim.respondProphecy(id, response);
+    if (res.ok) { sfx.tier(); toast(`🔮 Réponse enregistrée : ${response}`); }
+    else { sfx.error(); toast('🔒 ' + res.reasons.join(' ')); }
+    rerender();
+  });
+  document.querySelectorAll('[data-mystery-choice]').forEach(b => b.onclick = () => {
+    const plan = sim.mysteryPlan();
+    if (!confirm(`Enquêter : ${plan.stage.name} — ${b.textContent.trim()} ?\n\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.investigateMystery(b.dataset.mysteryChoice);
+    if (res.ok) { sfx.tier(); toast(res.mystery.revealed ? `🌅 Révélation : ${res.mystery.title}` : `✦ ${res.stage.name} : enquête avancée`); }
+    else { sfx.error(); toast('🔒 ' + res.reasons.join(' ')); }
+    rerender();
+  });
+  const found = $('#foundMegaBtn');
+  if (found) found.onclick = () => {
+    const plan = sim.megalopolisPlan();
+    if (!confirm(`Fonder une mégalopole-cohorte de ${fmtC(plan.capacity)} places ?\n\nCoût : ${costText(plan.cost)}\nC’est la route des 100 millions, par cohortes et notables.`)) return;
+    const res = sim.foundMegalopolis();
+    if (res.ok) { sfx.tier(); toast(`🌆 ${res.megalopolis.name} fondée`); }
+    else { sfx.error(); toast('🔒 ' + res.reasons.join(' ')); }
+    rerender();
+  };
+  document.querySelectorAll('[data-arc-invest]').forEach(b => b.onclick = () => {
+    const [kind, megaId] = b.dataset.arcInvest.split(':');
+    const plan = sim.arcInvestPlan(kind, megaId);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (!confirm(`Investir (${kind}) dans ${plan.mega.name} ?\n\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.investArc(kind, megaId);
+    if (res.ok) { sfx.tier(); toast(`🌆 ${res.megalopolis.name} renforcée`); }
+    else { sfx.error(); toast('🔒 ' + res.reasons.join(' ')); }
+    rerender();
+  });
+}
+
 function viewMonde() {
   const level = scaleLevel();
   const wars = sim.wars || [];
@@ -4986,6 +5129,7 @@ function viewMonde() {
   ${politicsCard()}
   ${economyCard()}
   ${futureCard()}
+  ${soulCard()}
   ${livingCard()}
   ${culturesCard()}
   <div class="card"><div class="obj-kicker">🐢 Rythme des rivaux</div>
@@ -4997,6 +5141,7 @@ function viewMonde() {
 function bindMonde() {
   bindEconomy();
   bindFuture();
+  bindSoul();
   const rerenderTerritory = () => renderPanel(true);
   const treatyNeighbor = $('#treatyNeighbor'), treatyYears = $('#treatyYears');
   if (treatyNeighbor) treatyNeighbor.onchange = () => { treatyForm.neighborId = treatyNeighbor.value; renderPanel(true); };
