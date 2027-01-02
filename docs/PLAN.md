@@ -1110,3 +1110,90 @@ traités de commerce, sanctions et tributs ; monnaies/banques sur
 réputation, guerres et cycles ; chaînes de production sur passage
 des convois et stabilité ; entreprises et magnats enrichis ou
 ruinés par mariages dynastiques et campagnes.
+
+### Phase 5 — Économie profonde (2027-01-01, points 21, 22, 23, 24)
+
+- **21. Marché mondial dynamique** : nouveau module pur
+  `src/economy.js`, 6 biens (nourriture, bois, pierre, minerai,
+  métal, produits) avec prix mensuels, historique et courbes SVG
+  dans Monde → Économie profonde. Les prix bougent selon stocks et
+  offre des colonies/rivaux, récoltes et saison, catastrophes
+  Phase 2, guerres, sanctions et traités Phase 4 ; un choc nouveau
+  (sanction/guerre) saute immédiatement au lieu d'être lissé.
+  Acheter/vendre exige un traité de commerce et passe par un vrai
+  convoi Phase 1 : cargaison prélevée au départ, risque annoncé
+  borné, vente payée seulement à la livraison sur la quantité
+  livrée, import livré au stock local. Spéculation possible avec
+  avertissements (prix extrême, guerre, sanctions, quarantaine) et
+  alertes de choc de prix.
+- **22. Monnaies et banques** : monnaie nommée procéduralement
+  depuis la culture capitale, banque centrale nommée, masse
+  monétaire, niveau des prix, inflation, confiance, taux directeur
+  et réserves. Décisions : émettre, resserrer, assouplir,
+  renforcer les réserves, garantir les dépôts, recapitaliser.
+  Dette souveraine avec service mensuel mesuré, remboursement,
+  prêts entre nations et aux compagnies, monnaie unique négociable
+  par traité à l'ère moderne. Krach seulement après une phase de
+  tension annoncée (risque lissé par paliers), pertes bornées,
+  reprise par garantie/recapitalisation, aucun game over.
+- **23. Chaînes de production** : nouveaux bâtiments mine,
+  fonderie et banque (sprites procéduraux, catégories Construire,
+  métiers mineur/fondeur/banquier). Stocks intermédiaires minerai,
+  métal et produits par lieu, transportables par convois et
+  exportés automatiquement par les colonies au-delà de réserves.
+  Extraction (mine/carrière) → fonderie → usine, artisanat en
+  parallèle ; goulot nommé par lieu (extraction, minerai, métal,
+  capacité saturée…), spécialisation selon biome/terre rare,
+  produits finis à forte valeur pour le marché mondial.
+- **24. Entreprises et magnats** : notables fondateurs, compagnies
+  nommées en 6 secteurs, employés, revenu/profit mensuels, taxes,
+  dividendes, dette et influence cumulative. Fondation naturelle
+  ou encouragée par le joueur ; au-delà d'un seuil de richesse et
+  d'influence, choix politique explicite : partenariat
+  public-privé, taxe exceptionnelle, prêt bancaire public,
+  laisser-faire ou nationalisation. Faillites bornées et racontées ;
+  guerres, sanctions, krachs et mariages dynastiques enrichissent
+  ou ruinent.
+
+Critère d'acceptation mesuré (`npm run test:phase5`, 64
+vérifications) : sanctions niveau 2 renchérissent la nourriture
+de plus de 8 % immédiatement et le métal aussi, cause affichée ;
+choc de guerre lointaine +18 % et plus sur les produits ; émission
+monétaire fait monter l'inflation de plus de 1,2 point en 8 mois,
+puis resserrement + réserves la font redescendre ; chaîne complète
+extraction > 40 minerai/mois, fonderie > 20 métal/mois, produits
+finis > 25/mois, goulot « extraction insuffisante » nommé sans
+mine ni carrière, produits vendus par convoi et encaissés à la
+livraison ; compagnie fondée par un notable, revenu mensuel réel,
+seuil de richesse supérieur au trésor déclenchant alerte et choix
+politique, partenariat bornant l'influence à 34 % ; dette
+souveraine, service mesuré, remboursement, prêt à une nation et
+monnaie unique adoptée en test ; tension financière annoncée avant
+tout krach. Playtest Chromium mobile 390×844 et bureau 1280×860,
+parcours par boutons UI (vente par convoi lancée, émission
++1 387 pièces et masse monétaire 101 → 114, partenariat magnat),
+2 boucles de captures regardées — boutons compagnie « undefined »
+et boutons banque en ovales corrigés entre boucles — zéro erreur
+console.
+
+Vérifications : suites vertes npm test, phase1, phase2, phase3,
+phase4, phase5 (720 jours économie en ~1,1 s), gameplay, 30 points,
+PWA, planète jouable, graines-biomes-rivaux (645), planète.
+Événements : échec préexistant « histoires trop semblables »
+(5 textes partagés A/D contre seuil 2 ; 6 en Phase 4, pas une
+régression). Migration ancienne sauvegarde sans `economy` ni
+stocks intermédiaires testée sans perte ; aller-retour stable.
+
+Limites honnêtes : l'ancien commerce de voisinage (acheter du grain
+/ vendre du bois chez un voisin, une caravane par mois) reste
+instantané et borné ; seul le marché mondial passe par convois
+réels. Une seule monnaie du joueur et une union à la fois ; prix
+mondiaux agrégés, pas de carnet d'ordres par nation ; compagnies
+limitées à la capitale et aux colonies du joueur ; vrai pincement
+iOS et verdict iPhone de Pablo restent la preuve tactile finale ;
+arc Nation → Planète → 100 M toujours point 46, Phase 7.
+
+Phase 6 (Futur) pourra brancher : urbanisme vertical sur
+compagnies et chaînes ; course spatiale financée par marché,
+banques et magnats ; IA dans le jeu sur marchés et production ;
+transhumanisme sur éducation, santé et entreprises de remèdes.

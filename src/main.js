@@ -9,6 +9,7 @@ import {
   QUANTITY_UNLOCK, ERA_TIER, UPGRADES, MIRACLES, EDICTS, rivalPace,
   INFRASTRUCTURES, TRANSPORT_MODES, DISASTERS, SPECIES_ROLES,
   CULTURE_TRAITS, QUEST_KINDS, TREATY_CLAUSES, RESOLUTIONS, CYCLE_PHASES,
+  MARKET_GOODS, COMPANY_SECTORS, BANK_ACTIONS,
 } from './sim.js';
 import { worldToLatLon, projectLatLon, inverseProject, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
 import {
@@ -36,7 +37,7 @@ function bar(v, warn = false, label = 'Progression') {
   return `<div class="bar ${warn ? 'warn' : ''}" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i style="width:${pct}%"></i></div>`;
 }
 const fmtFr = (n, digits = 1) => Number(n || 0).toLocaleString('fr-CA', { maximumFractionDigits: digits });
-const RES_ICON = { nourriture: '🍞', bois: '🪵', pierre: '🪨', pieces: '🪙', savoir: '📚', foi: '✦' };
+const RES_ICON = { nourriture: '🍞', bois: '🪵', pierre: '🪨', pieces: '🪙', savoir: '📚', foi: '✦', minerai: '⛏️', metal: '🔩', produits: '📦' };
 const costText = cost => Object.entries(cost || {}).map(([r, c]) => `${RES_ICON[r] || ''} ${fmtC(c)}`).join(' · ') || 'gratuit';
 
 let sim = new Sim((Math.random() * 1e9) | 0);
@@ -54,6 +55,8 @@ let buildTargetId = 'capital';     // Phase 1 : capitale ou colonie constructibl
 let infraForm = { type: 'route', fromId: 'capital', toId: '' };
 let transportForm = { fromId: 'capital', toId: '', resource: 'nourriture', amount: 200 };
 let treatyForm = { neighborId: '', clauses: ['commerce', 'respect'], years: 10 };
+let marketForm = { side: 'vendre', good: 'produits', amount: 100, neighborId: '', placeId: 'capital' };
+let financeForm = { amount: 300, neighborId: '' };
 let buildQty = 1;
 let subTab = { institutions: 'savoir', politique: 'partis', peuple: 'talents' };
 let talentFilter = 'tout';
@@ -880,6 +883,7 @@ const LOD_COLORS = {
   marche: ['#e0b070', '#b06a2e'], atelier: ['#c89878', '#7a4a2e'], garde: ['#a8aeb8', '#5a6270'],
   grenier: ['#d0b078', '#8a6a3a'], entrepot: ['#b8a888', '#6e5c42'], parc: ['#5d8a46', '#3e6b2e'],
   aqueduc: ['#9fc8dc', '#4a86a8'], universite: ['#c8d4e8', '#3a5a8a'], usine: ['#a89890', '#8a3a2e'],
+  mine: ['#8a7a68', '#4a3a2c'], fonderie: ['#b06a4a', '#5a2c1e'], banque: ['#e8d8a8', '#8a6a2e'],
   laboratoire: ['#b8e0d8', '#2e7a6e'], theatre: ['#e0b8c8', '#8a3a5a'], television: ['#a8d8e8', '#2e6a8a'],
   spatioport: ['#d8dce2', '#5a6a7a'],
 };
@@ -3126,10 +3130,10 @@ function drawChart() {
 // ---------- CONSTRUIRE : hybride auto / manuel, quantités, projets ----------
 const BUILD_CATEGORIES = [
   ['🏠 Logement', ['hutte', 'maison', 'immeuble']],
-  ['🌾 Nourriture et ressources', ['ferme', 'grenier', 'bucheron', 'carriere', 'entrepot']],
+  ['🌾 Nourriture et ressources', ['ferme', 'grenier', 'bucheron', 'carriere', 'mine', 'entrepot']],
   ['🏥 Services', ['ecole', 'clinique', 'garde', 'marche', 'parc', 'aqueduc', 'temple']],
   ['🎓 Savoir et culture', ['universite', 'laboratoire', 'theatre', 'television']],
-  ['🏭 Industrie et futur', ['atelier', 'usine', 'spatioport']],
+  ['🏭 Industrie et futur', ['atelier', 'fonderie', 'usine', 'banque', 'spatioport']],
 ];
 function sitesCard() {
   const sites = [
@@ -4112,7 +4116,7 @@ function territoryCard() {
     <div class="territory-form">
       <label>Départ<select id="transportFrom">${placeOptions(playerPlaces, transportForm.fromId)}</select></label>
       <label>Destination<select id="transportTo">${placeOptions(places, transportForm.toId)}</select></label>
-      <label>Ressource<select id="transportResource">${['nourriture', 'bois', 'pierre', 'pieces', 'savoir'].map(r =>
+      <label>Ressource<select id="transportResource">${['nourriture', 'bois', 'pierre', 'pieces', 'savoir', 'minerai', 'metal', 'produits'].map(r =>
         `<option value="${r}" ${transportForm.resource === r ? 'selected' : ''}>${RES_ICON[r]} ${r}</option>`).join('')}</select></label>
       <label>Quantité<input id="transportAmount" type="number" min="1" max="1600" step="10" value="${transportForm.amount}"></label>
     </div>
@@ -4125,6 +4129,240 @@ function territoryCard() {
     ${transportRows ? `<h4>Convois récents</h4>${transportRows}` : '<p class="muted">Aucun convoi pour le moment. Les surplus des colonies partent automatiquement quand leur export est actif.</p>'}
   </div>`;
 }
+// ---------- PHASE 5 : économie profonde ----------
+function priceCurve(good) {
+  const history = sim.ensureEconomyState().market.history || [];
+  const values = history.map(h => h.prices?.[good]).filter(v => v > 0);
+  if (values.length < 2) values.push(sim.economy.market.prices[good] || 1);
+  const min = Math.min(...values), max = Math.max(...values);
+  const span = Math.max(0.01, max - min);
+  const points = values.map((v, i) =>
+    `${(i / Math.max(1, values.length - 1) * 100).toFixed(1)},${(34 - (v - min) / span * 28).toFixed(1)}`).join(' ');
+  return `<svg class="price-curve" viewBox="0 0 100 40" preserveAspectRatio="none" role="img"
+    aria-label="Courbe du prix ${esc(MARKET_GOODS[good].name)}">
+    <line x1="0" y1="34" x2="100" y2="34"></line><polyline points="${points}"></polyline></svg>`;
+}
+function economyCard() {
+  const E = sim.ensureEconomyState();
+  const C = E.currency;
+  const playerPlaces = sim.territoryPlaces(false);
+  const neighbors = (sim.neighbors || []).filter(n => !n.annexed);
+  if (!marketForm.neighborId || !neighbors.some(n => n.id === marketForm.neighborId))
+    marketForm.neighborId = neighbors.find(n => sim.hasTreatyClause(n.id, 'commerce'))?.id
+      || neighbors[0]?.id || '';
+  if (!financeForm.neighborId || !neighbors.some(n => n.id === financeForm.neighborId))
+    financeForm.neighborId = marketForm.neighborId;
+  const plan = marketForm.neighborId
+    ? sim.marketTradePlan(marketForm.side, marketForm.good, marketForm.amount,
+      marketForm.neighborId, marketForm.placeId) : null;
+  const marketRows = Object.entries(MARKET_GOODS).map(([good, def]) => {
+    const price = E.market.prices[good] || def.base;
+    const change = E.market.changes?.[good] || 0;
+    return `<div class="market-good">
+      <div class="person"><span>${def.icon} <b>${def.name}</b>
+        <span class="muted">stock ${fmtC(sim.res[good] || 0)} · ${esc(def.desc)}</span></span>
+        <span class="meta"><b>${fmtFr(price, 2)} ${esc(C.symbol)}</b><br>
+        <span class="${change > 0.015 ? 'price-up' : change < -0.015 ? 'price-down' : 'muted'}">
+        ${change >= 0 ? '+' : ''}${fmtFr(change * 100, 1)} %</span></span></div>
+      ${priceCurve(good)}</div>`;
+  }).join('');
+  const tradeRows = (E.market.trades || []).slice(0, 6).map(t =>
+    `<div class="person"><span>${t.side === 'vendre' ? '📤 Vente' : '📥 Achat'} · <b>${fmtC(t.amount)} ${esc(MARKET_GOODS[t.good]?.name || t.good)}</b>
+      <span class="muted">avec ${esc(t.neighborName)} · ${esc(t.status)}${t.payment ? ` · +${fmtC(t.payment)} pièces` : ''}</span></span>
+      <span class="meta">${fmtFr(t.unitPrice, 2)} ${esc(C.symbol)}/u</span></div>`).join('');
+  const bankButtons = Object.entries(BANK_ACTIONS).map(([action, def]) => {
+    const p = sim.bankActionPlan(action);
+    const detail = p.gain ? `+${fmtC(p.gain)} pièces` : p.cost ? `coût ${fmtC(p.cost)} pièces`
+      : { resserrer: 'taux +1,5 pt', assouplir: 'taux −1,2 pt', reserves: 'réserves +5 pts' }[action] || 'décision';
+    return `<button data-bank-action="${action}" ${p.ok ? '' : 'disabled'}
+      title="${esc(p.ok ? def.desc : p.reasons.join(' '))}">${def.icon} ${def.name}<br>
+      <span class="muted">${esc(p.ok ? detail : p.reasons[0] || '')}</span></button>`;
+  }).join('');
+  const chainRows = playerPlaces.map(place => {
+    const status = sim.chainStatus(place.id);
+    const stock = sim.stockOf(place.id) || {};
+    return `<div class="chain-place">
+      <div class="person"><span><b>${esc(place.name)}</b>
+        <span class="muted">· ${esc(status.specialization.label)} · goulot : ${esc(status.bottleneck)}</span></span>
+        <span class="meta">utilisation ${Math.round(status.utilization * 100)} %</span></div>
+      <p class="muted">⛏️ minerai ${fmtC(stock.minerai || 0)} → 🔩 métal ${fmtC(stock.metal || 0)}
+        → 📦 produits ${fmtC(stock.produits || 0)} · production mensuelle :
+        ${fmtC(status.output.minerai)} / ${fmtC(status.output.metal)} / ${fmtC(status.output.produits)}</p>
+      ${status.stages.map(stage => `<div class="person"><span>${stage.icon} <b>${esc(stage.name)}</b>
+        <span class="muted">${stage.facilities} bâtiment(s) · ${esc(stage.desc)}</span></span>
+        <span class="meta">${stage.facilities ? 'actif' : 'absent'}</span></div>`).join('')}
+    </div>`;
+  }).join('');
+  const pending = E.pendingCompanyChoice
+    ? sim.companyById(E.pendingCompanyChoice.companyId) : null;
+  const companyRows = (E.companies || []).slice()
+    .sort((a, b) => b.wealth - a.wealth).slice(0, 10).map(company => {
+      const sector = COMPANY_SECTORS[company.sector];
+      const actions = company.state === 'faillite' ? ''
+        : ['partenariat', 'taxer', 'pret', 'laisser', 'nationaliser'].map(action => {
+          const p = sim.companyActionPlan(company.id, action);
+          return `<button data-company-action="${company.id}:${action}" ${p.ok ? '' : 'disabled'}
+            title="${esc(p.ok ? p.def.desc : p.reasons.join(' '))}">${p.def.icon} ${p.def.name}</button>`;
+        }).join('');
+      return `<div class="company-card ${pending?.id === company.id ? 'magnate-alert' : ''}">
+        <div class="person"><span>${sector?.icon || '🏢'} <b>${esc(company.name)}</b>
+          <span class="muted">· ${esc(sector?.name || company.sector)} · fondée par ${esc(company.founderName)}
+          (${esc(company.lineage)}) à ${esc(company.placeName)} · ${esc({ privee: 'privée', partenaire: 'partenaire', nationalisee: 'nationalisée', faillite: 'faillite' }[company.state] || company.state)}</span></span>
+          <span class="meta"><b>${fmtC(company.wealth)} pièces</b><br>
+          ${fmtC(company.employees)} employés · influence ${Math.round(company.influence * 100)} %</span></div>
+        <p class="muted">Revenu ${fmtC(company.revenueMonthly)} pièces/mois · profit ${fmtC(company.profitMonthly)}
+          · dette ${fmtC(company.debt)} · capital ${fmtC(company.capital)}.</p>
+        ${actions ? `<div class="decision-grid">${actions}</div>` : ''}
+      </div>`;
+    }).join('');
+  const candidate = sim.companyCandidate();
+  const unionPlan = financeForm.neighborId
+    ? sim.currencyUnionPlan(financeForm.neighborId) : null;
+  const crisisLabel = { calme: 'calme', tension: '⚠️ tension', krach: '📉 krach', reprise: '🌤️ reprise' }[E.crisis.phase];
+  return `<div class="card economy-card">
+    <div class="obj-kicker">⚖️ Économie profonde · marché, monnaie, chaînes, compagnies</div>
+    <p class="muted">Les prix bougent avec les récoltes, les guerres, les sanctions, les traités,
+      les catastrophes et l’offre des colonies. Acheter et vendre passe par de vrais convois :
+      la spéculation peut rapporter, mais la cargaison voyage et peut arriver amputée.</p>
+    ${pending ? `<div class="card magnate-alert"><b>🏢 Choix de magnat :</b>
+      ${esc(pending.name)} vaut ${fmtC(pending.wealth)} pièces, influence ${Math.round(pending.influence * 100)} %.
+      Partenariat, taxe, prêt, laisser-faire ou nationalisation ci-dessous.</div>` : ''}
+    <details open class="economy-section"><summary>⚖️ Marché mondial · prix et courbes</summary>
+      <p class="muted">Causes actuelles : ${E.market.causes.map(esc).join(' · ') || 'offre et demande ordinaires'}.</p>
+      <div class="market-grid">${marketRows}</div>
+      <h4>Ordre de marché par convoi</h4>
+      <div class="territory-form">
+        <label>Sens<select id="marketSide">
+          <option value="vendre" ${marketForm.side === 'vendre' ? 'selected' : ''}>📤 Vendre</option>
+          <option value="acheter" ${marketForm.side === 'acheter' ? 'selected' : ''}>📥 Acheter</option>
+        </select></label>
+        <label>Bien<select id="marketGood">${Object.entries(MARKET_GOODS).map(([id, def]) =>
+          `<option value="${id}" ${marketForm.good === id ? 'selected' : ''}>${def.icon} ${def.name}</option>`).join('')}</select></label>
+        <label>Lieu<select id="marketPlace">${playerPlaces.map(p =>
+          `<option value="${p.id}" ${marketForm.placeId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+        <label>Partenaire<select id="marketNeighbor">${neighbors.map(n =>
+          `<option value="${n.id}" ${marketForm.neighborId === n.id ? 'selected' : ''}>${esc(n.name)}${sim.hasTreatyClause(n.id, 'commerce') ? ' · traité' : ''}</option>`).join('')}</select></label>
+        <label>Quantité<input id="marketAmount" type="number" min="1" max="1600" step="10" value="${marketForm.amount}"></label>
+      </div>
+      ${plan ? `<p class="muted">Prix ${fmtFr(plan.unitPrice, 2)} ${esc(C.symbol)}/unité ·
+        total <b>${fmtC(plan.total)} pièces</b> · frais ${fmtC(plan.fee)} ·
+        convoi ${plan.transport ? `${plan.transport.icon} ${plan.transport.modeName}, ${plan.transport.days} jours, risque ${Math.round(plan.transport.risk * 100)} %` : 'indisponible'}.
+        ${plan.warnings.map(w => `<br>⚠️ ${esc(w)}`).join('')}</p>
+        ${plan.ok ? `<button id="executeMarketBtn">${marketForm.side === 'vendre' ? '📤 Lancer la vente par convoi' : '📥 Lancer l’achat par convoi'}</button>`
+          : `<p class="blocked">🔒 ${plan.reasons.map(esc).join(' ')}</p>`}` : ''}
+      ${tradeRows ? `<h4>Ordres récents</h4>${tradeRows}` : '<p class="muted">Aucun ordre de marché pour le moment.</p>'}
+    </details>
+    <details open class="economy-section"><summary>🪙 ${esc(C.bankName)} · ${esc(C.plural)} (${esc(C.symbol)})</summary>
+      <p class="muted">Inflation <b>${fmtFr(C.inflation * 100, 1)} %/an</b> · confiance ${Math.round(C.confidence)} % ·
+        taux directeur ${fmtFr(C.policyRate * 100, 1)} % · réserves ${Math.round(C.reserveRatio * 100)} % ·
+        masse monétaire ${fmtFr(C.supplyIndex, 0)} · niveau des prix ${fmtFr(C.priceLevel, 2)} ·
+        banques ${sim.bankCount()} · système <b>${crisisLabel}</b> (risque ${Math.round(E.crisis.risk * 100)} %).</p>
+      ${bar(Math.min(100, C.inflation * 260), C.inflation > 0.11, 'Inflation')}
+      <div class="decision-grid">${bankButtons}</div>
+      <p class="muted">Dette souveraine <b>${fmtC(sim.sovereignDebt())} pièces</b> ·
+        service ${fmtC(sim.debtServiceMonthly())} pièces/mois ·
+        créances ${fmtC((E.loans || []).filter(l => l.kind === 'creance').reduce((a, l) => a + l.balance, 0))} pièces.
+        ${C.union.active ? `Monnaie unique : <b>${esc(C.union.name)}</b> avec ${C.union.partners.length} partenaire(s).` : ''}</p>
+      <div class="territory-form">
+        <label>Montant finance<input id="financeAmount" type="number" min="10" step="10" value="${financeForm.amount}"></label>
+        <label>Nation<select id="financeNeighbor">${neighbors.map(n =>
+          `<option value="${n.id}" ${financeForm.neighborId === n.id ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}</select></label>
+      </div>
+      <div class="decision-grid">
+        <button id="borrowBtn">🏦 Emprunter</button>
+        <button id="repayBtn">💸 Rembourser</button>
+        <button id="lendBtn">🤝 Prêter à la nation</button>
+        <button id="currencyUnionBtn" ${unionPlan?.ok ? '' : 'disabled'}
+          title="${esc(unionPlan?.ok ? 'Négocier une monnaie unique' : (unionPlan?.reasons || []).join(' '))}">
+          🪙 Monnaie unique${unionPlan ? ` (${unionPlan.score}/100)` : ''}</button>
+      </div>
+      ${unionPlan && !unionPlan.ok ? `<p class="muted">Monnaie unique : ${unionPlan.reasons.map(esc).join(' ')}</p>` : ''}
+    </details>
+    <details open class="economy-section"><summary>🏭 Chaînes de production par lieu</summary>
+      <p class="muted">Mine ou carrière → minerai, fonderie → métal, usine ou atelier → produits finis.
+        Les stocks intermédiaires voyagent par convois ; chaque lieu se spécialise selon son biome et ses terres rares.</p>
+      ${chainRows}
+    </details>
+    <details open class="economy-section"><summary>🏢 Entreprises et magnats</summary>
+      <p class="muted">Des notables fondent des compagnies, embauchent et investissent.
+        Une fortune plus lourde que le trésor devient un choix politique ; guerres, sanctions,
+        mariages dynastiques et krachs peuvent enrichir ou ruiner.</p>
+      ${candidate ? `<button id="foundCompanyBtn">🏢 Encourager ${esc(candidate.agent.name)} à fonder une compagnie</button>`
+        : '<p class="muted">Aucun notable assez riche ou influent pour fonder une compagnie pour le moment.</p>'}
+      ${companyRows || '<p class="muted">Aucune compagnie pour le moment. Marché, atelier, mine, fonderie, usine ou banque attirent les fondateurs.</p>'}
+    </details>
+  </div>`;
+}
+function bindEconomy() {
+  const rerender = () => { renderHUD(); renderPanel(true); save(); };
+  const fields = [
+    ['#marketSide', v => marketForm.side = v],
+    ['#marketGood', v => marketForm.good = v],
+    ['#marketPlace', v => marketForm.placeId = v],
+    ['#marketNeighbor', v => marketForm.neighborId = v],
+    ['#marketAmount', v => marketForm.amount = Math.max(1, Math.min(1600, +v || 1))],
+    ['#financeAmount', v => financeForm.amount = Math.max(10, +v || 10)],
+    ['#financeNeighbor', v => financeForm.neighborId = v],
+  ];
+  for (const [selector, apply] of fields) {
+    const el = $(selector);
+    if (el) el.onchange = () => { apply(el.value); renderPanel(true); };
+  }
+  const executeMarketBtn = $('#executeMarketBtn');
+  if (executeMarketBtn) executeMarketBtn.onclick = () => {
+    const plan = sim.marketTradePlan(marketForm.side, marketForm.good,
+      marketForm.amount, marketForm.neighborId, marketForm.placeId);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (!confirm(`${marketForm.side === 'vendre' ? 'Vendre' : 'Acheter'} ${fmtC(marketForm.amount)} ${MARKET_GOODS[marketForm.good].name} avec ${plan.neighbor.name} ?\n\nTotal : ${fmtC(plan.total)} pièces · frais ${fmtC(plan.fee)}\nConvoi : ${plan.transport.days} jours · risque ${Math.round(plan.transport.risk * 100)} % (perte bornée)${plan.warnings.length ? '\n\n' + plan.warnings.join('\n') : ''}`)) return;
+    const res = sim.executeMarketTrade(marketForm.side, marketForm.good,
+      marketForm.amount, marketForm.neighborId, marketForm.placeId);
+    if (res.ok) { sfx.objective(); toast(`⚖️ Ordre lancé : convoi de ${res.plan.transport.days} jours`); rerender(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  };
+  document.querySelectorAll('[data-bank-action]').forEach(b => b.onclick = () => {
+    const plan = sim.bankActionPlan(b.dataset.bankAction);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (!confirm(`${plan.def.icon} ${plan.def.name} ?\n\n${plan.def.desc}${plan.gain ? `\nGain immédiat : +${fmtC(plan.gain)} pièces` : ''}${plan.cost ? `\nCoût : ${fmtC(plan.cost)} pièces` : ''}`)) return;
+    const res = sim.actOnBank(b.dataset.bankAction);
+    if (res.ok) { sfx.objective(); toast(`${plan.def.icon} ${plan.def.name} appliquée`); rerender(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  const financeAction = (id, run, success) => {
+    const el = $(id);
+    if (el) el.onclick = () => {
+      const res = run();
+      if (res.ok) { sfx.objective(); toast(success(res)); rerender(); }
+      else { sfx.error(); toast((res.reasons || ['Action impossible.']).join(' ')); }
+    };
+  };
+  financeAction('#borrowBtn', () => sim.borrowSovereign(financeForm.amount),
+    res => `🏦 Emprunt de ${fmtC(res.loan.principal)} pièces`);
+  financeAction('#repayBtn', () => sim.repayDebt(financeForm.amount),
+    res => `💸 Dette remboursée : ${fmtC(res.paid)} pièces`);
+  financeAction('#lendBtn', () => sim.lendToNation(financeForm.amount, financeForm.neighborId),
+    res => `🤝 Prêt consenti : ${fmtC(res.loan.principal)} pièces`);
+  financeAction('#currencyUnionBtn', () => sim.proposeCurrencyUnion(financeForm.neighborId),
+    res => `🪙 Monnaie unique adoptée (${res.plan.score}/100)`);
+  const foundCompanyBtn = $('#foundCompanyBtn');
+  if (foundCompanyBtn) foundCompanyBtn.onclick = () => {
+    const candidate = sim.companyCandidate();
+    if (!candidate) { sfx.error(); toast('Aucun fondateur disponible.'); return; }
+    if (!confirm(`Encourager ${candidate.agent.name} à fonder une compagnie ?\n\nUne subvention publique aidera le démarrage ; la compagnie restera privée et pourra devenir un magnat.`)) return;
+    const res = sim.foundCompany({ player: true });
+    if (res.ok) { sfx.tier(); toast(`🏢 ${res.company.name} fondée`); rerender(); }
+    else { sfx.error(); toast((res.reasons || []).join(' ')); }
+  };
+  document.querySelectorAll('[data-company-action]').forEach(b => b.onclick = () => {
+    const [companyId, action] = b.dataset.companyAction.split(':');
+    const plan = sim.companyActionPlan(companyId, action);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (!confirm(`${plan.def.icon} ${plan.def.name} — ${plan.company.name} ?\n\n${plan.def.desc}${plan.cost ? `\nCoût : ${fmtC(plan.cost)} pièces` : ''}${plan.gain ? `\nGain : +${fmtC(plan.gain)} pièces` : ''}`)) return;
+    const res = sim.actOnCompany(companyId, action);
+    if (res.ok) { sfx.objective(); toast(`${plan.def.icon} ${plan.company.name} : décision appliquée`); rerender(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+}
+
 function livingCard() {
   sim.ensureLivingState();
   const L = sim.living;
@@ -4479,6 +4717,7 @@ function viewMonde() {
   </div>` : ''}
   ${territoryCard()}
   ${politicsCard()}
+  ${economyCard()}
   ${livingCard()}
   ${culturesCard()}
   <div class="card"><div class="obj-kicker">🐢 Rythme des rivaux</div>
@@ -4488,6 +4727,7 @@ function viewMonde() {
   ${neighborsCard()}`;
 }
 function bindMonde() {
+  bindEconomy();
   const rerenderTerritory = () => renderPanel(true);
   const treatyNeighbor = $('#treatyNeighbor'), treatyYears = $('#treatyYears');
   if (treatyNeighbor) treatyNeighbor.onchange = () => { treatyForm.neighborId = treatyNeighbor.value; renderPanel(true); };

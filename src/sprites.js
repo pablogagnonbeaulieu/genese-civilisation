@@ -325,6 +325,57 @@ const BUILDING_DRAW = {
     for (let i = 0; i < 4; i++) line(c, 176, 162, 176 + Math.cos(i * 1.57) * 14, 162 + Math.sin(i * 1.57) * 14, '#7a5230', 3);
     banner(c, 58, 104, '#d97b29', '⚒');
   },
+  mine(c, v, season) {
+    shadow(c, 62);
+    poly(c, [[34, 178], [74, 82], [112, 58], [154, 92], [190, 178]], ['#7d7468', '#6e665c', '#8a7f70'][v]);
+    poly(c, [[74, 82], [112, 58], [128, 96], [92, 118]], 'rgba(255,255,255,.14)');
+    // galerie sombre + étais de bois
+    poly(c, [[84, 178], [92, 122], [110, 108], [128, 122], [136, 178]], '#241d18');
+    rect(c, 88, 118, 8, 60, '#6b4a2e'); rect(c, 124, 118, 8, 60, '#6b4a2e');
+    rect(c, 84, 112, 52, 9, '#7a5636');
+    // rails + wagonnet de minerai
+    line(c, 62, 186, 164, 186, '#5a5a62', 4); line(c, 62, 192, 164, 192, '#5a5a62', 3);
+    for (let x = 70; x < 160; x += 16) line(c, x, 183, x, 195, '#6b4a2e', 4);
+    poly(c, [[142, 158], [176, 158], [170, 180], [148, 180]], '#4a4a52');
+    for (const [x, y] of [[150, 154], [160, 148], [170, 154]]) poly(c, [[x - 7, y + 6], [x, y - 6], [x + 8, y + 6]], '#8f959e');
+    circ(c, 152, 184, 6, '#33333a'); circ(c, 168, 184, 6, '#33333a');
+    banner(c, 52, 104, '#8a6a2e', '⛏');
+    if (season === 'Hiver') snowCap(c, [[92, 76], [112, 58], [134, 80], [112, 70]]);
+  },
+  fonderie(c, v, season) {
+    shadow(c, 66);
+    rect(c, 48, 104, 116, 74, ['#8a5a48', '#7d5040', '#96634e'][v]);
+    for (let r = 0; r < 5; r++) line(c, 48, 116 + r * 13, 164, 116 + r * 13, 'rgba(0,0,0,.16)', 2);
+    poly(c, [[38, 106], [110, 66], [182, 106]], '#4a3a34');
+    // grande cheminée + fumée
+    rect(c, 138, 30, 22, 72, '#6e4638'); rect(c, 134, 24, 30, 10, '#55362c');
+    circ(c, 149, 16, 8, 'rgba(216,220,200,.55)'); circ(c, 160, 8, 6, 'rgba(216,220,200,.4)');
+    // bouche du four incandescente
+    poly(c, [[78, 178], [82, 132], [110, 118], [138, 132], [142, 178]], '#2c1c14');
+    circ(c, 110, 156, 20, '#ff8a3c'); circ(c, 110, 158, 12, '#ffd166'); circ(c, 110, 160, 6, '#fff3c9');
+    // lingots empilés
+    for (let i = 0; i < 3; i++) poly(c, [[24 + i * 4, 176 - i * 10], [52 + i * 4, 176 - i * 10], [48 + i * 4, 166 - i * 10], [28 + i * 4, 166 - i * 10]], '#c9a227');
+    banner(c, 58, 92, '#b5522f', '🔥');
+    if (season === 'Hiver') snowCap(c, [[76, 86], [110, 66], [144, 86], [110, 76]]);
+  },
+  banque(c, v, season) {
+    shadow(c, 66);
+    rect(c, 42, 104, 136, 74, ['#e6ddc6', '#ded2b4', '#eee4cc'][v]);
+    stoneBase(c, 110, SPRITE_GROUND, 148, 10);
+    for (let i = 0; i < 5; i++) {
+      const x = 52 + i * 26;
+      rect(c, x, 100, 11, 72, '#f7f2df');
+      rect(c, x - 3, 94, 17, 8, '#cfc09c'); rect(c, x - 3, 168, 17, 8, '#cfc09c');
+    }
+    poly(c, [[32, 96], [110, 56], [188, 96]], '#8a6a2e');
+    circ(c, 110, 80, 13, '#e9b949'); circ(c, 110, 80, 9, '#c9972f');
+    c.fillStyle = '#5a4230'; c.font = '700 13px sans-serif'; c.textAlign = 'center';
+    c.fillText('§', 110, 85);
+    door(c, 110, 178, 20, 38, '#4a3620');
+    banner(c, 44, 112, '#2e6b4f', '🏦'); banner(c, 176, 112, '#2e6b4f', '🪙');
+    if (season === 'Hiver') snowCap(c, [[78, 76], [110, 56], [142, 76], [110, 66]]);
+  },
+
   garde(c, v, season) {
     shadow(c, 50);
     // tour de pierre crénelée
