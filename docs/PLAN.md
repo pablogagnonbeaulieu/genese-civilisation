@@ -1197,3 +1197,97 @@ Phase 6 (Futur) pourra brancher : urbanisme vertical sur
 compagnies et chaînes ; course spatiale financée par marché,
 banques et magnats ; IA dans le jeu sur marchés et production ;
 transhumanisme sur éducation, santé et entreprises de remèdes.
+
+### Phase 6 — Futur (2027-01-01, points 10, 27, 28, 29)
+
+- **10. Urbanisme vertical** : nouveau module pur `src/future.js`,
+  technologie Architecture extrême (ère Cité) et quatre formes
+  bâtissables à la capitale et dans les colonies — tour du ciel
+  (240 hab.), dôme climatique (180, eau recyclée), cité
+  souterraine (210, roche/montagne), ville flottante (170, sur
+  l'eau ou la rive, seule exception aquatique). Sprites
+  procéduraux, LOD distinct (tour 34 px de haut), coûts en
+  métal/pièces des chaînes Phase 5, énergie comptée (électricité,
+  usines, lignes) : sous-alimentées, les formes extrêmes coûtent
+  du moral et des pannes bornées annoncées par alerte graduée.
+- **27. Course spatiale** : système solaire déterministe par
+  graine (étoile nommée, lune nommée, 4 à 6 planètes sœurs avec
+  habitabilité, climat, ressources), nouvelle échelle **Système**
+  (dézoom planète → système, bouton −, badge, Monde → échelles).
+  Missions chiffrées avec durée et risque annoncés, échec partiel
+  borné jamais la partie : satellite (18 j, catastrophes vues
+  plus tôt), station orbitale, sonde (cartographie les planètes
+  sœurs), base lunaire et colonie planétaire. Financement trésor,
+  dette souveraine Phase 5 ou cofinancement magnat. Les colonies
+  hors-planète sont de vraies implantations zoomables jusqu'au
+  sol, constructibles, comptées dans la population du pays,
+  contributives chaque mois (savoir, métal, produits) contre un
+  ravitaillement payé et annoncé ; aucun convoi ni route terrestre
+  ne les dessert, aucune frontière terrestre sur la sphère mère.
+  Rivalité spatiale lente au départ, comme les rivaux terrestres.
+  Architecture prête pour plusieurs planètes : chaque corps est
+  un lieu stable, une colonie par corps pour l'instant.
+- **28. IA dans le jeu** : technologie Intelligence artificielle
+  (ère Nation), IA nommée depuis la culture, 3 niveaux de
+  capacité, aide mesurable recherche/production/marchés
+  (niveau 2 ≈ +8 %), politiques garde-fous/équilibre/autonomie,
+  alignement et dérive, dilemme gradué avant crise, audit humain
+  payé, rébellion logicielle contenue et bornée — jamais de
+  perte surprise de la partie. Dilemmes branchés compagnies,
+  temples et lois existantes.
+- **29. Transhumanisme** : technologie Biotechnologie (ère
+  Nation), choix de société explicite (santé publique encadrée,
+  marché libre inégalitaire, interdiction respectée),
+  augmentations de notables nommés (longévité +35 ans, cognition,
+  corps renforcé), vieillissement réellement ralenti après 45 ans
+  et seuils de mortalité décalés, coût réduit par l'alphabétisation
+  Phase 3 et les compagnies de remèdes Phase 5, inégalités et
+  agitation mesurables selon la politique choisie.
+
+Critère d'acceptation mesuré (`npm run test:phase6`, 63
+vérifications) : système Kali-42 déterministe (Soleil des
+veilleurs, lune Foudre de fer, 6 planètes de 36 à 78 %
+habitables) ; tour du ciel +240 logement mesuré, ville flottante
+sur l'eau seulement, déficit énergétique alerté ; satellite
+lancé par dette puis en orbite, station habitée, sonde
+cartographiant 6 planètes, base lunaire Port-Foudre (90 hab.,
+constructible, contribution mensuelle contre ravitaillement),
+colonie planétaire Nouvelle-Éclat fondée et comptée dans le
+pays ; IA Gestionnaire +8 % mesurable, dilemme de dérive tranché
+par décision, audit efficace, crise contenue ; notable de 72 ans
+augmenté +35 ans après choix de société, vieillissement
+0,42 an/an mesuré, marché libre plus inégalitaire que l'encadré,
+interdiction respectée ; migration ancienne sauvegarde sans
+`future` sans perte, aller-retour stable ; 720 jours futur en
+~0,55 s. Playtests Chromium mobile 390×844 et bureau 1280×860,
+parcours complet par boutons UI (tour bâtie au clic, satellite
+lancé → vue Système, chaîne spatiale complète, sol lunaire
+visité, IA niveau 2 déployée + garde-fous, politique encadrée +
+augmentation), 2 boucles de captures regardées — étiquettes du
+système étalées (angle d'or, décalage radial, allègement mobile)
+entre boucles — zéro erreur console, frame mobile ~1,4 ms en
+headless.
+
+Vérifications : suites vertes npm test, phase1 (44), phase2
+(51), phase3 (58), phase4 (60), phase5 (64), phase6 (63),
+gameplay (spam logement 20 ans : pop 91, toujours Colonie),
+30 points, PWA, planète jouable, graines-biomes-rivaux (645),
+planète. Test carte mis à jour : la ville flottante est la seule
+exception aquatique légitime. Événements : échec préexistant
+« histoires trop semblables » (5 textes partagés A/D contre
+seuil 2, comme en Phase 5, pas une régression).
+
+Limites honnêtes : une colonie par corps céleste et pas encore
+de construction de spatioport hors-planète ni de missions entre
+colonies ; sol hors-planète rendu avec le terrain régional +
+teinte/dôme/ciel étoilé, pas un générateur de surface par planète ;
+IA et transhumanisme débloqués à l'ère Nation, donc fin d'arc ;
+vrai pincement iOS et verdict iPhone de Pablo restent la preuve
+tactile finale ; arc Nation → Planète → 100 M toujours point 46,
+Phase 7.
+
+Phase 7 (Âme du jeu) pourra brancher : prophéties sur IA,
+religions et lignées augmentées ; mystères planétaires sur
+planètes sœurs et terres rares ; arc 100 M sur urbanisme extrême,
+colonies hors-planète et cohortes ; assistant conseiller sur
+alertes, IA déployée et objectifs de saison.

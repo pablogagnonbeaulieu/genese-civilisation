@@ -745,6 +745,55 @@ const BUILDING_DRAW = {
     c.strokeStyle = 'rgba(58,58,64,.7)'; c.lineWidth = 2;
     c.beginPath(); c.moveTo(tx - 8, 150); c.quadraticCurveTo(152, 162, 144, 140); c.stroke();
   },
+
+  tour_ciel(c, v, season) {
+    shadow(c, 58);
+    poly(c, [[78,178],[88,34],[126,22],[140,178]], ['#d8e2e8','#c9d8e2','#e2dcc8'][v]);
+    poly(c, [[126,22],[140,178],[154,178],[142,42]], 'rgba(70,90,110,.55)');
+    for (let r=0;r<9;r++) for (let col=0;col<3;col++)
+      rect(c, 91+col*14, 48+r*14, 8, 8, (r+col+v)%3 ? '#ffd166' : '#7fc8e8');
+    line(c, 112, 22, 112, 6, '#8f959e', 3); circ(c,112,5,4,'#ff8a70');
+    ellipse(c,110,181,52,8,'rgba(90,120,90,.55)');
+    door(c,110,SPRITE_GROUND,18,30,'#33424f');
+    if (season==='Hiver') snowCap(c,[[88,34],[126,22],[132,34],[104,38]]);
+  },
+  dome_climatique(c, v, season) {
+    shadow(c, 88);
+    ellipse(c,110,182,94,14,'#6d8a5a');
+    c.fillStyle='rgba(127,200,232,.34)'; c.beginPath(); c.arc(110,178,86,Math.PI,0); c.closePath(); c.fill();
+    c.strokeStyle='rgba(220,245,255,.9)'; c.lineWidth=3; c.beginPath(); c.arc(110,178,86,Math.PI,0); c.stroke();
+    for (const r of [58,34]) { c.strokeStyle='rgba(220,245,255,.45)'; c.lineWidth=2; c.beginPath(); c.arc(110,178,r,Math.PI,0); c.stroke(); }
+    for (const x of [58,84,110,136,162]) line(c,110,92,x,178,'rgba(220,245,255,.4)',2);
+    rect(c,82,132,56,46,'#e6dcc4'); poly(c,[[76,132],[110,108],[144,132]],'#4a7a4f');
+    win(c,92,144,10,12); win(c,120,144,10,12); door(c,110,SPRITE_GROUND,16,28);
+    for (const x of [52,168]) { circ(c,x,150,16,'#4a7a4f'); rect(c,x-3,158,6,20,'#6b4a2c'); }
+    circ(c,110,88,6,'#e9b949');
+  },
+  cite_souterraine(c, v, season) {
+    shadow(c, 82);
+    poly(c,[[28,178],[58,82],[96,54],[140,66],[182,178]],['#8a7a68','#7d6c5c','#96846e'][v]);
+    poly(c,[[96,54],[140,66],[182,178],[126,178]],'rgba(0,0,0,.18)');
+    c.fillStyle='#2c2620'; c.beginPath(); c.arc(110,178,42,Math.PI,0); c.closePath(); c.fill();
+    c.strokeStyle='#e9b949'; c.lineWidth=4; c.beginPath(); c.arc(110,178,42,Math.PI,0); c.stroke();
+    for (const [x,y] of [[66,112],[82,92],[140,96],[156,124],[58,142],[164,152]]) { circ(c,x,y,7,'#ffd166'); circ(c,x,y,3,'#fff3b0'); }
+    line(c,58,82,96,54,'rgba(255,255,255,.25)',3);
+    rect(c,104,142,12,36,'#171310');
+    for (let i=0;i<5;i++) circ(c,42+i*8,174-(i%2)*5,5,'#6e6258');
+    if (season==='Hiver') snowCap(c,[[72,72],[96,54],[124,62],[104,76]]);
+  },
+  ville_flottante(c, v, season) {
+    shadow(c, 90);
+    ellipse(c,110,188,98,13,'rgba(70,140,180,.75)');
+    for (let i=0;i<4;i++) { c.strokeStyle='rgba(220,245,255,.65)'; c.lineWidth=2; c.beginPath(); c.ellipse(110,188,72-i*13,8-i,0,0.2,Math.PI-0.2); c.stroke(); }
+    poly(c,[[34,168],[186,168],[168,186],[52,186]],'#6b4a2c');
+    rect(c,46,158,128,12,'#8a6238');
+    for (const [x,w,h,col] of [[58,34,52,'#e6dcc4'],[96,42,72,'#d8e2e8'],[142,32,46,'#e0d0ae']]) {
+      rect(c,x,158-h,w,h,col); poly(c,[[x-4,158-h],[x+w/2,138-h],[x+w+4,158-h]],'#3a6b7a');
+      for(let r=0;r<Math.floor(h/18);r++) win(c,x+7,146-h+r*17,8,10,(r+v)%2===0);
+    }
+    line(c,117,66,117,38,'#5a4230',3); poly(c,[[117,38],[142,48],[117,58]],'#bfea3c');
+    circ(c,52,150,12,'#4a7a4f'); circ(c,170,150,12,'#4a7a4f');
+  },
   spatioport(c, v, season) {
     shadow(c, 90);
     // aire de lancement

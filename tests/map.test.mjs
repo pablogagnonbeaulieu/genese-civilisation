@@ -92,7 +92,7 @@ for (const seed of [42, 1, 777, 9999, 31337]) {
 // --- croissance automatique : 220 bâtiments, zéro chevauchement ---
 {
   const sim = rich(new Sim(777));
-  for (const t of ['agriculture', 'poterie', 'ecriture', 'monnaie', 'maconnerie', 'medecine', 'education', 'ingenierie', 'imprimerie', 'vapeur', 'electricite', 'informatique', 'espace'])
+  for (const t of ['agriculture', 'poterie', 'ecriture', 'monnaie', 'maconnerie', 'medecine', 'education', 'ingenierie', 'imprimerie', 'vapeur', 'electricite', 'architectureExtreme', 'informatique', 'espace'])
     sim.techs.add(t);
   const types = Object.keys(BUILDINGS);
   let built = 0;
@@ -100,7 +100,7 @@ for (const seed of [42, 1, 777, 9999, 31337]) {
   check('croissance automatique massive', built >= 200, `${built}/220 placés`);
   check('zéro chevauchement après croissance auto', !anyOverlap(sim.buildings));
   check('tous dans les bornes', sim.buildings.every(b => b.x > 0 && b.x < 2 && b.y > 0 && b.y < 2));
-  check('aucun bâtiment dans l’eau', sim.buildings.every(b => sim.terrainAt(b.x, b.y).type !== 'eau'));
+  check('aucun bâtiment terrestre dans l’eau (ville flottante exceptée)', sim.buildings.every(b => b.type === 'ville_flottante' ? ['eau', 'plage'].includes(sim.terrainAt(b.x, b.y).type) : sim.terrainAt(b.x, b.y).type !== 'eau'));
 }
 
 // --- grille spatiale ---
