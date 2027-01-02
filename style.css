@@ -594,3 +594,14 @@ input,select{font-size:16px}
 .quest-card { border-left: 4px solid var(--accent2); margin-bottom: 12px; }
 .quest-card .choice { width: 100%; min-height: 56px; margin: 6px 0; text-align: left; }
 .btn-row button.on { border-color: var(--accent); }
+
+/* Phase 4 — Politique mondiale : clauses tactiles, décisions or, danger braise */
+.clause-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.clause-btn{min-height:112px;border-radius:var(--radius);padding:12px;text-align:left;
+  display:flex;flex-direction:column;gap:5px;align-items:flex-start;line-height:1.4}
+.clause-btn b{font-size:15px}
+.clause-btn span{color:var(--muted);font-size:12.5px}
+.clause-btn .clause-meta{color:var(--ink-soft);font-size:12px}
+.clause-btn.on{background:rgba(233,185,73,.16);border-color:var(--accent2);color:var(--ink)}
+.clause-btn.on span{color:var(--ink-soft)}
+@media (max-width:560px){.clause-grid{grid-template-columns:1fr}.clause-btn{min-height:96px}}

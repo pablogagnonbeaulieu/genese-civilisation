@@ -258,3 +258,29 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
   trace chronique + historique à la résolution.
 - Tests : `npm run test:phase3`. Phase 4 branchera politique
   mondiale sur cultures, religions et lignées.
+
+## Politique mondiale — Phase 4 feuille de route (2027-01-01)
+- **Module pur** : `src/politics.js` définit clauses de traités,
+  résolutions, phases de cycle et noms procéduraux. `sim.js`
+  possède l'état (`this.politics`, sérialisé : réputation, traités,
+  propositions, assemblée, sanctions, cycle, historique) ;
+  `ensurePoliticsState()` complète les anciennes sauvegardes
+  (accord commercial → traité commerce, alliance → protection,
+  guerre héritée enrichie en campagne) avec garde `_ready` — dans
+  `deserialize`, remettre `_ready = false` avant l'appel. Tirages
+  politique sur RNG indépendant (`politicsRoll`).
+- **Traités** : `treatyPlan/signTreaty/breakTreaty`, acceptation
+  55/42, contre-propositions stockées, effets via
+  `politicsEffects()` bornés — ne pas regonfler sans relancer
+  `tests/progression.mjs` (spam doit rester Colonie). Le mariage
+  dynastique relie de vraies lignées Phase 3.
+- **Guerres** : `warPlan/declareWar/warTick/negotiatePeace`,
+  armée géoréférencée (`armyPosition`), batailles mensuelles en
+  log borné ±0,85 d'avantage — un rapport écrasant ne doit pas
+  annexer en un mois. Défaite récupérable, warnings gradués.
+- **Assemblée/cycles** : votes pondérés, campagne avant scrutin,
+  sanctions conformité/défiance ; cycle mesuré
+  prospérité/culture/stabilité/éducation, décisions annuelles,
+  effondrement partiel sans game over.
+- Tests : `npm run test:phase4`. Phase 5 branchera économie
+  profonde sur traités, sanctions, tributs et cycles.

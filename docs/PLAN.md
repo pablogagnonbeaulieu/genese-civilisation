@@ -1018,3 +1018,95 @@ Phase 4 (Politique mondiale) pourra brancher : traités entre
 cultures et religions, guerres où les lignées perdent leurs
 héritiers, assemblée planétaire des cultures, âges d'or portés
 par une génération alphabétisée.
+
+### Phase 4 — Politique mondiale (2027-01-01, points 17, 19, 20, 34)
+
+- **17. Traités détaillés** : module pur `src/politics.js`, 7 clauses
+  négociables une à une (commerce, non-agression, passage des
+  convois, tribut, protection, mariage dynastique, respect des
+  cultures et des fois), durée 1-30 ans, coût/gain/affinité affichés
+  par clause. Acceptation 0-100 selon relation, réputation,
+  tempérament, culture/langue, religion, rythme rival lent, poids
+  et durée : 55+ signe, 42-54 contre-propose, sous 42 refuse.
+  Effets réels : revenu commercial, convois admis et moins risqués,
+  tribut annuel, protection dans la puissance militaire, mariage
+  entre lignées Phase 3, tensions culturelles en baisse. Rupture
+  graduée (réputation, relations, sanctions possibles). Rivaux
+  proposent selon tempérament et culture. UI Monde → Politique
+  mondiale.
+- **19. Guerres au sol** : armée levée depuis un lieu réel,
+  commandant notable et lignée, marche/navigation le long du
+  chemin géographique et des infrastructures, visible sol/Pays/
+  continent/sphère avec route braise en tirets. Ravitaillement,
+  moral, météo, terrain, culture indépendante et ère technique
+  comptent ; batailles mensuelles bornées en log (un rapport de
+  force écrasant ne finit plus la guerre en un mois), siège,
+  pertes des deux côtés, héritier notable pouvant tomber et être
+  archivé. Occupation/annexion récupérable (culture conservée),
+  défaite = territoire et trésor perdus, jamais la partie,
+  warnings gradués, paix négociée scellée par traité.
+- **20. ONU planétaire** : assemblée nommée procéduralement à
+  l'ère moderne (Cité, ou Ville lettrée 900+ avec Imprimerie, ou
+  Électricité), sièges pondérés population/échelle/ère, 5
+  résolutions (ports ouverts, santé mondiale branchée Phase 2,
+  espèces, droits des cultures, sanctions), campagne diplomatique
+  chiffrée avant vote, adoption à 50 % des voix pondérées,
+  effets 5 ans. Sanctions niveau 1-3 : commerce ralenti, conformité
+  payée ou défiance avec embargo prolongé et réputation entamée.
+- **34. Âges d'or et décadences** : 6 phases (essor, âge d'or,
+  maturité, décadence, effondrement partiel, renouveau),
+  indicateurs prospérité/culture/stabilité/éducation Phase 3,
+  corruption qui monte avec taxes, inégalités et longue prospérité,
+  effets bornés commerce/savoir/moral/agitation/recrutement.
+  Décisions annuelles : réforme anti-corruption, redistribution,
+  mécénat, austérité. Effondrement partiel sans game over,
+  génération alphabétisée porte le renouveau.
+
+Critère d'acceptation mesuré (graine Kali-42, playtest UI mobile
+390×844 et bureau 1280×860) : « Charte des Deux Lignées avec
+Sombreval » signée à 83/100, clauses commerce + respect + passage
++ mariage (Éli Granit × Romy Sombreval), convoi admis par le
+passage et revenu mensuel en test ; campagne « Colonne des Chênes
+de Capitale » commandée par Lina Cendre, 2 008 km jusqu'à
+Belle-Rive, 387 combattants contre ~31, siège 21 %, pertes 5/3,
+armée et route visibles au Pays et sur la sphère, paix négociée
+par bouton UI (2 traités actifs ensuite) ; assemblée « Conseil des
+Peuples de la Planète », santé mondiale estimée 86 % avant
+campagne, adoptée après campagne + vote par boutons ; décadence
+corruption 58 % / inégalités 72 %, réforme anti-corruption par
+bouton UI ramenant la corruption à 34 %.
+
+Vérifications : nouvelle suite `npm run test:phase4` (60
+vérifications : traité multi-clauses/effets/rupture, refus et
+proposition rivale, campagne/siège/bataille/paix, annexion,
+assemblée/campagne/vote/sanctions conformité+défiance, âge d'or →
+décadence → réforme/redistribution → sortie, migration ancienne
+sauvegarde sans `politics` avec accord/alliance/guerre hérités,
+aller-retour stable, 720 jours avec 300 agents en ~1,0 s).
+Suites vertes : npm test, phase1, phase2, phase3, gameplay,
+30 points, PWA, planète jouable, graines-biomes-rivaux, planète.
+Événements : échec préexistant « histoires trop semblables »
+(6 textes partagés A/D contre seuil 2 ; 4 en Phase 3 — trajectoires
+décalées par les effets politiques bornés, pas de nouvelle famille
+générique). Bots progression : spam logement 40 ans toujours
+Colonie, pop 127, 596 jours de famine ; équilibré Village an 5,
+Bourg an 14, Ville an 28, pop 1 394 à 80 ans, famine 0 ;
+10 min à ×16 Ville an 31, pop 1 104 — arc conservé, guerre jamais
+requise. Playtests Chromium mobile et bureau, parcours complet
+par boutons, 2 boucles de captures regardées (étiquette d'armée
+raccourcie pour ne pas couvrir la capitale), zéro erreur console.
+
+Limites honnêtes : une seule campagne à la fois ; assemblée
+incluant les voisins outre-mer non contactés dès le déblocage
+moderne ; effets santé/espèces/cultures des résolutions agrégés
+dans `politicsEffects()` et branchés au commerce/moral, pas encore
+à chaque micro-mécanique Phase 2/3 ; traités suspendus par une
+guerre non réactivés automatiquement après la paix ; vrai
+pincement iOS et verdict iPhone de Pablo restent la preuve
+tactile finale ; arc Nation → Planète → 100 M toujours point 46.
+
+Phase 5 (Économie profonde) pourra brancher : marché mondial sur
+traités de commerce, sanctions et tributs ; monnaies/banques sur
+réputation, guerres et cycles ; chaînes de production sur passage
+des convois et stabilité ; entreprises et magnats enrichis ou
+ruinés par mariages dynastiques et campagnes.
