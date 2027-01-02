@@ -203,3 +203,28 @@ sera corrigée — c'est voulu : les inverser alors en assertions strictes.
   tirets + alerte. Légende dans Monde → Territoire.
 - Tests : `npm run test:phase1`. Phase 2 branchera épidémies sur les
   convois/lignes et catastrophes sur lignes/stocks locaux.
+
+## Monde vivant — Phase 2 feuille de route (2027-01-01)
+- **Module pur** : `src/living.js` définit espèces par biome/terre
+  rare, chaînes de catastrophes, candidats géographiques et noms de
+  maladies. `sim.js` possède l'état (`this.living`, sérialisé,
+  `ensureLivingState()` complète les anciennes sauvegardes sans
+  perte ; garde `_ready` obligatoire, régénérer la faune à chaque
+  appel coûte 10× sur 720 jours). `main.js` dessine sol/Pays/sphère
+  et la carte Monde → Monde vivant.
+- **Faune** : politiques libre/protégée/domestiquée/chasse/
+  réintroduction, rendements mensuels modestes en libre (sinon le
+  spam logement ne souffre plus : famine 18 j mesurée avant
+  correction, 491 j après). Ne pas regonfler les rendements passifs
+  sans relancer `tests/progression.mjs`.
+- **Catastrophes** : chaînes causales explicites, signes avant
+  l'impact, dommages bornés stocks locaux + lignes (plancher d'état
+  18 %), préparation/reconstruction par décision, aucun game over.
+  Naissance naturelle rare (cooldown 1080 j, max 2 actives).
+- **Santé** : propagation par convois exposés (risque annoncé dans
+  `transportPlan`), lignes ouvertes et commerce de voisinage ;
+  quarantaines lieu/ligne bloquent réellement les convois ;
+  courbe de cas tous les 5 jours. Transmission calibrée pour
+  croître sans soins et plier sous quarantaine/remède.
+- Tests : `npm run test:phase2`. Phase 3 branchera peuple/cultures/
+  religions sur les crises et espèces de cette phase.

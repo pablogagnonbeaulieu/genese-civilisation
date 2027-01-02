@@ -833,3 +833,88 @@ Pablo restent la preuve tactile finale.
 Phase 2 (Monde vivant) pourra brancher : épidémies suivant les
 convois et lignes, catastrophes endommageant infrastructures et
 stocks locaux, faune/écosystèmes par territoire et biome.
+
+### Phase 2 — Monde vivant (points 3, 5, 14) — livrée 2027-01-01
+
+- **3. Faune et écosystèmes** (`src/living.js`, pur) : deux espèces
+  endémiques par continent, une par îlot, signature du biome plus
+  espèce de terre rare quand présente ; noms français composés par
+  graine (forme + épithète unique), habitat lat/lon réel, visibles au
+  sol, au Pays et sur la sphère, listées dans Monde → Monde vivant.
+  Rôles à effets réels : nourriture, commerce, remèdes/savoir,
+  transport, merveille vivante/moral, danger/risque. Politiques du
+  joueur : protéger, domestiquer (technologie requise selon espèce),
+  chasser, laisser libre, réintroduire après effondrement.
+  Surexploitation, pression humaine, pollution et catastrophes font
+  décliner ; alerte sous 22 % d'habitat, extinction possible,
+  réintroduction sous protection. Rendements mensuels livrés au plus
+  grand lieu du joueur du continent, volontairement modestes en
+  libre pour ne pas nourrir le spam de logement.
+- **5. Catastrophes en chaîne** : éruption, séisme, sécheresse,
+  inondation, incendie, tempête, candidates selon géographie réelle
+  (terre rare, terrain, côte, saison). Chaque chaîne est explicite et
+  affichée en chips numérotées : signes avant-coureurs → impact →
+  conséquences (hiver volcanique, récoltes maigres, migrations,
+  agitation) → reconstruction. Dommages bornés aux stocks locaux et
+  aux infrastructures Phase 1 (état plancher 18 %), facteur de
+  récolte régional par étape, préparation et reconstruction par
+  décision du joueur, warnings gradués, historique archivé, aucun
+  game over, récupération toujours possible. Naissance naturelle
+  rare et bornée (après l'an 2, cooldown 3 ans, max 2 actives).
+- **14. Santé publique** : une épidémie suivie à la fois, nom
+  procédural français, foyer d'origine, cas/guéris/morts/immunité par
+  lieu, courbe des cas actifs relevée tous les 5 jours et dessinée en
+  SVG dans Monde → Monde vivant. Propagation locale (densité,
+  services eau/santé, niveau de santé, médecine moderne), par lignes
+  Phase 1 ouvertes, par commerce de voisinage, et par convois réels
+  exposés au départ (risque annoncé dans le plan de convoi, source
+  tracée à l'arrivée). Décisions : quarantaine de lieu/port,
+  quarantaine de ligne, investissement santé 0-5, recherche puis
+  déploiement de remède selon ère/institutions. Effets bornés sur
+  population, moral, commerce et croissance ; guérison et immunité ;
+  warnings gradués, jamais d'effondrement surprise. L'ancien champ
+  `epidemic` des événements devient un vrai foyer suivi.
+
+Critère d'acceptation mesuré (graine Kali-42, playtest UI) :
+Loutre des vents contraires domestiquée, rendement 14,8 → 51,1
+pièces/mois à population égale (×3,5) ; éruption gravité 1,25 à
+Nouvelle-Aube préparée à 50 %, chaîne traversée jusqu'à l'hiver
+volcanique dans l'UI et chaîne complète de 6 étapes prouvée en test
+avec dommages stocks/ligne et récupération ; « la cendre des eaux
+basses » partie de la capitale, arrivée à Nouvelle-Aube par convoi
+réel, 15 cas actifs dans 2 lieux, courbe de 20 points visible,
+quarantaine du port appliquée puis manipulée par bouton UI.
+
+Vérifications : nouvelle suite `npm run test:phase2` (51
+vérifications : faune déterministe/domestication/déclin/
+réintroduction, chaîne complète/warnings/préparation/
+reconstruction, propagation par convoi isolée/quarantaines/remède,
+migration ancienne sauvegarde sans perte, 720 jours en ~0,13 s).
+Suites vertes : npm test, phase1, planète, gameplay, 30 points, PWA,
+planète jouable, graines-biomes-rivaux. Événements : échec
+« histoires trop semblables » inchangé (5 textes partagés A/D,
+préexistant documenté Phase 1). Bots progression 60 ans : équilibré
+Village an 6, Bourg an 15, Ville an 30, famine 0 ; libéral Ville
+an 41 ; spam logement 40 ans toujours Colonie, pop 119, 491 jours
+de famine — arc conservé après calibrage des rendements passifs de
+faune (savoir passif réduit, sinon le spam débloque l'agriculture
+trop tôt), raréfaction des crises naturelles et tirages du monde
+vivant isolés sur un RNG indépendant pour ne pas décaler la
+démographie. Playtests Chromium
+mobile 390×844 et bureau 1280×860, 2 boucles de captures regardées
+(épithètes dédoublonnées, pourcentage d'habitat sans casse,
+étiquettes faune raccourcies), zéro erreur console, sphère mobile
+médiane 16,7 ms / p90 16,7 ms en headless.
+
+Limites honnêtes : une seule épidémie active suivie à la fois ;
+faune par continent plutôt que micro-habitats individuels ;
+catastrophes centrées sur un lieu/continent, pas de météo globale ;
+crises naturelles rares, donc peu visibles en tout début de partie ;
+vrai pincement iOS et verdict iPhone de Pablo restent la preuve
+tactile finale ; arc Nation → Planète → 100 M toujours point 46.
+
+Phase 3 (Peuple) pourra brancher : généalogies des notables touchés
+par maladies/catastrophes, cultures et religions réagissant aux
+crises traversées, éducation de masse réduisant rumeurs et
+mortalité, quêtes de personnages nées des espèces protégées et des
+lieux en quarantaine.

@@ -7,7 +7,7 @@ import {
   WORLD_CENTER, WONDER_FOOTPRINT, footprintOf, riverY,
   DIFFICULTIES, DISTRICT_PROJECTS, SETTLEMENT_TYPES, TALENTS, TALENT_NAMES,
   QUANTITY_UNLOCK, ERA_TIER, UPGRADES, MIRACLES, EDICTS, rivalPace,
-  INFRASTRUCTURES, TRANSPORT_MODES,
+  INFRASTRUCTURES, TRANSPORT_MODES, DISASTERS, SPECIES_ROLES,
 } from './sim.js';
 import { worldToLatLon, projectLatLon, inverseProject, createPlanetTexture, renderSpherePixels, greatCirclePoints } from './planet.js';
 import {
@@ -1046,9 +1046,112 @@ function drawTransportsLocal(center, level) {
       labelPill(`${Math.round(tr.amount)} ${tr.resource} → ${tr.toName}`, p.x, p.y - 20, { size: 10.5 });
   }
 }
+
+// ---------- Phase 2 : monde vivant sur la carte ----------
+function drawLivingLocal(center, level) {
+  sim.ensureLivingState();
+  const far = ['pays', 'continent', 'planete'].includes(level.id);
+  // Faune endémique : icônes à l'habitat réel, taille selon santé.
+  for (const sp of sim.living.species) {
+    if (!sp.discovered && !sim.playerOnContinent(sp.continentId)) continue;
+    const lp = latLonToLocal(center, sp.lat, sp.lon);
+    if (lp.x < -1.2 || lp.x > 3.2 || lp.y < -1.2 || lp.y > 3.2) continue;
+    const p = worldToScreen(lp.x, lp.y);
+    if (p.x < -30 || p.x > W + 30 || p.y < -30 || p.y > H + 30) continue;
+    const health = sim.speciesHealth(sp);
+    const r = far ? 12 : 15;
+    ctx.globalAlpha = sp.extinct ? 0.35 : 0.55 + health * 0.45;
+    ctx.fillStyle = 'rgba(9,13,8,.72)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = sp.policy === 'protegee' ? '#bfea3c' : sp.policy === 'domestiquee' ? '#e9b949'
+      : health < 0.22 ? '#ff8a70' : 'rgba(216,220,200,.75)';
+    ctx.lineWidth = 1.7; ctx.stroke();
+    ctx.font = `${far ? 14 : 17}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(sp.icon, p.x, p.y + 0.5);
+    ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
+    if (!far && unit() > 360 && p.x > 90 && p.x < W - 90)
+      labelPill(`${sp.icon} ${Math.round(health * 100)} %`, p.x, p.y + r + 13, { size: 11 });
+  }
+  // Catastrophes : anneau braise + étape de la chaîne.
+  for (const d of sim.living.disasters) {
+    const lp = latLonToLocal(center, d.lat, d.lon);
+    if (lp.x < -2 || lp.x > 4 || lp.y < -2 || lp.y > 4) continue;
+    const p = worldToScreen(lp.x, lp.y);
+    const stage = DISASTERS[d.type].chain[d.stage];
+    const r = (far ? 34 : 46) * d.severity;
+    ctx.strokeStyle = stage.warning >= 3 ? 'rgba(255,138,112,.95)' : 'rgba(233,185,73,.9)';
+    ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,138,112,.10)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill();
+    if (p.x > 80 && p.x < W - 80 && p.y > 60 && p.y < H - 50)
+      labelPill(`${DISASTERS[d.type].icon} ${stage.name} · ${d.placeName}`, p.x, p.y - r - 10,
+        { size: 11.5, color: '#ffb9a8' });
+  }
+  // Épidémie : halo braise proportionnel aux cas, quarantaine marquée.
+  const outbreak = sim.activeOutbreak();
+  if (outbreak) for (const [placeId, state] of Object.entries(outbreak.places)) {
+    const place = sim.placeById(placeId);
+    if (!place) continue;
+    const lp = latLonToLocal(center, place.lat, place.lon);
+    if (lp.x < -2 || lp.x > 4 || lp.y < -2 || lp.y > 4) continue;
+    const p = worldToScreen(lp.x, lp.y);
+    const r = Math.max(18, Math.min(58, 16 + Math.sqrt(Math.max(1, state.cases)) * 2.2));
+    ctx.fillStyle = 'rgba(255,138,112,.16)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,138,112,.92)'; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.stroke();
+    if (p.x > 80 && p.x < W - 80 && p.y > 60 && p.y < H - 50)
+      labelPill(`🦠 ${Math.round(state.cases)} cas${sim.isQuarantined(placeId) ? ' · 🚧 quarantaine' : ''}`,
+        p.x, p.y + r + 16, { size: 11.5, color: '#ffb9a8' });
+  }
+}
+function drawLivingGlobe(cx, cy, R, proj) {
+  sim.ensureLivingState();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
+  for (const sp of sim.living.species) {
+    if (!sp.discovered && !sim.playerOnContinent(sp.continentId)) continue;
+    const p = proj(sp);
+    if (p.z <= 0.08) continue;
+    ctx.globalAlpha = Math.min(1, p.z * 2.4) * (sp.extinct ? 0.35 : 0.92);
+    ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(sp.icon, p.sx, p.sy);
+    ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
+  }
+  for (const d of sim.living.disasters) {
+    const p = proj(d);
+    if (p.z <= 0.04) continue;
+    const r = Math.max(18, Math.sin(0.16 * d.severity) * R);
+    ctx.fillStyle = 'rgba(255,138,112,.16)';
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,138,112,.95)'; ctx.lineWidth = 2.4; ctx.setLineDash([7, 5]);
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = '17px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(DISASTERS[d.type].icon, p.sx, p.sy);
+    ctx.textBaseline = 'alphabetic';
+  }
+  const outbreak = sim.activeOutbreak();
+  if (outbreak) for (const [placeId, state] of Object.entries(outbreak.places)) {
+    const place = sim.placeById(placeId);
+    if (!place) continue;
+    const p = proj(place);
+    if (p.z <= 0.04) continue;
+    const r = Math.max(15, Math.min(52, 13 + Math.sqrt(Math.max(1, state.cases)) * 2));
+    ctx.fillStyle = 'rgba(255,138,112,.18)';
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,138,112,.95)'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(p.sx, p.sy, r, 0, 7); ctx.stroke();
+    ctx.font = '15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('🦠', p.sx, p.sy);
+    ctx.textBaseline = 'alphabetic';
+  }
+  ctx.restore();
+}
 function drawTerritoryLocal(center, level) {
   drawClaimsLocal(center, level);
   drawInfraLocal(center, level);
+  drawLivingLocal(center, level);
   drawTransportsLocal(center, level);
 }
 function drawTerritoryGlobe(cx, cy, R, proj) {
@@ -1250,6 +1353,7 @@ function drawGlobe(t) {
   const markers = globeMarkers().map(m => ({ m, p: proj(m) }));
   const cap = markers[0];
   drawTerritoryGlobe(cx, cy, R, proj);
+  drawLivingGlobe(cx, cy, R, proj);
   // routes commerciales animées (grands cercles, points qui voyagent)
   ctx.lineCap = 'round';
   for (const { m, p } of markers.slice(1)) {
@@ -1649,6 +1753,8 @@ function drawMap(t) {
   }
 
   ctx.globalAlpha = 1;
+  if (isCapitalFocus() && !far) drawLivingLocal(CAPITAL_CENTER, level);
+  if (!isCapitalFocus() && !far) drawLivingLocal(focus, level);
   drawNightAndWeather(t, season, level, night, dawnDusk);
   drawJuice();
   if (placing && pointerPos && (isCapitalFocus() || focus.kind === 'implantation')) drawGhost(season);
@@ -3813,6 +3919,122 @@ function territoryCard() {
     ${transportRows ? `<h4>Convois récents</h4>${transportRows}` : '<p class="muted">Aucun convoi pour le moment. Les surplus des colonies partent automatiquement quand leur export est actif.</p>'}
   </div>`;
 }
+function livingCard() {
+  sim.ensureLivingState();
+  const L = sim.living;
+  const places = sim.territoryPlaces(true);
+  const placeName = id => places.find(p => p.id === id)?.name || id;
+  const speciesRows = L.species
+    .filter(sp => sp.discovered || sim.playerOnContinent(sp.continentId))
+    .sort((a, b) => a.continentId - b.continentId || b.pop - a.pop)
+    .map(sp => {
+      const health = Math.round(sim.speciesHealth(sp) * 100);
+      const role = SPECIES_ROLES[sp.role];
+      const y = sp.lastYield;
+      const canAct = sim.playerOnContinent(sp.continentId);
+      const policyLabel = { libre: 'libre', protegee: 'protégée', domestiquee: 'domestiquée', chasse: 'chassée' }[sp.policy];
+      const btn = (policy, label) => {
+        const plan = sim.speciesActionPlan(sp.id, policy);
+        return `<button data-species-policy="${sp.id}:${policy}" ${plan.ok ? '' : 'disabled'}
+          title="${esc(plan.ok ? costText(plan.cost) : plan.reasons.join(' '))}">${label}</button>`;
+      };
+      return `<div class="person living-row"><span>${sp.icon} <b>${esc(sp.name)}</b>
+        <span class="muted">· ${esc(sp.continentName || 'continent de la capitale')} · ${esc(sp.biome)}${sp.rareBiome ? ' · ' + RARE_BIOMES[sp.rareBiome].icon + ' ' + esc(RARE_BIOMES[sp.rareBiome].name) : ''}</span><br>
+        <span class="muted">${role.icon} ${role.name} · ${sp.extinct ? 'disparue de son habitat' : `${fmtC(sp.pop)} individus · habitat ${health} %`} · ${policyLabel}${y ? ` · rendement ${fmtFr(y.amount)} ${y.resource}/mois à ${esc(placeName(y.placeId))}` : ''}</span>
+        ${bar(Math.min(100, health), health < 22, `Habitat de ${sp.name}`)}
+        ${canAct ? `<span class="btn-row living-actions">
+          ${sp.policy !== 'protegee' && !sp.extinct ? btn('protegee', '🛡️ Protéger') : ''}
+          ${sp.domesticable && sp.policy !== 'domestiquee' && !sp.extinct ? btn('domestiquee', '🤝 Domestiquer') : ''}
+          ${sp.policy !== 'chasse' && !sp.extinct ? btn('chasse', '🏹 Chasser') : ''}
+          ${sp.policy !== 'libre' && !sp.extinct ? btn('libre', '🍃 Laisser libre') : ''}
+          ${health <= 8 ? btn('reintroduction', '🌱 Réintroduire') : ''}
+        </span>` : '<span class="muted">Fonde une colonie sur ce continent pour agir sur cette faune.</span>'}
+        </span><span class="meta">${health} %</span></div>`;
+    }).join('');
+  const undiscovered = L.species.filter(sp => !sp.discovered && !sim.playerOnContinent(sp.continentId)).length;
+
+  const disasterRows = L.disasters.map(d => {
+    const def = DISASTERS[d.type];
+    const stage = def.chain[d.stage];
+    const prep = sim.disasterActionPlan(d.id, 'preparer');
+    const rebuild = sim.disasterActionPlan(d.id, 'reconstruire');
+    return `<div class="living-event danger-card"><p>${def.icon} <b>${def.name} à ${esc(d.placeName)}</b>
+      <span class="muted">· gravité ${fmtFr(d.severity, 2)} · préparation ${Math.round(d.preparedness * 100)} % · étape suivante dans ${Math.max(0, d.nextDay - sim.day)} jours</span></p>
+      <div class="chain-chips" aria-label="Chaîne causale">${def.chain.map((s, i) =>
+        `<span class="chain-chip ${i === d.stage ? 'on' : i < d.stage ? 'done' : ''}">${i + 1}. ${esc(s.name)}</span>`).join('<span class="chain-arrow">→</span>')}</div>
+      <p class="muted">Étape actuelle : <b>${esc(stage.name)}</b> · récoltes régionales ×${fmtFr(stage.food ?? 1, 2)}${stage.damage ? ' · dommages bornés, annoncés par les signes' : ''}. Aucun game over : on prépare, on endure, on reconstruit.</p>
+      <div class="btn-row">
+        <button data-disaster-action="${d.id}:preparer" ${prep.ok ? '' : 'disabled'} title="${esc(prep.ok ? costText(prep.cost) : prep.reasons.join(' '))}">🧭 Préparer (${costText(prep.cost)})</button>
+        <button data-disaster-action="${d.id}:reconstruire" ${rebuild.ok ? '' : 'disabled'} title="${esc(rebuild.ok ? costText(rebuild.cost) : rebuild.reasons.join(' '))}">🔧 Reconstruire (${costText(rebuild.cost)})</button>
+      </div></div>`;
+  }).join('');
+  const disasterHistory = L.disasterHistory.slice(0, 3).map(d =>
+    `<div class="person"><span>${DISASTERS[d.type].icon} <b>${DISASTERS[d.type].name} à ${esc(d.placeName)}</b><br>
+     <span class="muted">${d.chainLog.map(x => esc(x.name)).join(' → ')}</span></span>
+     <span class="meta">traversée</span></div>`).join('');
+
+  const outbreak = sim.activeOutbreak();
+  const invest = sim.healthActionPlan('investir');
+  let healthHtml = `<p class="muted">Système de santé niveau <b>${L.healthLevel}/5</b> : soignants, eau, registres et dépôts de remèdes réduisent propagation et mortalité.</p>
+    <div class="btn-row"><button data-health-action="investir" ${invest.ok ? '' : 'disabled'}
+      title="${esc(invest.ok ? costText(invest.cost) : invest.reasons.join(' '))}">🏥 Investir dans la santé (${costText(invest.cost)})</button></div>`;
+  if (outbreak) {
+    const activeCases = Object.values(outbreak.places).reduce((sum, x) => sum + x.cases, 0);
+    const maxCases = Math.max(1, ...outbreak.history.map(h => h.cases));
+    const points = outbreak.history.map((h, i) => {
+      const x = outbreak.history.length <= 1 ? 150 : i / (outbreak.history.length - 1) * 292 + 4;
+      const y = 82 - h.cases / maxCases * 72;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+    const remedy = sim.healthActionPlan('remede');
+    const deploy = sim.healthActionPlan('deployer');
+    const placeRows = Object.entries(outbreak.places).map(([placeId, state]) => {
+      const place = places.find(p => p.id === placeId);
+      const quarantined = sim.isQuarantined(placeId);
+      return `<div class="person"><span>🦠 <b>${esc(place?.name || placeId)}</b>
+        <span class="muted">· ${esc(state.source || 'foyer')} · pic ${fmtC(state.peak || state.cases)} cas</span><br>
+        <span class="muted">${fmtC(state.cases)} cas actifs · ${fmtC(state.recovered)} guéris · ${fmtC(state.deaths)} morts · immunité ${fmtC(state.immune)}</span></span>
+        <span class="meta"><button data-quarantine="${placeId}" class="${quarantined ? '' : 'danger-btn'}">${quarantined ? '🚧 Lever la quarantaine' : '🚧 Quarantaine'}</button></span></div>`;
+    }).join('');
+    const lineRows = (sim.infrastructures || []).filter(i => i.construction <= 0).map(infra => {
+      const on = !!L.quarantines.lines[infra.id];
+      return `<div class="person"><span>${INFRASTRUCTURES[infra.type].icon} <b>${esc(infra.fromName)} → ${esc(infra.toName)}</b>
+        <span class="muted">· ${on ? 'ligne fermée sanitairement' : 'ligne ouverte'}</span></span>
+        <span class="meta"><button data-line-quarantine="${infra.id}">${on ? 'Rouvrir' : '🚧 Fermer la ligne'}</button></span></div>`;
+    }).join('');
+    healthHtml += `<div class="living-event danger-card">
+      <p>🦠 <b>${esc(outbreak.name[0].toUpperCase() + outbreak.name.slice(1))}</b>
+      <span class="muted">· foyer ${esc(outbreak.originName)} · ${fmtC(activeCases)} cas actifs · ${fmtC(outbreak.totalCases)} cas cumulés · ${fmtC(outbreak.totalDeaths)} morts · remède ${Math.round(outbreak.cure || 0)} %${outbreak.deployed ? ' · déployé' : ''}</span></p>
+      <svg class="case-curve" viewBox="0 0 300 90" role="img" aria-label="Courbe des cas actifs de ${esc(outbreak.name)}">
+        <line x1="4" y1="82" x2="296" y2="82"></line>
+        <polyline points="${points}"></polyline>
+      </svg>
+      <p class="muted">Courbe des cas actifs, relevée tous les 5 jours. Les convois exposés et les lignes ouvertes peuvent porter la maladie ; quarantaine de lieu, de port ou de ligne la contient au prix du commerce.</p>
+      ${placeRows}
+      ${lineRows ? `<h4>Lignes et ports</h4>${lineRows}` : ''}
+      <div class="btn-row">
+        <button data-health-action="remede" ${remedy.ok ? '' : 'disabled'} title="${esc(remedy.ok ? costText(remedy.cost) : remedy.reasons.join(' '))}">🔬 Chercher un remède (${costText(remedy.cost)})</button>
+        <button data-health-action="deployer" ${deploy.ok ? '' : 'disabled'} title="${esc(deploy.ok ? costText(deploy.cost) : deploy.reasons.join(' '))}">💉 Déployer le remède (${costText(deploy.cost)})</button>
+      </div></div>`;
+  } else {
+    const last = L.outbreaks.find(o => o.endedDay);
+    healthHtml += last
+      ? `<p class="muted">Dernière épidémie traversée : <b>${esc(last.name)}</b>, ${fmtC(last.totalCases)} cas, ${fmtC(last.totalDeaths)} morts. Les registres restent prêts.</p>`
+      : '<p class="muted">Aucune épidémie active. Quand un foyer naîtra, sa courbe, ses lieux touchés et ses décisions apparaîtront ici.</p>';
+  }
+
+  return `<h3>🌱 Monde vivant — faune, catastrophes, santé</h3>
+  <div class="card">
+    <h4>🦌 Faune et écosystèmes</h4>
+    ${speciesRows || '<p class="muted">Aucune espèce connue pour le moment.</p>'}
+    ${undiscovered ? `<p class="muted">${undiscovered} espèce${undiscovered > 1 ? 's' : ''} encore inconnue${undiscovered > 1 ? 's' : ''} sur les continents non découverts.</p>` : ''}
+    <h4>🌋 Catastrophes en chaîne</h4>
+    ${disasterRows || '<p class="muted">Aucune catastrophe active. Les signes avant-coureurs donneront toujours une fenêtre pour préparer réserves, lignes et abris.</p>'}
+    ${disasterHistory}
+    <h4>🏥 Santé publique</h4>
+    ${healthHtml}
+  </div>`;
+}
 function settlementsCard() {
   const existing = (sim.settlements || []).map(s => {
     const stats = sim.settlementStats(s);
@@ -3870,6 +4092,7 @@ function viewMonde() {
       Pertes humaines estimées : ${fmtC(w.losses || 0)}. Surveille nourriture, moral et trésor : une défaite coûte un territoire, pas la partie.</p>`).join('')}
   </div>` : ''}
   ${territoryCard()}
+  ${livingCard()}
   <div class="card"><div class="obj-kicker">🐢 Rythme des rivaux</div>
     <p class="muted">Les civilisations adverses avancent à <b>${Math.round(rivalPace(sim.year(), sim.difficulty) * 100)} %</b> de leur rythme plein en l’an ${sim.year()} (${DIFFICULTIES[sim.difficulty]?.name}) : lents au départ pour te laisser l’avantage, ils rattrapent ensuite. Graine de la planète : <b class="seed-code">${esc(currentSeedLabel())}</b></p></div>
   ${continentsCard()}
@@ -3878,6 +4101,50 @@ function viewMonde() {
 }
 function bindMonde() {
   const rerenderTerritory = () => renderPanel(true);
+  document.querySelectorAll('[data-species-policy]').forEach(b => b.onclick = () => {
+    const [id, policy] = b.dataset.speciesPolicy.split(':');
+    const plan = sim.speciesActionPlan(id, policy);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (Object.keys(plan.cost).length && !confirm(`${plan.species.icon} ${plan.species.name}\n\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.setSpeciesPolicy(id, policy);
+    if (res.ok) { sfx.objective(); toast(`${plan.species.icon} ${plan.species.name} : décision appliquée`); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  document.querySelectorAll('[data-disaster-action]').forEach(b => b.onclick = () => {
+    const [id, action] = b.dataset.disasterAction.split(':');
+    const plan = sim.disasterActionPlan(id, action);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (!confirm(`${action === 'preparer' ? '🧭 Préparer' : '🔧 Reconstruire'} à ${plan.disaster.placeName} ?\n\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.actOnDisaster(id, action);
+    if (res.ok) { sfx.objective(); toast(action === 'preparer' ? '🧭 Préparation renforcée' : '🔧 Reconstruction accélérée'); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  document.querySelectorAll('[data-health-action]').forEach(b => b.onclick = () => {
+    const action = b.dataset.healthAction;
+    const plan = sim.healthActionPlan(action);
+    if (!plan.ok) { sfx.error(); toast('🔒 ' + plan.reasons.join(' ')); return; }
+    if (!confirm(`Santé publique\n\nCoût : ${costText(plan.cost)}`)) return;
+    const res = sim.actOnHealth(action);
+    if (res.ok) { sfx.objective(); toast('🏥 Décision de santé appliquée'); renderHUD(); renderPanel(true); save(); }
+    else { sfx.error(); toast(res.reasons.join(' ')); }
+  });
+  document.querySelectorAll('[data-quarantine]').forEach(b => b.onclick = () => {
+    const placeId = b.dataset.quarantine;
+    const on = !sim.isQuarantined(placeId);
+    const place = sim.placeById(placeId);
+    if (on && !confirm(`Mettre ${place?.name || placeId} en quarantaine ?\n\nLes convois seront bloqués et le commerce ralenti, mais la propagation baissera fortement.`)) return;
+    sim.setQuarantine(placeId, on, place?.type === 'port' || place?.overseas ? 'port' : 'lieu');
+    sfx.alert(); toast(on ? '🚧 Quarantaine en place' : '🚧 Quarantaine levée');
+    renderPanel(true); save();
+  });
+  document.querySelectorAll('[data-line-quarantine]').forEach(b => b.onclick = () => {
+    const infraId = b.dataset.lineQuarantine;
+    const on = !sim.living.quarantines.lines[infraId];
+    sim.setLineQuarantine(infraId, on);
+    sfx.alert(); toast(on ? '🚧 Ligne fermée sanitairement' : '🚧 Ligne rouverte');
+    renderPanel(true); save();
+  });
+
   const infraType = $('#infraType'), infraFrom = $('#infraFrom'), infraTo = $('#infraTo');
   if (infraType) infraType.onchange = () => { infraForm.type = infraType.value; rerenderTerritory(); };
   if (infraFrom) infraFrom.onchange = () => { infraForm.fromId = infraFrom.value; rerenderTerritory(); };
